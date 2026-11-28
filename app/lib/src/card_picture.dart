@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
@@ -18,7 +20,11 @@ Uint8List? shrinkCardPicture(Uint8List bytes) {
   }
   if (decoded == null) return null;
   // as the camera held it, not as the file stores it
-  final upright = img.bakeOrientation(decoded);
+  return _fit(img.bakeOrientation(decoded));
+}
+
+/// [upright]'s middle square as a JPEG a card can carry; null when none of the sizes tried fits.
+Uint8List? _fit(img.Image upright) {
   final side = upright.width < upright.height ? upright.width : upright.height;
   final square = img.copyCrop(
     upright,
@@ -39,5 +45,32 @@ Uint8List? shrinkCardPicture(Uint8List bytes) {
   return null;
 }
 
-/// [shrinkCardPicture], off the screen's thread: a large photo takes a moment.
-Future<Uint8List?> shrinkCardPictureInBackground(Uint8List bytes) => compute(shrinkCardPicture, bytes);
+/// [shrinkCardPicture], off the screen's thread: a large photo takes a moment. A file that reader does not know goes
+/// to the platform's own ([shrinkCardPictureWithPlatform]).
+Future<Uint8List?> shrinkCardPictureInBackground(Uint8List bytes) async =>
+    await compute(shrinkCardPicture, bytes) ?? await shrinkCardPictureWithPlatform(bytes);
+
+/// [shrinkCardPicture] for a file only the platform reads: HEIC, which a phone's camera may save and its gallery
+/// offers as an image like any other, and whatever else the system decodes. Null when the platform does not read it
+/// either.
+Future<Uint8List?> shrinkCardPictureWithPlatform(Uint8List bytes) async {
+  final int width, height;
+  final ByteData pixels;
+  try {
+    // decoded small: a card's picture is at most 128 across, and a camera's photo is thousands
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 512, allowUpscaling: false);
+    final image = (await codec.getNextFrame()).image;
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    (width, height) = (image.width, image.height);
+    image.dispose();
+    codec.dispose();
+    if (data == null) return null;
+    pixels = data;
+  } catch (_) {
+    return null;
+  }
+  // the platform turned it upright already
+  return _fit(
+    img.Image.fromBytes(width: width, height: height, bytes: pixels.buffer, numChannels: 4, order: img.ChannelOrder.rgba),
+  );
+}

@@ -97,6 +97,19 @@ void main() {
     expect(shrinkCardPicture(Uint8List.fromList('not an image'.codeUnits)), isNull);
   });
 
+  testWidgets('a file the first reader does not know is read by the platform', (tester) async {
+    final wide = img.Image(width: 900, height: 300);
+    img.fill(wide, color: img.ColorRgb8(30, 30, 200));
+    final small = (await tester.runAsync(() => shrinkCardPictureWithPlatform(img.encodePng(wide))))!;
+    expect(small.length, lessThanOrEqualTo(cardPictureMaxBytes));
+    final decoded = img.decodeJpg(small)!;
+    expect((decoded.width, decoded.height), (128, 128), reason: 'its middle square, small');
+    final p = decoded.getPixel(64, 64);
+    expect((p.r < 80, p.g < 80, p.b > 150), (true, true, true), reason: 'the colours in their places');
+    final none = await tester.runAsync(() => shrinkCardPictureWithPlatform(Uint8List.fromList('not an image'.codeUnits)));
+    expect(none, isNull);
+  });
+
   testWidgets('Me: the card is sent only once switched on, each way its own switch', (tester) async {
     state['profile'] = {'with_introductions': false, 'with_grants': false};
     await open(tester, 'Me');
