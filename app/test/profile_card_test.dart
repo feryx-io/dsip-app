@@ -178,7 +178,7 @@ void main() {
     await open(tester, 'Messages');
     final row = find.byKey(const Key('request-$request'));
     expect(
-      find.descendant(of: row, matching: find.text('Their card says “Carol N.”, with this picture · not verified')),
+      find.descendant(of: row, matching: find.text('They chose the name “Carol N.” and this picture')),
       findsOneWidget,
     );
     expect(find.descendant(of: row, matching: find.text(carol)), findsOneWidget, reason: 'beside the identity itself');
@@ -200,7 +200,7 @@ void main() {
     final row = find.byKey(const Key('contact-$carol'));
     expect(find.descendant(of: row, matching: find.text('Carol Jones')), findsOneWidget, reason: 'the name the user gave');
     expect(find.byKey(const Key('contact-card-$carol')), findsOneWidget);
-    expect(find.text('Their card says “Carol N.”, with this picture · not verified'), findsOneWidget);
+    expect(find.text('They chose the name “Carol N.” and this picture'), findsOneWidget);
     expect(find.byKey(const Key('avatar-picture-$carol')), findsOneWidget, reason: "the card's picture");
     Image shown() => tester.widget<Image>(find.byKey(const Key('avatar-picture-$carol')));
     expect(((shown().image as ResizeImage).imageProvider as FileImage).file.path, theirs.path);
@@ -216,7 +216,7 @@ void main() {
     };
     client.push(state);
     await tester.pumpAndSettle();
-    expect(find.text('Their card says “Carol N.” · not verified'), findsOneWidget);
+    expect(find.text('They chose the name “Carol N.”'), findsOneWidget);
   });
 
   testWidgets('their card\'s picture is shown wherever they are, marked as not verified where no words say so', (tester) async {
@@ -236,7 +236,7 @@ void main() {
     await open(tester, 'Messages');
     final conversation = find.byWidgetPredicate((w) => w.key.toString().contains('conversation-') && w is ListTile);
     expect(shown(conversation), theirs.path);
-    expect(tester.widget<Tooltip>(mark(conversation)).message, 'Picture from their card · not verified');
+    expect(tester.widget<Tooltip>(mark(conversation)).message, 'They chose this picture');
 
     // his calls: the ones going on, and the ones before
     await tester.tap(find.text('Calls').last);

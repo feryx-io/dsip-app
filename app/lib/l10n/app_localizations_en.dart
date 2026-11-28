@@ -355,16 +355,16 @@ class StringsEn extends Strings {
 
   @override
   String cardClaimName(String name) {
-    return 'Their card says “$name” · not verified';
+    return 'They chose the name “$name”';
   }
 
   @override
   String cardClaimNameAndPicture(String name) {
-    return 'Their card says “$name”, with this picture · not verified';
+    return 'They chose the name “$name” and this picture';
   }
 
   @override
-  String get cardClaimPicture => 'Picture from their card · not verified';
+  String get cardClaimPicture => 'They chose this picture';
 
   @override
   String commandFailed(String reason) {
@@ -1627,17 +1627,16 @@ class StringsEnXa extends StringsEn {
 
   @override
   String cardClaimName(String name) {
-    return '[Ţĥéíŕ çàŕđ šàýš “$name” · ñóţ ṽéŕíƒíéđ one two ]';
+    return '[Ţĥéý çĥóšé ţĥé ñàɱé “$name” one t]';
   }
 
   @override
   String cardClaimNameAndPicture(String name) {
-    return '[Ţĥéíŕ çàŕđ šàýš “$name”, ŵíţĥ ţĥíš þíçţúŕé · ñóţ ṽéŕíƒíéđ one two three]';
+    return '[Ţĥéý çĥóšé ţĥé ñàɱé “$name” àñđ ţĥíš þíçţúŕé one two th]';
   }
 
   @override
-  String get cardClaimPicture =>
-      '[Þíçţúŕé ƒŕóɱ ţĥéíŕ çàŕđ · ñóţ ṽéŕíƒíéđ one two t]';
+  String get cardClaimPicture => '[Ţĥéý çĥóšé ţĥíš þíçţúŕé one t]';
 
   @override
   String commandFailed(String reason) {

@@ -201,16 +201,16 @@
   "@cardWithGrants": {"description": "Switch, off by default: send the user's card to someone whose request to message them they accept."},
   "cardWithGrantsHint": "To the person whose request you accept, if their app shows cards",
   "cardPictureUnreadable": "That file is not a picture this app can read.",
-  "cardClaimName": "Their card says “{name}” · not verified",
+  "cardClaimName": "They chose the name “{name}”",
   "@cardClaimName": {
-    "description": "Shown beside a profile card another person sent: the name on it is their own claim, nobody checked it.",
+    "description": "Shown beside a profile card another person sent: the name on it is their own claim, which nobody checked (core §19.4 has it labelled as unverified). The wording says who chose it, without suggesting that something is wrong.",
     "placeholders": {
       "name": {
         "type": "String"
       }
     }
   },
-  "cardClaimNameAndPicture": "Their card says “{name}”, with this picture · not verified",
+  "cardClaimNameAndPicture": "They chose the name “{name}” and this picture",
   "@cardClaimNameAndPicture": {
     "description": "As cardClaimName, when the card also carries the picture shown beside it.",
     "placeholders": {
@@ -219,7 +219,7 @@
       }
     }
   },
-  "cardClaimPicture": "Picture from their card · not verified",
+  "cardClaimPicture": "They chose this picture",
   "@cardClaimPicture": {"description": "Shown beside a picture another person sent on their profile card, without a name: it is their own claim."},
   "commandFailed": "{reason}",
   "@commandFailed": {
