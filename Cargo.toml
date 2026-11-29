@@ -10,21 +10,21 @@ repository = "https://github.com/feryx-io/dsip-app"
 
 [workspace.dependencies]
 # dsip-rs, every crate at one ref (dsip-rs RELEASING.md, "Downstream"): the release tag
-dsip-core = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-endpoint = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-media = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-phone = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-transport = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-messenger = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-messaging-device = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495", features = ["sqlite"] }
-dsip-mls = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495", features = ["sqlite"] }
-dsip-mailbox = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-push = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-relay = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-messaging = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-testkit = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-wake = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
-dsip-schema = { git = "https://github.com/feryx-io/dsip-rs", rev = "f79f96c6362174eda18a3914c6a27792af8da495" }
+dsip-core = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-endpoint = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-media = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-phone = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-transport = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-messenger = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-messaging-device = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300", features = ["sqlite"] }
+dsip-mls = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300", features = ["sqlite"] }
+dsip-mailbox = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-push = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-relay = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-messaging = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-testkit = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-wake = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
+dsip-schema = { git = "https://github.com/feryx-io/dsip-rs", rev = "d91679f3036afefb2d737bcdf0e0eb2d7ce3c300" }
 # Anvil's audio and updater (app plan decision 4 (a)): cpal, echo cancellation; the signed manifest, installed the way
 # this copy was. Every Anvil crate at one ref.
 anvil-audio = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96", features = ["tone"] }
