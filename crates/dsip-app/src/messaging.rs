@@ -134,8 +134,11 @@ impl Host<SqliteProvider> for AppHost {
                     }
                 }
                 // a grant that follows the one held (new presence keys, P§12.5; a changed card, §19.4) accepts nothing
-                // anew: the contact is there already, and the user is told of no acceptance
-                let known = self.app.state().messaging.introduced.iter().any(|i| i.to == by && i.accepted);
+                // anew: the contact is there already, and the user is told of no acceptance. They are there already when
+                // they accepted our introduction before, or when it was we who accepted theirs (we hold a grant we issued
+                // them: what they send after that answers nothing we asked)
+                let ours = self.app.inner.phone.granted().await.unwrap_or_default().contains(&by);
+                let known = ours || self.app.state().messaging.introduced.iter().any(|i| i.to == by && i.accepted);
                 self.app.introduction_accepted(&by);
                 if !known {
                     self.app.publish(Change::Granted { by });

@@ -426,6 +426,9 @@ async fn a_changed_card_reaches_those_already_contacts() {
         (p.to_string_lossy().into_owned(), jpeg)
     };
     let picture_of = |s: &dsip_app::State, who: &str| s.cards.get(who).and_then(|c| c.picture.as_deref()).and_then(|p| std::fs::read(p).ok());
+    // Bob clears his sent introductions: Alice is his contact all the same, and what she sends later accepts nothing
+    assert_eq!(bob.command(Command::ForgetIntroduction { to: alice_did.clone() }).await, Response::Ok);
+    assert!(bob.state().messaging.introduced.is_empty());
     let (mut a_changes, mut b_changes) = (alice.subscribe(), bob.subscribe());
 
     // Bob sets a picture while he shares nothing: it stays with him. Sharing turned on sends it.

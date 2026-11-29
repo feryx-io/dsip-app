@@ -97,6 +97,19 @@ void main() {
     expect(shrinkCardPicture(Uint8List.fromList('not an image'.codeUnits)), isNull);
   });
 
+  testWidgets('a file the first reader does not know is read by the platform', (tester) async {
+    final wide = img.Image(width: 900, height: 300);
+    img.fill(wide, color: img.ColorRgb8(30, 30, 200));
+    final small = (await tester.runAsync(() => shrinkCardPictureWithPlatform(img.encodePng(wide))))!;
+    expect(small.length, lessThanOrEqualTo(cardPictureMaxBytes));
+    final decoded = img.decodeJpg(small)!;
+    expect((decoded.width, decoded.height), (128, 128), reason: 'its middle square, small');
+    final p = decoded.getPixel(64, 64);
+    expect((p.r < 80, p.g < 80, p.b > 150), (true, true, true), reason: 'the colours in their places');
+    final none = await tester.runAsync(() => shrinkCardPictureWithPlatform(Uint8List.fromList('not an image'.codeUnits)));
+    expect(none, isNull);
+  });
+
   testWidgets('Me: the card is sent only once switched on, each way its own switch', (tester) async {
     state['profile'] = {'with_introductions': false, 'with_grants': false};
     await open(tester, 'Me');
@@ -165,7 +178,7 @@ void main() {
     await open(tester, 'Messages');
     final row = find.byKey(const Key('request-$request'));
     expect(
-      find.descendant(of: row, matching: find.text('Their card says “Carol N.”, with this picture · not verified')),
+      find.descendant(of: row, matching: find.text('They chose the name “Carol N.” and this picture')),
       findsOneWidget,
     );
     expect(find.descendant(of: row, matching: find.text(carol)), findsOneWidget, reason: 'beside the identity itself');
@@ -187,7 +200,7 @@ void main() {
     final row = find.byKey(const Key('contact-$carol'));
     expect(find.descendant(of: row, matching: find.text('Carol Jones')), findsOneWidget, reason: 'the name the user gave');
     expect(find.byKey(const Key('contact-card-$carol')), findsOneWidget);
-    expect(find.text('Their card says “Carol N.”, with this picture · not verified'), findsOneWidget);
+    expect(find.text('They chose the name “Carol N.” and this picture'), findsOneWidget);
     expect(find.byKey(const Key('avatar-picture-$carol')), findsOneWidget, reason: "the card's picture");
     Image shown() => tester.widget<Image>(find.byKey(const Key('avatar-picture-$carol')));
     expect(((shown().image as ResizeImage).imageProvider as FileImage).file.path, theirs.path);
@@ -203,7 +216,7 @@ void main() {
     };
     client.push(state);
     await tester.pumpAndSettle();
-    expect(find.text('Their card says “Carol N.” · not verified'), findsOneWidget);
+    expect(find.text('They chose the name “Carol N.”'), findsOneWidget);
   });
 
   testWidgets('their card\'s picture is shown wherever they are, marked as not verified where no words say so', (tester) async {
@@ -223,7 +236,7 @@ void main() {
     await open(tester, 'Messages');
     final conversation = find.byWidgetPredicate((w) => w.key.toString().contains('conversation-') && w is ListTile);
     expect(shown(conversation), theirs.path);
-    expect(tester.widget<Tooltip>(mark(conversation)).message, 'Picture from their card · not verified');
+    expect(tester.widget<Tooltip>(mark(conversation)).message, 'They chose this picture');
 
     // his calls: the ones going on, and the ones before
     await tester.tap(find.text('Calls').last);

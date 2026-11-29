@@ -703,22 +703,22 @@ abstract class Strings {
   /// **'That file is not a picture this app can read.'**
   String get cardPictureUnreadable;
 
-  /// Shown beside a profile card another person sent: the name on it is their own claim, nobody checked it.
+  /// Shown beside a profile card another person sent: the name on it is their own claim, which nobody checked (core §19.4 has it labelled as unverified). The wording says who chose it, without suggesting that something is wrong.
   ///
   /// In en, this message translates to:
-  /// **'Their card says “{name}” · not verified'**
+  /// **'They chose the name “{name}”'**
   String cardClaimName(String name);
 
   /// As cardClaimName, when the card also carries the picture shown beside it.
   ///
   /// In en, this message translates to:
-  /// **'Their card says “{name}”, with this picture · not verified'**
+  /// **'They chose the name “{name}” and this picture'**
   String cardClaimNameAndPicture(String name);
 
   /// Shown beside a picture another person sent on their profile card, without a name: it is their own claim.
   ///
   /// In en, this message translates to:
-  /// **'Picture from their card · not verified'**
+  /// **'They chose this picture'**
   String get cardClaimPicture;
 
   /// No description provided for @commandFailed.
