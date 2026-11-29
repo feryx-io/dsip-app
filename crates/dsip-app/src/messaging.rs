@@ -144,6 +144,11 @@ impl Host<SqliteProvider> for AppHost {
                     self.app.publish(Change::Granted { by });
                 }
             }
+            Output::Event(Event::Ui(Ui::Card { by, card, .. })) => {
+                // M§8.6: their card as it is now, sent in our conversation; kept as the card of the grant held from
+                // them (§19.4 "Keeping it"), and nothing is accepted by it
+                self.app.keep_card(&by, &card, engine.grant_held(&by).and_then(crate::profile::grant_until));
+            }
             Output::Event(Event::Ui(Ui::Removed { group, by, left: false, .. })) => {
                 self.app.publish(Change::Removed { conversation: group, by });
             }
@@ -723,12 +728,17 @@ async fn deliver(mx: &mut Messenger<SqliteProvider>, to: &str, grant: &str) -> R
     }
 }
 
-/// §19.4 "A changed card" (spec-gap 192): this identity's card, as it is now, to every identity that holds a live
-/// grant from this device and takes cards, while the user shares it with the requests they accept. Each gets a grant
-/// that follows the one it holds, permitting the same, deposited at its mailbox; nothing is revoked, so those who
-/// follow this identity's presence go on doing so.
+/// §19.4 "A changed card": this identity's card, as it is now, to every identity that holds a live grant from this
+/// device, while the user shares it with the requests they accept.
 ///
-/// Impl: a card that could not be deposited (the mailbox away) is not tried again until the card next changes.
+/// It goes in the direct conversation with them when there is one (M§8.6, spec-gap 193): a message like any other,
+/// which their mailbox does not count as a stranger's. Without one it goes on a grant that follows the one they
+/// hold, permitting the same, deposited at their mailbox (spec-gap 192), and only to an identity that takes cards;
+/// nothing is revoked, so those who follow this identity's presence go on doing so. A mailbox limits such deposits
+/// (5 an hour from one sender at the reference mailbox).
+///
+/// Impl: no conversation is made for a card: an empty one would appear in both parties' lists. A grant that could not
+/// be deposited (the mailbox away, or its limit met) is not tried again until the card next changes.
 async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
     if !host.app.state().profile.with_grants {
         return;
@@ -739,6 +749,25 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
         Err(e) => return tracing::warn!("the card not sent: {e}"),
     };
     for identity in granted {
+        match mx.engine_mut().send_card(&identity, &card, dsip_transport::now_s() as f64) {
+            Ok(Some(frame)) => {
+                // M§9.2: pending, durably, before it goes out
+                if let Err(e) = mx.save(host) {
+                    tracing::warn!("the card for {identity}: {e}");
+                }
+                if !frame.is_empty() {
+                    if let Err(e) = mx.send_frame(host, &frame).await {
+                        tracing::warn!("the card for {identity} not sent in its conversation yet: {e}");
+                    }
+                }
+                continue;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!("the card for {identity}: {}", e.0);
+                continue;
+            }
+        }
         // §19.4 "Who may be sent one": a receiver without the extension refuses a grant that carries a card
         if !takes_cards(mx, &identity).await {
             continue;

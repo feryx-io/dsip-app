@@ -390,6 +390,72 @@ async fn profile_cards_go_with_the_introduction_and_the_grant_when_shared() {
 /// grant that follows the one each issued and revokes nothing. Nobody is told of an acceptance again, and each goes
 /// on following the other's presence.
 #[tokio::test(flavor = "multi_thread")]
+async fn a_changed_card_goes_in_the_conversation_past_what_a_mailbox_takes_from_a_stranger() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-cards-conversation-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = hints_node().await;
+    let net = Network::new();
+    let alice = app(&net, &dir, "Alice", mailbox(&dir, "mailbox-a", &tls, &hints).await, &hints).await;
+    let bob = app(&net, &dir, "Bob", mailbox(&dir, "mailbox-b", &tls, &hints).await, &hints).await;
+    let (alice_did, bob_did) = (alice.state().me.identity, bob.state().me.identity);
+    for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
+        until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+
+    // contacts who have written to each other: there is a direct conversation
+    let r = alice.command(Command::Introduce { to: bob_did.clone(), purpose: "hello from Alice".into(), name: None }).await;
+    assert_eq!(r, Response::Ok);
+    until(&bob, "Bob sees the request", |s| s.messaging.requests.iter().any(|q| q.from == alice_did)).await;
+    let id = bob.state().messaging.requests[0].id.clone();
+    assert_eq!(bob.command(Command::AcceptRequest { id }).await, Response::Ok);
+    until(&alice, "Alice holds Bob's grant", |s| s.messaging.introduced.iter().any(|i| i.to == bob_did && i.accepted)).await;
+    until(&bob, "Bob holds Alice's grant", |s| s.messaging.introduced.iter().any(|i| i.to == alice_did && i.accepted)).await;
+    let r = alice.command(Command::Message { to: bob_did.clone(), text: "hi Bob".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    until(&bob, "Bob is in the conversation", |s| s.messaging.conversations.iter().any(|c| c.peer.as_deref() == Some(alice_did.as_str()))).await;
+    assert_eq!(bob.command(Command::SetPresence { state: Some("available".into()) }).await, Response::Ok);
+    until(&alice, "Alice follows Bob", |s| s.presence.following.iter().any(|p| p.identity == bob_did && p.state.is_some())).await;
+
+    let file = |name: &str, fill: u8| {
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+        jpeg.resize(2_000, fill);
+        let p = dir.join(name);
+        std::fs::write(&p, &jpeg).unwrap();
+        (p.to_string_lossy().into_owned(), jpeg)
+    };
+    let picture_of = |s: &dsip_app::State, who: &str| s.cards.get(who).and_then(|c| c.picture.as_deref()).and_then(|p| std::fs::read(p).ok());
+    let mut a_changes = alice.subscribe();
+    assert_eq!(bob.command(Command::ShareProfile { introductions: None, grants: Some(true) }).await, Response::Ok);
+
+    // seven pictures one after another: a mailbox takes five grants an hour from one sender, and these are no grants
+    for n in 1..=7u8 {
+        let (path, bytes) = file(&format!("bob-{n}.jpg"), n);
+        assert_eq!(bob.command(Command::SetPicture { path: Some(path) }).await, Response::Ok);
+        until(&alice, &format!("Alice has Bob's picture {n}"), |s| picture_of(s, &bob_did).as_ref() == Some(&bytes)).await;
+    }
+    assert_eq!(alice.state().cards[&bob_did].name.as_deref(), Some("Bob"));
+    // and none takes it away
+    assert_eq!(bob.command(Command::SetPicture { path: None }).await, Response::Ok);
+    until(&alice, "Bob's picture is gone at Alice's", |s| s.cards.get(&bob_did).is_some_and(|c| c.picture.is_none())).await;
+
+    // a card is no message and accepts nothing; Alice still follows Bob
+    while let Ok(c) = a_changes.try_recv() {
+        assert!(!matches!(c, Change::Granted { .. } | Change::Message { .. }), "Alice was told of {c:?}");
+    }
+    let thread = alice.command(Command::Thread { conversation: alice.state().messaging.conversations[0].group.clone() }).await;
+    assert!(matches!(&thread, Response::Thread { messages, .. } if messages.len() == 1), "only the message is in the thread: {thread:?}");
+    assert_eq!(bob.command(Command::SetPresence { state: Some("busy".into()) }).await, Response::Ok);
+    until(&alice, "Alice sees Bob busy", |s| s.presence.following.iter().any(|p| p.identity == bob_did && p.state.as_deref() == Some("busy"))).await;
+    alice.stop().await;
+    bob.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_changed_card_reaches_those_already_contacts() {
     let dir = std::env::temp_dir().join(format!("dsip-app-cards-changed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
