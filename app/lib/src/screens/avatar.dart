@@ -43,7 +43,7 @@ class Avatar extends StatelessWidget {
   final String? cardPicture;
 
   /// Whether the screen says in words beside this that the card is not verified ([cardClaim]). Where it does not, a
-  /// card's picture carries a mark on its corner that says so when pointed at or held, and to a screen reader.
+  /// card's picture says so itself when pointed at or held, and to a screen reader.
   final bool claimBeside;
 
   /// The name the initials are of: the one the user gave, or the one a caller gave.
@@ -84,34 +84,8 @@ class Avatar extends StatelessWidget {
       ),
     );
     if (chosen != null || cardPicture == null || claimBeside) return circle;
-    // their own claim, with no words beside it here: marked, and the mark says what it is
-    final mark = radius * 0.8;
-    return Tooltip(
-      key: Key('avatar-claim-$did'),
-      message: Strings.of(context).cardClaimPicture,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          circle,
-          PositionedDirectional(
-            start: -2,
-            top: -2,
-            child: ExcludeSemantics(
-              child: Container(
-                width: mark,
-                height: mark,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: scheme.surface,
-                  border: Border.all(color: scheme.outline),
-                ),
-                child: Icon(Icons.question_mark, size: mark * 0.65, color: scheme.onSurface),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    // their own claim, with no words beside it here: the circle says what it is when pointed at or held, and to a
+    // screen reader. No mark on it (asked for by the user: the words are enough, a "?" on every picture is not wanted)
+    return Tooltip(key: Key('avatar-claim-$did'), message: Strings.of(context).cardClaimPicture, child: circle);
   }
 }
