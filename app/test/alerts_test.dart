@@ -159,6 +159,31 @@ void main() {
     expect(alerter.cancelled, [id]);
   });
 
+  testWidgets('a call ringing while the app is in front is answered or declined from any tab', (tester) async {
+    await open(tester);
+    expect(controller.tab, Tabs.calls);
+    expect(find.byKey(const Key('incoming-call')), findsNothing, reason: 'the calls tab has the call itself');
+
+    await tester.tap(find.text('Contacts'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.text('Bob is calling')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('incoming-decline')));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'decline', 'call': 3});
+    await tester.tap(find.byKey(const Key('incoming-answer')));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'answer', 'call': 3});
+    expect(controller.tab, Tabs.calls);
+
+    // no longer ringing: the bar goes
+    final ended = jsonDecode(jsonEncode(state)) as Map<String, dynamic>;
+    final call = (ended['calls'] as List).firstWhere((c) => (c as Map)['id'] == 3) as Map<String, dynamic>;
+    call['state'] = {'state': 'ended', 'reason': 'user.cancelled'};
+    await tester.tap(find.text('Contacts'));
+    await push(tester, {'change': 'call_changed', 'call': call}, ended);
+    expect(find.byKey(const Key('incoming-call')), findsNothing);
+  });
+
   testWidgets('alerts are on by default, turned off by kind or all at once, and kept', (tester) async {
     await open(tester);
     await tester.tap(find.text('Settings').last);

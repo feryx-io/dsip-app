@@ -108,14 +108,32 @@ async fn the_caller_hears_ringback_while_it_rings_and_not_after() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     let (frames, peak) = alice.tone_heard().unwrap();
     assert!(frames >= 10 && peak > 0.05, "Alice's speaker plays the ringback: {frames} frames, peak {peak}");
-    assert_eq!(bob.tone_heard().unwrap().0, 0, "nothing at the callee's speaker before the answer");
+    // the callee's speaker rings: its own chime, nothing of the caller's before the answer
+    let (frames, peak) = bob.tone_heard().unwrap();
+    assert!(frames >= 10 && peak > 0.05, "Bob's speaker rings: {frames} frames, peak {peak}");
 
     call_of(bob.command(Command::Decline { call: None }).await);
     until(&alice, "declined at Alice", |s| s.calls[&id].state.ended()).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let stopped = alice.tone_heard().unwrap().0;
+    let stopped = (alice.tone_heard().unwrap().0, bob.tone_heard().unwrap().0);
     tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(alice.tone_heard().unwrap().0, stopped, "the ringback stops with the call");
+    assert_eq!(alice.tone_heard().unwrap().0, stopped.0, "the ringback stops with the call");
+    assert_eq!(bob.tone_heard().unwrap().0, stopped.1, "the ring stops with the call");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_whose_system_rings_does_not_ring_here() {
+    let net = Network::new();
+    let alice = app(&net, "Alice").await;
+    let mut cfg = Config::new(net.identity("Bob"), "wss://relay.invalid/dsip");
+    cfg.dialer = Some(net.dialer());
+    cfg.audio = Some(HostKind::Tone);
+    cfg.ring = false;
+    let bob = App::start(cfg).await.expect("the app starts");
+    let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&alice, "ringing at Bob", |s| s.calls[&id].state == CallState::Ringing).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(bob.tone_heard().unwrap().0, 0, "nothing at the callee's speaker: its system rings");
 }
 
 #[tokio::test(flavor = "multi_thread")]

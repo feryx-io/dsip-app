@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
@@ -31,7 +32,9 @@ class CallService : Service() {
     companion object {
         private const val TAG = "DsipCalls"
         private const val NOTIFICATION = 7
-        private const val RINGING = "calls_ringing"
+        // A channel keeps the sound it was first made with: the one that rang by its sound is replaced, not changed.
+        private const val RINGING_OLD = "calls_ringing"
+        private const val RINGING = "calls_ringing_shown"
         private const val ONGOING = "calls_ongoing"
         const val ANSWER = "com.feryx.dsip.ANSWER"
         const val END = "com.feryx.dsip.END"
@@ -40,11 +43,45 @@ class CallService : Service() {
         var appContext: Context? = null
         private var running = false
 
+        /** The ringtone while it rings. */
+        private var ringtone: Ringtone? = null
+
+        /**
+         * Ring while a call rings in and none is up (found on real devices: the notification's sound was not heard):
+         * the user's ringtone, at the ringer's volume, so a silenced phone stays silent. A self-managed call's ringing
+         * is the app's to do; Telecom does not ring for it.
+         */
+        private fun ring(context: Context) {
+            val calls = CallSystem.calls.values
+            val wanted = calls.any { it.incoming && !it.connected && !it.answerWhenReady && !it.answering } && calls.none { it.connected }
+            if (!wanted) {
+                ringtone?.let { runCatching { it.stop() } }
+                ringtone = null
+                return
+            }
+            if (ringtone?.isPlaying == true) return
+            try {
+                val uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ringtone = RingtoneManager.getRingtone(context, uri)?.apply {
+                    audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                    play()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "no ringtone", e)
+            }
+        }
+
         /** Start, refresh or stop the service for the calls there are now. */
         fun update(context: Context) {
             appContext = context.applicationContext
             val app = context.applicationContext
             CallSystem.onCalls?.invoke(CallSystem.calls.isNotEmpty())
+            ring(app)
             if (CallSystem.calls.isEmpty()) {
                 if (running) app.stopService(Intent(app, CallService::class.java))
                 NotificationManagerCompat.from(app).cancel(NOTIFICATION)
@@ -67,13 +104,8 @@ class CallService : Service() {
                 context.getString(R.string.calls_ringing_channel),
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
+                // the ringing is `ring`'s; the notification shows the call and vibrates
+                setSound(null, null)
                 enableVibration(true)
             }
             val ongoing = NotificationChannel(
@@ -81,6 +113,7 @@ class CallService : Service() {
                 context.getString(R.string.calls_ongoing_channel),
                 NotificationManager.IMPORTANCE_LOW,
             )
+            manager.deleteNotificationChannel(RINGING_OLD)
             manager.createNotificationChannel(ringing)
             manager.createNotificationChannel(ongoing)
         }

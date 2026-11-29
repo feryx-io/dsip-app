@@ -164,9 +164,32 @@ class _HomeState extends State<Home> {
       (const Icon(Icons.settings), s.navSettings),
     ];
     void select(int i) => setState(() => widget.controller.tab = i);
+    // a call ringing here is answered from any tab: its own row, with the rest of it, is on the calls tab
+    final ringing = _tab == Tabs.calls ? null : state.live.where((c) => c.ringingHere).firstOrNull;
     final body = Column(
       children: [
         UpdateBanner(controller: widget.controller),
+        if (ringing != null)
+          MaterialBanner(
+            key: const Key('incoming-call'),
+            leading: const Icon(Icons.ring_volume),
+            content: Text(s.alertIncoming(state.nameOf(ringing.peer, offered: ringing.peerName))),
+            actions: [
+              TextButton(
+                key: const Key('incoming-decline'),
+                onPressed: () => widget.controller.run({'command': 'decline', 'call': ringing.id}),
+                child: Text(s.callDecline),
+              ),
+              FilledButton(
+                key: const Key('incoming-answer'),
+                onPressed: () {
+                  widget.controller.run({'command': 'answer', 'call': ringing.id});
+                  select(Tabs.calls);
+                },
+                child: Text(s.callAnswer),
+              ),
+            ],
+          ),
         if (widget.controller.microphoneRefused)
           MaterialBanner(
             key: const Key('microphone-refused'),

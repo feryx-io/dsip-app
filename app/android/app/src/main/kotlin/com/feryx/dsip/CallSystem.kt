@@ -52,6 +52,9 @@ object CallSystem {
         /** Answered at the screen before the app's call came. */
         var answerWhenReady = false
 
+        /** Answered, and not yet up: it rings no more. */
+        var answering = false
+
         /** Shown from a push: the app's call not here yet. */
         val pushed get() = id < 0
     }
@@ -101,6 +104,12 @@ object CallSystem {
         tell(action, id, extra)
         if (action == "shown") return
         if (id >= 0) {
+            if (action == "answer") {
+                main.post {
+                    calls[id]?.answering = true
+                    CallService.appContext?.let { CallService.update(it) }
+                }
+            }
             CoreLink.act(action, id, extra)
             return
         }
@@ -108,7 +117,10 @@ object CallSystem {
         main.post {
             val call = calls[id] ?: return@post
             when (action) {
-                "answer" -> call.answerWhenReady = true
+                "answer" -> {
+                    call.answerWhenReady = true
+                    CallService.appContext?.let { CallService.update(it) }
+                }
                 "end" -> {
                     call.session?.let { decline(it) }
                     CallService.appContext?.let { reportEnded(it, id) }
