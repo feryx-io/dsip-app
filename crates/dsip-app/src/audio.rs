@@ -29,6 +29,26 @@ pub const RINGBACK_HZ: (f32, f32) = (440.0, 480.0);
 /// Its cadence: on, then off, milliseconds (2 s on, 4 s off).
 pub const RINGBACK_CADENCE_MS: (u64, u64) = (2_000, 4_000);
 
+/// The ring's two notes, Hz (E6, B5): a chime, not a telephone's bell.
+pub const RING_HZ: (f32, f32) = (1318.5, 987.8);
+/// How long each note sounds, and the silence after the two pairs of them, milliseconds.
+pub const RING_CADENCE_MS: (u64, u64) = (400, 2_000);
+
+/// One sample of the ring, `n` samples after it began: the two notes of [`RING_HZ`], each dying away, twice, then
+/// silence ([`RING_CADENCE_MS`]).
+fn ring_sample(n: u64) -> i16 {
+    let rate = FORMAT.sample_rate as u64;
+    let (note, gap) = (RING_CADENCE_MS.0 * rate / 1000, RING_CADENCE_MS.1 * rate / 1000);
+    let at = n % (4 * note + gap);
+    if at >= 4 * note {
+        return 0;
+    }
+    let hz = if (at / note).is_multiple_of(2) { RING_HZ.0 } else { RING_HZ.1 };
+    let t = (at % note) as f32 / rate as f32;
+    let v = (2.0 * std::f32::consts::PI * hz * t).sin() * (-6.0 * t).exp();
+    (v * 0.4 * i16::MAX as f32) as i16
+}
+
 /// Which audio host the app uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HostKind {
@@ -60,6 +80,8 @@ pub struct Audio {
     active: std::sync::Mutex<Option<(u64, Vec<JoinHandle<()>>)>>,
     /// The ringback tone playing, and for which call.
     ringback: std::sync::Mutex<Option<(u64, JoinHandle<()>)>>,
+    /// The ring playing, and for which call.
+    ring: std::sync::Mutex<Option<(u64, JoinHandle<()>)>>,
     /// The recording under way: told to stop through its sender, it answers with how long it is.
     recording: std::sync::Mutex<Option<Recording>>,
     /// The file playing, and its task.
@@ -117,7 +139,7 @@ impl Audio {
         let (feed, feed_rx) = dsip_media::Feed::channel();
         let (tap, heard) = mpsc::unbounded_channel();
         Ok(Audio { host, kind, feed, feed_rx, heard: Arc::new(Mutex::new(heard)), tap, active: std::sync::Mutex::new(None),
-                   ringback: std::sync::Mutex::new(None), recording: std::sync::Mutex::new(None),
+                   ringback: std::sync::Mutex::new(None), ring: std::sync::Mutex::new(None), recording: std::sync::Mutex::new(None),
                    playing: std::sync::Mutex::new(None), tone, counters: Arc::default() })
     }
 
@@ -233,6 +255,51 @@ impl Audio {
                 t.abort();
             }
         }
+    }
+
+    /// Ring on the speaker for call `id`, ringing here: the chime of [`RING_HZ`] in [`RING_CADENCE_MS`], until
+    /// [`Audio::stop_ring`], or a call's [`Audio::start`]. Not while a call has the devices (the user is in it, and
+    /// sees the new call), and one ring at a time: a second call ringing in leaves the first's ring as it is.
+    pub fn ring(&self, id: u64) -> Result<(), String> {
+        if self.active.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return Ok(());
+        }
+        let mut ring = self.ring.lock().unwrap_or_else(|e| e.into_inner());
+        if ring.as_ref().is_some_and(|(_, t)| !t.is_finished()) {
+            return Ok(());
+        }
+        let mut playback = self.host.make_playback(FORMAT).map_err(|e| e.to_string())?;
+        let counters = self.counters.clone();
+        let task = tokio::spawn(async move {
+            let mut n: u64 = 0; // samples since the ring began
+            let mut clock = tokio::time::interval(std::time::Duration::from_millis(20));
+            loop {
+                clock.tick().await;
+                let samples: Vec<i16> = (0..FRAME_SAMPLES as u64).map(|i| ring_sample(n + i)).collect();
+                n += FRAME_SAMPLES as u64;
+                if let Err(e) = playback.write_frame(&AudioFrame { samples, format: FORMAT }).await {
+                    Counters::set(&counters.speaker_error, format!("ring: {e}"));
+                    return;
+                }
+            }
+        });
+        *ring = Some((id, task));
+        Ok(())
+    }
+
+    /// Stop the ring, if it is call `id`'s.
+    pub fn stop_ring(&self, id: u64) {
+        let mut r = self.ring.lock().unwrap_or_else(|e| e.into_inner());
+        if r.as_ref().is_some_and(|(a, _)| *a == id) {
+            if let Some((_, t)) = r.take() {
+                t.abort();
+            }
+        }
+    }
+
+    /// Whether call `id`'s ring plays.
+    pub fn ringing(&self, id: u64) -> bool {
+        self.ring.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(a, t)| *a == id && !t.is_finished())
     }
 
     /// Whether call `id`'s ringback tone plays.
@@ -473,6 +540,9 @@ impl Audio {
             }
         }
         if let Some((_, t)) = self.ringback.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.abort();
+        }
+        if let Some((_, t)) = self.ring.lock().unwrap_or_else(|e| e.into_inner()).take() {
             t.abort();
         }
         let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());

@@ -153,6 +153,9 @@ pub struct Config {
     pub audio_devices: (Option<String>, Option<String>),
     /// Waking this device while it sleeps (A5d): the publisher's push gateway; `None`: never woken.
     pub wake: Option<WakeConfig>,
+    /// Ring on the speaker for a call ringing here ([`audio::Audio::ring`]). On for a desktop; off for a phone, whose
+    /// system rings for its calls (CallKit, Telecom).
+    pub ring: bool,
 }
 
 impl Config {
@@ -173,6 +176,7 @@ impl Config {
             seal_presence: true,
             audio_devices: (None, None),
             wake: None,
+            ring: cfg!(not(any(target_os = "android", target_os = "ios"))),
         }
     }
 }
@@ -200,6 +204,8 @@ pub(crate) struct Inner {
     /// The calls placed here asking for video, for the history (a call not answered never carried any).
     placed_video: std::sync::Mutex<std::collections::HashSet<u64>>,
     audio: Option<audio::Audio>,
+    /// Whether a call ringing here rings on the speaker ([`Config::ring`]).
+    ring: bool,
     /// The calls' video, where there is one ([`Config::video`]).
     video: Option<video::Video>,
     messaging: std::sync::OnceLock<mpsc::UnboundedSender<messaging::Req>>,
@@ -317,6 +323,7 @@ impl App {
                 next_id: AtomicU64::new(1),
                 placed_video: Default::default(),
                 audio,
+                ring: cfg.ring,
                 video,
                 messaging: std::sync::OnceLock::new(),
                 stopped: tokio::sync::watch::channel(false).0,
@@ -973,6 +980,14 @@ impl App {
             // camera goes on with video this side chose, and stays off with video the far end added
             let mut began_audio_only: Option<bool> = None;
             let mut asked_video = false;
+            // a call ringing here rings on the speaker, where the system does not ring for it, until it is answered,
+            // declined or gone
+            let rings = |state: &CallState| app.inner.ring && direction == Direction::Incoming && *state == CallState::Ringing;
+            if let Some(a) = app.inner.audio.as_ref().filter(|_| rings(&view_state(call.state()))) {
+                if let Err(e) = a.ring(id) {
+                    tracing::warn!("call {id}: no ring: {e}");
+                }
+            }
             loop {
                 tokio::select! {
                     changed = call.changed() => {
@@ -981,6 +996,7 @@ impl App {
                         was_answered |= answered;
                         let ringing_there = direction == Direction::Outgoing && state == CallState::Ringing;
                         let ended = state.ended();
+                        let ringing_here = rings(&state);
                         let err = call.error();
                         app.update(id, |v| { v.state = state; v.error = err; });
                         app.auto_presence();
@@ -992,6 +1008,13 @@ impl App {
                                 }
                             } else if !ringing_there {
                                 a.stop_ringback(id);
+                            }
+                            if ringing_here && !a.ringing(id) {
+                                if let Err(e) = a.ring(id) {
+                                    tracing::warn!("call {id}: no ring: {e}");
+                                }
+                            } else if !ringing_here {
+                                a.stop_ring(id);
                             }
                         }
                         if answered && !has_audio {
