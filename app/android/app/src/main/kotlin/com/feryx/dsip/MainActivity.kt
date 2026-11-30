@@ -46,6 +46,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // what the system told of messages while the app's screens were away is on them now
+        MessageAlert.clear(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         answerFrom(intent)

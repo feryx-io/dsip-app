@@ -255,6 +255,28 @@ pub(crate) enum SystemEvent {
     },
     /// The app stopped: every call it had is over.
     Reset,
+    /// A message from someone else arrived: for the system to tell of while no screen of the app is there to (a
+    /// phone woken by a push runs the core alone; found on a real device: the message synced and nothing said so).
+    Message {
+        /// The conversation's group id.
+        conversation: String,
+        /// Who sent it, as a person reads it: the name the user gave them, or the DID shortened.
+        name: String,
+        /// Its text, for a text message.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// What it is when it has no text: `audio`, `image`, `file`, …
+        what: String,
+    },
+}
+
+/// What the system is told of a message that arrived, if it is someone else's.
+pub(crate) fn message_event(message: &dsip_app::MessageView, state: &State) -> Option<SystemEvent> {
+    if message.mine {
+        return None;
+    }
+    let name = state.names.get(&message.from).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| short_did(&message.from));
+    Some(SystemEvent::Message { conversation: message.conversation.clone(), name, text: message.text.clone(), what: message.kind.clone() })
 }
 
 /// The calls as the system's call screen has them, kept in step with the app's: whether each was told answered.
@@ -361,6 +383,7 @@ fn follow(app: App) -> tokio::task::JoinHandle<()> {
         loop {
             match changes.recv().await {
                 Ok(Change::Stopped) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                Ok(Change::Message { message }) => say(message_event(&message, &app.state()).into_iter().collect()),
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => say(calls.sync(&app.state())),
             }
         }
@@ -560,6 +583,26 @@ mod tests {
         let kept = alert(None, "alert-1");
         let fcm = with_token(kept, Tokens::Calls, "fcm", "dsip-test", "fcm-1", None).unwrap();
         assert_eq!(fcm.message_token, None);
+    }
+
+    #[test]
+    fn a_message_from_someone_else_is_told_with_the_name_the_user_gave() {
+        let message: dsip_app::MessageView = serde_json::from_value(serde_json::json!({
+            "conversation": "G1", "id": "M1", "from": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", "mine": false,
+            "kind": "text", "text": "are you there?", "sent_at": 1_790_000_000,
+        }))
+        .unwrap();
+        let mut s = state(vec![]);
+        let told = message_event(&message, &s).unwrap();
+        assert_eq!(
+            serde_json::to_value(&told).unwrap(),
+            serde_json::json!({"kind": "message", "conversation": "G1", "name": "did:key:z6MkhaXg…2doK", "text": "are you there?", "what": "text"})
+        );
+        s.names.insert(message.from.clone(), "Carol".into());
+        assert!(matches!(message_event(&message, &s), Some(SystemEvent::Message { name, .. }) if name == "Carol"));
+        // one's own, synced from another device, is not told
+        let mine = dsip_app::MessageView { mine: true, ..message };
+        assert_eq!(message_event(&mine, &s), None);
     }
 
     #[test]
