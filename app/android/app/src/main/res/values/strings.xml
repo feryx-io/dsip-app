@@ -6,4 +6,8 @@
     <string name="calls_ongoing_channel">Calls in progress</string>
     <!-- A call a push told of, before its invite arrives: who calls is not known yet (W§6). -->
     <string name="wake_caller">Unknown caller</string>
+    <!-- Messages told of while the app's screens are not there (a push woke the phone). -->
+    <string name="messages_channel">Messages</string>
+    <string name="message_voice">Voice message</string>
+    <string name="message_other">New message</string>
 </resources>

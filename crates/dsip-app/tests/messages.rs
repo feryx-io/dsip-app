@@ -94,6 +94,24 @@ async fn mailbox_with(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, h
     (did, format!("wss://127.0.0.1:{port}/dsip"), server)
 }
 
+/// A mailbox that is a waker (W§4.4) with hints nodes: it keeps hint schedules (W§4.5).
+async fn mailbox_keeping_schedules(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> (String, String) {
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let mut cfg = MailboxConfig::new(dir.join(name), format!("https://127.0.0.1:{port}/blobs"));
+    cfg.serve_any = Some(4);
+    cfg.hints_nodes = vec![hints.to_string()];
+    cfg.ca = Some(dir.join("cert.pem"));
+    let client = dsip_transport::wake::WakeClient::new(std::sync::Arc::new(dsip_core::did::StaticResolver::default()));
+    cfg.wake = Some(dsip_transport::waker::WakeConfig { client, gateways: None, store: Some(dir.join(name).join("wake-registrations.json")) });
+    let server = MailboxServer::open(cfg).unwrap();
+    server.spawn_tasks();
+    let did = server.did().to_string();
+    let acceptor = tls.clone();
+    tokio::spawn(async move { server.serve_tls(tcp, acceptor).await });
+    (did, format!("wss://127.0.0.1:{port}/dsip"))
+}
+
 async fn app(net: &Network, dir: &Path, name: &str, mailbox: (String, String), hints: &str) -> App {
     let mut cfg = Config::new(net.identity(name), "wss://relay.invalid/dsip");
     cfg.dialer = Some(net.dialer());
@@ -532,5 +550,39 @@ async fn a_changed_card_reaches_those_already_contacts() {
     }
     alice.stop().await;
     bob.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Found on real devices: a phone asleep for more than an hour had no hint, so no message found its mailbox and
+/// nothing woke it. The app leaves the hints of the coming week with a mailbox that keeps them (W§4.5, spec-gap 196).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hints_of_the_coming_week_are_left_with_a_mailbox_that_keeps_them() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-schedule-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = hints_node().await;
+    let net = Network::new();
+    let the_box = mailbox_keeping_schedules(&dir, "mailbox", &tls, &hints).await;
+    let alice = app(&net, &dir, "alice", the_box, &hints).await;
+    until(&alice, "Alice's mailbox bound", |s| s.messaging.connected).await;
+
+    // the mailbox took the schedule: the app notes when, and what it said, so that it is not sent again for a day
+    let note = dir.join("alice-messaging").join("hint-schedule.json");
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !note.exists() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the schedule was left with the mailbox");
+    // and the mailbox holds it: 252 hints, a week of them
+    let held: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("mailbox").join("hint-schedules.json")).unwrap()).unwrap();
+    let of_alice = held["schedules"].as_object().unwrap().values().next().unwrap().as_array().unwrap();
+    assert_eq!(of_alice.len(), 252, "a week, two thirds of an hour apart");
+    let (first, last) = (of_alice[0]["issued_at"].as_i64().unwrap(), of_alice[251]["issued_at"].as_i64().unwrap());
+    assert_eq!(last - first, 251 * 2400);
+    drop(alice);
     let _ = std::fs::remove_dir_all(&dir);
 }

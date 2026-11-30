@@ -151,6 +151,8 @@ object CallSystem {
             "outgoing" -> if (!calls.containsKey(id)) reportOutgoing(context, id, name, address)
             "connected" -> reportConnected(context, id)
             "ended" -> reportEnded(context, id)
+            // not a call: a message that arrived, for the system to tell of while Dart is not there to
+            "message" -> MessageAlert.show(context, event)
             // The app stopped: its calls are over; a pushed call waits on.
             "reset" -> calls.values.filter { !it.pushed }.map { it.id }.forEach { reportEnded(context, it) }
         }
