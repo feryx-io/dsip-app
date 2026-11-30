@@ -85,4 +85,24 @@ class FakeMobile implements MobilePlatform {
 
   @override
   Future<void> setProximity(bool on) async => proximity.add(on);
+
+  /// What the user tapped at the system, until the app takes it.
+  String? tapped;
+  final _opened = StreamController<void>.broadcast();
+
+  /// The user taps a notification of the system's that opens [payload].
+  void tap(String payload) {
+    tapped = payload;
+    _opened.add(null);
+  }
+
+  @override
+  Future<String?> takeOpened() async {
+    final t = tapped;
+    tapped = null;
+    return t;
+  }
+
+  @override
+  Stream<void> get opened => _opened.stream;
 }

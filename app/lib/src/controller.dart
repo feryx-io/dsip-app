@@ -38,7 +38,17 @@ class Controller extends ChangeNotifier {
           notifyListeners();
         },
       );
+      _opened = mobile.opened.listen((_) => _takeOpened());
     }
+  }
+
+  StreamSubscription<void>? _opened;
+
+  /// Go where a notification of the system's, tapped to come here, points (Android: one the core's message was told
+  /// of by while no screen of the app ran).
+  Future<void> _takeOpened() async {
+    final payload = await mobile?.takeOpened();
+    if (payload != null && payload.isNotEmpty) openAlert(payload);
   }
 
   /// The system's call screen and where a call's audio goes, on a phone.
@@ -168,6 +178,7 @@ class Controller extends ChangeNotifier {
       });
     }
     if (settings != null) await _startOrSay(settings);
+    await _takeOpened();
   }
 
   /// Start the saved settings again after [startError].
@@ -537,6 +548,7 @@ class Controller extends ChangeNotifier {
     _updateTimer?.cancel();
     _updates?.cancel();
     _system?.dispose();
+    _opened?.cancel();
     super.dispose();
   }
 }

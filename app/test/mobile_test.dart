@@ -280,6 +280,29 @@ void main() {
     expect(mobile.proximity.last, isFalse);
   });
 
+  const group = 'MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk';
+  bool threadAsked() => client.commands.any((c) => c['command'] == 'thread' && c['conversation'] == group);
+
+  testWidgets("a message's notification tapped while the app was away opens its conversation once it has started",
+      (tester) async {
+    final mobile = FakeMobile()..tapped = 'conversation:$group';
+    final controller = await open(tester, mobile);
+    expect(controller.tab, Tabs.messages);
+    expect(threadAsked(), isTrue);
+    expect(mobile.tapped, isNull);
+  });
+
+  testWidgets("a message's notification tapped while the app runs opens its conversation", (tester) async {
+    final mobile = FakeMobile();
+    final controller = await open(tester, mobile);
+    expect(controller.tab, isNot(Tabs.messages));
+    expect(threadAsked(), isFalse);
+    mobile.tap('conversation:$group');
+    await tester.pumpAndSettle();
+    expect(controller.tab, Tabs.messages);
+    expect(threadAsked(), isTrue);
+  });
+
   testWidgets('a call only ringing in does not turn the screen off', (tester) async {
     final mobile = FakeMobile()..routes = phoneOnly;
     await open(tester, mobile);

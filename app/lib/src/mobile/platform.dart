@@ -137,6 +137,14 @@ abstract class MobilePlatform {
 
   /// Turn the screen off while the phone is held to the ear (a call on the earpiece), or stop.
   Future<void> setProximity(bool on);
+
+  /// What the user tapped at the system to come here, once (an alert's payload, as [Alert.payload]:
+  /// `conversation:<group>`): a notification the system showed for the core while no screen of the app ran. Null when
+  /// nothing was.
+  Future<String?> takeOpened();
+
+  /// Each time there is something for [takeOpened] while the app runs.
+  Stream<void> get opened;
 }
 
 /// The app's own channel to `MainActivity` (Kotlin) and `AppDelegate` (Swift).
@@ -152,6 +160,7 @@ class NativeMobile implements MobilePlatform {
   static const _channel = MethodChannel('dsip/mobile');
   final _events = StreamController<SystemCallEvent>.broadcast();
   final _routes = StreamController<AudioRoutes>.broadcast();
+  final _opened = StreamController<void>.broadcast();
 
   static bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -200,12 +209,28 @@ class NativeMobile implements MobilePlatform {
   @override
   Future<void> setProximity(bool on) => _channel.invokeMethod<void>('setProximity', {'on': on});
 
-  /// From the native side: `audioRoutes` (`{current, available, bluetoothName}`) at each change of route, and
+  @override
+  Future<String?> takeOpened() async {
+    try {
+      return await _channel.invokeMethod<String>('takeOpened');
+    } on MissingPluginException {
+      return null; // a system whose notifications are Dart's own (iOS, for now)
+    }
+  }
+
+  @override
+  Stream<void> get opened => _opened.stream;
+
+  /// From the native side: `opened` (there is something for [takeOpened]), `audioRoutes` (`{current, available, bluetoothName}`) at each change of route, and
   /// `callEvent` (`{action, id, on?, reason?}`).
   Future<void> _fromSystem(MethodCall call) async {
     if (call.method == 'audioRoutes') {
       final routes = AudioRoutes.fromMap(call.arguments);
       if (routes != null) _routes.add(routes);
+      return;
+    }
+    if (call.method == 'opened') {
+      _opened.add(null);
       return;
     }
     if (call.method != 'callEvent') return;

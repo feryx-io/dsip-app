@@ -22,6 +22,10 @@ object MessageAlert {
     private const val CHANNEL = "messages_woken"
     private const val NOTIFICATION_TAG = "message"
 
+    /** The intent a notification here opens the app with, and the conversation (its group id) it told of. */
+    const val OPEN = "com.feryx.dsip.OPEN_CONVERSATION"
+    const val EXTRA_CONVERSATION = "conversation"
+
     /** Whether the user wants alerts for messages: Dart's `alerts.json` in the app's folder (on, when it is not there). */
     private fun wanted(context: Context): Boolean = try {
         val file = File(context.filesDir, "alerts.json")
@@ -58,8 +62,12 @@ object MessageAlert {
             }
             val open = PendingIntent.getActivity(
                 app,
-                0,
-                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                // one intent per conversation: with one request code for all, the latest's extra would be every one's
+                conversation.hashCode(),
+                Intent(app, MainActivity::class.java)
+                    .setAction(OPEN)
+                    .putExtra(EXTRA_CONVERSATION, conversation)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notification = NotificationCompat.Builder(app, CHANNEL)
