@@ -39,6 +39,39 @@ use crate::{App, Change, Response};
 pub const HINT_TTL_S: i64 = dsip_core::HINT_MAX_VALIDITY_S;
 /// Seconds between re-signing the hint.
 pub const HINT_REFRESH_S: u64 = (HINT_TTL_S as u64) * 2 / 3;
+/// How many hints this device leaves with its mailbox for while it sleeps (Wake Profile W§4.5): 7 days of them,
+/// [`dsip_transport::hints::SCHEDULE_STEP_S`] apart, within the 256 a mailbox keeps for a device.
+pub const SCHEDULE_HINTS: usize = 252;
+/// How old a schedule may get before it is left again: a day, so that at least six days are always ahead (W§4.5:
+/// renewed when less than half is left, at the latest).
+pub const SCHEDULE_RENEW_S: i64 = 86_400;
+/// The file, in the state folder, that says when the schedule was last left and what it said.
+const SCHEDULE_FILE: &str = "hint-schedule.json";
+
+/// What a schedule says, as a digest: the identity, the device, the delegations it is signed under and the endpoints.
+/// A schedule left for other values is replaced at once (W§4.5).
+fn schedule_says(identity: &str, id: &dsip_phone::Identity, endpoints: &serde_json::Value) -> String {
+    let text = serde_json::json!([identity, id.device.did(), id.delegation.frame(), id.key_agreement.as_ref().map(|k| k.delegation.frame()), endpoints]).to_string();
+    dsip_core::b64::encode(&<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()))
+}
+
+/// Whether the schedule is to be left now: never left, left more than [`SCHEDULE_RENEW_S`] ago, or for other values.
+fn schedule_due(state: &std::path::Path, says: &str, now: i64) -> bool {
+    let held: Option<serde_json::Value> = std::fs::read(state.join(SCHEDULE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    !held.is_some_and(|h| h["says"] == says && h["at"].as_i64().is_some_and(|at| at <= now && now - at < SCHEDULE_RENEW_S))
+}
+
+fn schedule_sent(state: &std::path::Path, says: &str, now: i64) {
+    if let Err(e) = std::fs::write(state.join(SCHEDULE_FILE), serde_json::json!({"says": says, "at": now}).to_string()) {
+        tracing::warn!("hint schedule: {}: {e}", state.join(SCHEDULE_FILE).display());
+    }
+}
+
+/// When a delegation ends (§7.4), read from its payload.
+fn expires_at(delegation: &dsip_core::envelope::Envelope) -> Option<i64> {
+    let p: serde_json::Value = serde_json::from_slice(&dsip_core::b64::decode(&delegation.payload)?).ok()?;
+    p["expires_at"].as_i64()
+}
 /// What accepting a request grants: calls (§19.4), messages (M§14.2) and presence (P§6), as the browser client's
 /// grant does.
 pub const GRANT_SCOPE: &[&str] = &["dsip.invite", "dsip.message", "dsip.subscribe"];
@@ -315,6 +348,26 @@ async fn run(app: App, cfg: MessagingConfig, id: dsip_phone::Identity, relay: St
                 tracing::info!("hint seq {seq} → {node}: {r:?}");
             }
             hint_due = tokio::time::Instant::now() + Duration::from_secs(HINT_REFRESH_S);
+            // W§4.5: the hints of the days to come, left with the mailbox for while this device sleeps. Once a day,
+            // and at once when what they would say has changed (W§4.5: before a hint naming other endpoints is out,
+            // which the one above was; the mailbox's next scheduled hint is at least an hour away from its issue).
+            if mx.mailbox_keeps_schedules() {
+                let now = dsip_transport::now_s();
+                let says = schedule_says(&identity, &id, &serde_json::json!(endpoints));
+                if schedule_due(&cfg.state_dir, &says, now) {
+                    let until = [Some(&id.delegation), ka].into_iter().flatten().filter_map(expires_at).min().unwrap_or(now);
+                    let ahead = dsip_transport::hints::schedule(&identity, &id.device, &id.delegation, &endpoints, now, SCHEDULE_HINTS, until, ka,
+                                                                 &[dsip_core::profile_card::PROFILE_CARD_EXT]);
+                    match mx.hint_schedule(&mut host, &ahead).await {
+                        Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
+                            tracing::info!("hint schedule: {} hints left with the mailbox", ahead.len());
+                            schedule_sent(&cfg.state_dir, &says, now);
+                        }
+                        Ok(other) => tracing::warn!("hint schedule: the mailbox refused it: {other:?}"),
+                        Err(e) => tracing::warn!("hint schedule: {e}"),
+                    }
+                }
+            }
         }
         tokio::select! {
             req = rx.recv() => match req {
