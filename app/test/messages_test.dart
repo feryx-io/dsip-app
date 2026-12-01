@@ -181,6 +181,20 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('compose'))).controller!.text, isEmpty);
   });
 
+  testWidgets('a long conversation opens at its newest message, the older ones above', (tester) async {
+    final thread = m['thread'] as Map<String, dynamic>;
+    final first = Map<String, dynamic>.from((thread['messages'] as List).first as Map);
+    final many = [
+      for (var i = 0; i < 60; i++) {...first, 'id': 'long-$i', 'text': 'message $i'},
+    ];
+    client.answer = (cmd) => cmd['command'] == 'thread' ? {...thread, 'messages': many} : {'response': 'ok'};
+    await open(tester);
+    await tester.tap(find.byKey(const Key('conversation-$group')));
+    await tester.pumpAndSettle();
+    expect(find.text('message 59'), findsOneWidget);
+    expect(find.text('message 0'), findsNothing);
+  });
+
   testWidgets('the one a conversation is with is called from it, with video too', (tester) async {
     client.answer = (cmd) => switch (cmd['command']) {
       'thread' => m['thread'] as Map<String, dynamic>,

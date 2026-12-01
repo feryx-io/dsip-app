@@ -532,26 +532,34 @@ class _ThreadState extends State<_Thread> {
         Expanded(
           child: messages.isEmpty && introduction == null
               ? Center(child: Text(s.threadEmpty))
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    ?introduction,
-                    for (final m in messages)
-                      _Bubble(
-                        key: Key('message-${m.id}'),
-                        message: m,
-                        controller: widget.controller,
-                        playing: m.path != null && widget.state.voice.playing == m.path,
-                        group: x.kind == 'group',
-                        from: widget.state.nameOf(m.from),
-                        onDelete: () async {
-                          final s = Strings.of(context);
-                          if (await confirm(context, s.messageDeleteConfirm, s.deleteAction)) {
-                            await widget.controller.deleteMessage(group, m.id);
-                          }
-                        },
-                      ),
-                  ],
+              // newest at the bottom, and there when the conversation opens and as messages come: the list runs from
+              // its end (a few messages still start at the top)
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: ListView(
+                    key: const Key('thread-list'),
+                    reverse: true,
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      for (final m in messages.reversed)
+                        _Bubble(
+                          key: Key('message-${m.id}'),
+                          message: m,
+                          controller: widget.controller,
+                          playing: m.path != null && widget.state.voice.playing == m.path,
+                          group: x.kind == 'group',
+                          from: widget.state.nameOf(m.from),
+                          onDelete: () async {
+                            final s = Strings.of(context);
+                            if (await confirm(context, s.messageDeleteConfirm, s.deleteAction)) {
+                              await widget.controller.deleteMessage(group, m.id);
+                            }
+                          },
+                        ),
+                      ?introduction,
+                    ],
+                  ),
                 ),
         ),
         const Divider(height: 1),
