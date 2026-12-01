@@ -181,6 +181,22 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('compose'))).controller!.text, isEmpty);
   });
 
+  testWidgets("each run of one sender's messages has their circle beside its first", (tester) async {
+    await open(tester);
+    await tester.tap(find.byKey(const Key('conversation-$group')));
+    await tester.pumpAndSettle();
+    final ids = [for (final x in (m['thread'] as Map)['messages'] as List) (x as Map)['id'] as String];
+    // the fixture's thread: one of this identity's, then three of the other's
+    expect(find.byKey(Key('message-avatar-${ids[0]}')), findsOneWidget);
+    expect(find.byKey(Key('message-avatar-${ids[1]}')), findsOneWidget);
+    expect(find.byKey(Key('message-avatar-${ids[2]}')), findsNothing);
+    expect(find.byKey(Key('message-avatar-${ids[3]}')), findsNothing);
+    // theirs to the left of their message, this identity's to the right of its own
+    double x(String key) => tester.getCenter(find.byKey(Key(key))).dx;
+    expect(x('message-avatar-${ids[1]}'), lessThan(x('message-${ids[1]}')));
+    expect(x('message-avatar-${ids[0]}'), greaterThan(x('message-${ids[0]}')));
+  });
+
   testWidgets('a long conversation opens at its newest message, the older ones above', (tester) async {
     final thread = m['thread'] as Map<String, dynamic>;
     final first = Map<String, dynamic>.from((thread['messages'] as List).first as Map);
