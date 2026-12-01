@@ -542,10 +542,32 @@ class _ThreadState extends State<_Thread> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.all(16),
                     children: [
-                      for (final m in messages.reversed)
+                      for (final (i, m) in messages.indexed.toList().reversed)
                         _Bubble(
                           key: Key('message-${m.id}'),
                           message: m,
+                          // who sent it, as a circle beside the first of each run of theirs: the picture or
+                          // initials the rest of the app shows them by; this identity's own for its own
+                          avatar: i > 0 && messages[i - 1].from == m.from
+                              ? null
+                              : m.mine
+                              ? Avatar(
+                                  key: Key('message-avatar-${m.id}'),
+                                  controller: widget.controller,
+                                  did: m.from,
+                                  name: widget.state.me.displayName,
+                                  cardPicture: widget.state.profile.picture,
+                                  claimBeside: true,
+                                  radius: 16,
+                                )
+                              : Avatar(
+                                  key: Key('message-avatar-${m.id}'),
+                                  controller: widget.controller,
+                                  did: m.from,
+                                  name: widget.state.names[m.from],
+                                  cardPicture: widget.state.cards[m.from]?.picture,
+                                  radius: 16,
+                                ),
                           controller: widget.controller,
                           playing: m.path != null && widget.state.voice.playing == m.path,
                           group: x.kind == 'group',
@@ -748,9 +770,13 @@ class _Bubble extends StatelessWidget {
     required this.onDelete,
     required this.controller,
     required this.playing,
+    this.avatar,
   });
   final MessageView message;
   final bool group;
+
+  /// Its sender's circle, beside the first message of a run of theirs; the others keep its place empty.
+  final Widget? avatar;
   final Controller controller;
 
   /// It is a voice message or voicemail, playing.
@@ -767,10 +793,8 @@ class _Bubble extends StatelessWidget {
     final s = Strings.of(context);
     final scheme = Theme.of(context).colorScheme;
     final onBubble = message.mine ? scheme.onPrimaryContainer : scheme.onSurface;
-    return Align(
-      alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
-      // one node per bubble, its bounds the bubble's: a screen reader reads each message on its own
-      child: Semantics(
+    // one node per bubble, its bounds the bubble's: a screen reader reads each message on its own
+    final bubble = Semantics(
         container: true,
         customSemanticsActions: {CustomSemanticsAction(label: s.deleteAction): onDelete},
         child: GestureDetector(
@@ -800,7 +824,17 @@ class _Bubble extends StatelessWidget {
         ),
       ),
       ),
-      ),
+    );
+    final who = Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SizedBox(width: 32, child: avatar),
+    );
+    return Row(
+      mainAxisAlignment: message.mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: message.mine
+          ? [Flexible(child: bubble), const SizedBox(width: 8), who]
+          : [who, const SizedBox(width: 8), Flexible(child: bubble)],
     );
   }
 }
