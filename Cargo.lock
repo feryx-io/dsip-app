@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "dsip-app"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "android-native-keyring-store",
  "anvil-audio",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "dsip_app_bridge"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anvil-core",
  "anvil-update",

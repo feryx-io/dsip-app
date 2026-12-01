@@ -21,6 +21,9 @@ class MainActivity : FlutterActivity() {
     private var microphoneAnswer: MethodChannel.Result? = null
     private var cameraAnswer: MethodChannel.Result? = null
 
+    /** What a notification tapped to come here points at (Dart's alert payload), until Dart takes it. */
+    private var opened: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Before Dart opens the library: its audio (cpal's oboe) needs the JVM. The app's calls reach Telecom from here
         // on, Dart or not (A5d-2).
@@ -32,6 +35,7 @@ class MainActivity : FlutterActivity() {
         CallSystem.onCalls = { any -> overLockScreen(any) }
         overLockScreen(CallSystem.calls.isNotEmpty())
         answerFrom(intent)
+        openFrom(intent)
     }
 
     override fun onDestroy() {
@@ -55,6 +59,22 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         answerFrom(intent)
+        openFrom(intent)
+    }
+
+    /**
+     * A message's notification (MessageAlert) tapped: its conversation is kept for Dart, which is told there is
+     * something to take when it runs already, and asks by itself once it has started when it does not yet.
+     */
+    private fun openFrom(intent: Intent?) {
+        if (intent?.action != MessageAlert.OPEN) return
+        val conversation = intent.getStringExtra(MessageAlert.EXTRA_CONVERSATION)
+        if (!conversation.isNullOrEmpty()) {
+            opened = "conversation:$conversation"
+            CallSystem.channel?.invokeMethod("opened", null)
+        }
+        // the activity made again (a turn of the screen) does not open it twice
+        intent.action = null
     }
 
     /** Answer pressed on the call's notification opens the app here. */
@@ -104,6 +124,10 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 // The calls Telecom has now, by id (a pushed call's below zero): what the app's tests look at.
+                "takeOpened" -> {
+                    result.success(opened)
+                    opened = null
+                }
                 "systemCalls" -> result.success(CallSystem.calls.keys.toList())
                 // A push as FCM delivers one (its `dsip-wake` data), for the app's tests on a device with no Firebase
                 // project; debug builds only.
