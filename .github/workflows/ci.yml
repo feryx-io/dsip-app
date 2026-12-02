@@ -1,9 +1,17 @@
 name: ci
 
+# A branch is built as its pull request, and main as each merge: a push to a branch with a pull request open used to
+# run everything twice, and six macOS jobs at once is more than the hosted runners give (jobs ended "not acquired by
+# Runner"). A newer push to a pull request ends the run of the one before.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
