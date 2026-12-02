@@ -177,6 +177,8 @@
   "settingsSoundDefault": "[Ţĥé šýšţéɱ'š đéƒàúĺţ one ]",
   "settingsSoundSystemDefault": "[{name} (ţĥé šýšţéɱ'š đéƒàúĺţ) one tw]",
   "settingsSoundRefresh": "[Ĺóóķ ƒóŕ đéṽíçéš àĝàíñ one t]",
+  "settingsRing": "[Ŕíñĝ ƒóŕ íñçóɱíñĝ çàĺĺš one t]",
+  "settingsRingHint": "[Þĺàý à ŕíñĝ óñ ţĥé šþéàķéŕ ŵĥíĺé à çàĺĺ çóɱéš íñ one two thr]",
   "settingsConnection": "[Çóññéçţíóñ on]",
   "settingsIdentityFolder": "[Íđéñţíţý ƒóĺđéŕ one]",
   "settingsStun": "[ŠŢÚÑ šéŕṽéŕ (óþţíóñàĺ) one t]",

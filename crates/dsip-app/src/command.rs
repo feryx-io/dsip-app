@@ -247,6 +247,12 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
+    /// Ring on the speaker for a call ringing here, or do not, from now on ([`Config::ring`](crate::Config)); turned
+    /// off, a call ringing now goes quiet.
+    Ring {
+        /// Whether to ring.
+        on: bool,
+    },
     /// Look at the audio devices again (one plugged in or out); answers with [`Response::Ok`] after a
     /// [`Change::Audio`](crate::Change).
     AudioDevices,

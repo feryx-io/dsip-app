@@ -204,8 +204,8 @@ pub(crate) struct Inner {
     /// The calls placed here asking for video, for the history (a call not answered never carried any).
     placed_video: std::sync::Mutex<std::collections::HashSet<u64>>,
     audio: Option<audio::Audio>,
-    /// Whether a call ringing here rings on the speaker ([`Config::ring`]).
-    ring: bool,
+    /// Whether a call ringing here rings on the speaker ([`Config::ring`], then [`Command::Ring`]).
+    ring: AtomicBool,
     /// The calls' video, where there is one ([`Config::video`]).
     video: Option<video::Video>,
     messaging: std::sync::OnceLock<mpsc::UnboundedSender<messaging::Req>>,
@@ -323,7 +323,7 @@ impl App {
                 next_id: AtomicU64::new(1),
                 placed_video: Default::default(),
                 audio,
-                ring: cfg.ring,
+                ring: AtomicBool::new(cfg.ring),
                 video,
                 messaging: std::sync::OnceLock::new(),
                 stopped: tokio::sync::watch::channel(false).0,
@@ -345,7 +345,9 @@ impl App {
         }
         if let Some((hints, device, delegation, key_agreement)) = relay_hint {
             let (identity, mut stopped) = (app.state().me.identity, app.inner.stopped.subscribe());
+            let (phone, schedule_dir) = (app.clone(), identity_dir.clone());
             tokio::spawn(async move {
+                let phone = &phone.inner.phone;
                 let mut last_seq = 0i64;
                 loop {
                     let now = dsip_transport::now_s();
@@ -357,6 +359,24 @@ impl App {
                                                                          key_agreement.as_ref());
                     for (node, r) in hints.publish(&hint).await {
                         tracing::info!("hint seq {seq} → {node}: {r:?}");
+                    }
+                    // W§4.5: with no mailbox to leave them with, the hints of the days to come are left with the relay,
+                    // for while this device sleeps: once a day, and at once when what they would say has changed
+                    if phone.relay_keeps_schedules() {
+                        let says = messaging::schedule_says(&identity, &device.did(), &delegation, key_agreement.as_ref(), &serde_json::json!(endpoints));
+                        if messaging::schedule_due(&schedule_dir, &says, now) {
+                            let until = [Some(&delegation), key_agreement.as_ref()].into_iter().flatten().filter_map(messaging::expires_at).min().unwrap_or(now);
+                            let ahead = dsip_transport::hints::schedule(&identity, &device, &delegation, &endpoints, now, messaging::SCHEDULE_HINTS, until,
+                                                                         key_agreement.as_ref(), &[]);
+                            match phone.hint_schedule(&ahead).await {
+                                Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
+                                    tracing::info!("hint schedule: {} hints left with the relay", ahead.len());
+                                    messaging::schedule_sent(&schedule_dir, &says, now);
+                                }
+                                Ok(other) => tracing::warn!("hint schedule: the relay refused it: {other:?}"),
+                                Err(e) => tracing::warn!("hint schedule: {e}"),
+                            }
+                        }
                     }
                     tokio::select! {
                         _ = tokio::time::sleep(Duration::from_secs(messaging::HINT_REFRESH_S)) => {}
@@ -637,6 +657,14 @@ impl App {
                     Ok(()) => Response::Ok,
                     Err(e) => Response::error(e),
                 }
+            }
+            Command::Ring { on } => {
+                self.inner.ring.store(on, Ordering::Relaxed);
+                // a call ringing now goes quiet with it; turned on, the next call rings
+                if let (false, Some(a)) = (on, &self.inner.audio) {
+                    a.stop_rings();
+                }
+                Response::Ok
             }
             Command::AudioDevices => {
                 let Some(a) = &self.inner.audio else { return Response::error("calls have no sound (audio none)") };
@@ -982,7 +1010,7 @@ impl App {
             let mut asked_video = false;
             // a call ringing here rings on the speaker, where the system does not ring for it, until it is answered,
             // declined or gone
-            let rings = |state: &CallState| app.inner.ring && direction == Direction::Incoming && *state == CallState::Ringing;
+            let rings = |state: &CallState| app.inner.ring.load(Ordering::Relaxed) && direction == Direction::Incoming && *state == CallState::Ringing;
             if let Some(a) = app.inner.audio.as_ref().filter(|_| rings(&view_state(call.state()))) {
                 if let Err(e) = a.ring(id) {
                     tracing::warn!("call {id}: no ring: {e}");

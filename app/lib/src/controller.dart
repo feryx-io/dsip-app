@@ -271,6 +271,18 @@ class Controller extends ChangeNotifier {
     await store.save(settings!);
   }
 
+  /// Whether a call ringing here rings on the speaker (a desktop; on unless turned off).
+  bool get ring => settings?['ring'] as bool? ?? true;
+
+  /// Ring for a call ringing here or not, from now on, and keep the choice in the settings for the next start.
+  Future<void> setRing(bool on) async {
+    final r = await run({'command': 'ring', 'on': on});
+    if (errorOf(r) != null || settings == null) return;
+    settings = {...settings!, 'ring': on};
+    notifyListeners();
+    await store.save(settings!);
+  }
+
   Future<void> _start(Map<String, dynamic> settings) async {
     final mobile = this.mobile;
     if (mobile != null) {

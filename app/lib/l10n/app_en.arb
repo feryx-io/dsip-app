@@ -381,6 +381,8 @@
     }
   },
   "settingsSoundRefresh": "Look for devices again",
+  "settingsRing": "Ring for incoming calls",
+  "settingsRingHint": "Play a ring on the speaker while a call comes in",
   "settingsConnection": "Connection",
   "settingsIdentityFolder": "Identity folder",
   "settingsStun": "STUN server (optional)",

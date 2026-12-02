@@ -32,6 +32,16 @@ class SettingsScreen extends StatelessWidget {
           Text(s.settingsSound, style: heading),
           const SizedBox(height: 8),
           SoundSettings(controller: controller, audio: state.audio),
+          const SizedBox(height: 8),
+          // a call ringing here rings on the speaker (a phone's system rings for it: no switch there)
+          SwitchListTile(
+            key: const Key('sound-ring'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.settingsRing),
+            subtitle: Text(s.settingsRingHint),
+            value: controller.ring,
+            onChanged: controller.setRing,
+          ),
           const Divider(height: 32),
         ],
         Text(s.settingsConnection, style: heading),
@@ -179,7 +189,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
 
   /// The settings saved, with what this form edits replaced: the rest (identity, audio, ca, …) kept.
   Map<String, dynamic> _edited() {
-    final s = {..._saved}..removeWhere((k, _) => const {'relay', 'mailbox', 'hints_nodes', 'stun'}.contains(k));
+    // the settings as they are now: the sound's choices on this screen save on their own, after this form was made
+    final s = {...(widget.controller.settings ?? _saved)}..removeWhere((k, _) => const {'relay', 'mailbox', 'hints_nodes', 'stun'}.contains(k));
     final mailbox = _text(_mailbox);
     final hints = _text(_hints);
     final stun = _text(_stun);

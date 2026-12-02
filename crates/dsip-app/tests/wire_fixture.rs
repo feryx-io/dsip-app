@@ -212,6 +212,7 @@ fn the_settings_the_desktop_app_reads_and_writes() {
         relay: "wss://relay.example.com:8443/dsip".into(),
         audio_input: Some("mic-2".into()),
         audio_output: Some("spk-2".into()),
+        ring: Some(false),
         stun: vec!["stun:stun.example.com:3478".into()],
         mailbox: Some(Mailbox { uri: "wss://mailbox.example.com:9443/dsip".into(), did: "did:key:z6MkMailbox".into() }),
         hints_nodes: vec!["https://hints.example.com:8090".into()],
