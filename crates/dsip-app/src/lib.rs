@@ -345,7 +345,9 @@ impl App {
         }
         if let Some((hints, device, delegation, key_agreement)) = relay_hint {
             let (identity, mut stopped) = (app.state().me.identity, app.inner.stopped.subscribe());
+            let (phone, schedule_dir) = (app.clone(), identity_dir.clone());
             tokio::spawn(async move {
+                let phone = &phone.inner.phone;
                 let mut last_seq = 0i64;
                 loop {
                     let now = dsip_transport::now_s();
@@ -357,6 +359,24 @@ impl App {
                                                                          key_agreement.as_ref());
                     for (node, r) in hints.publish(&hint).await {
                         tracing::info!("hint seq {seq} → {node}: {r:?}");
+                    }
+                    // W§4.5: with no mailbox to leave them with, the hints of the days to come are left with the relay,
+                    // for while this device sleeps: once a day, and at once when what they would say has changed
+                    if phone.relay_keeps_schedules() {
+                        let says = messaging::schedule_says(&identity, &device.did(), &delegation, key_agreement.as_ref(), &serde_json::json!(endpoints));
+                        if messaging::schedule_due(&schedule_dir, &says, now) {
+                            let until = [Some(&delegation), key_agreement.as_ref()].into_iter().flatten().filter_map(messaging::expires_at).min().unwrap_or(now);
+                            let ahead = dsip_transport::hints::schedule(&identity, &device, &delegation, &endpoints, now, messaging::SCHEDULE_HINTS, until,
+                                                                         key_agreement.as_ref(), &[]);
+                            match phone.hint_schedule(&ahead).await {
+                                Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
+                                    tracing::info!("hint schedule: {} hints left with the relay", ahead.len());
+                                    messaging::schedule_sent(&schedule_dir, &says, now);
+                                }
+                                Ok(other) => tracing::warn!("hint schedule: the relay refused it: {other:?}"),
+                                Err(e) => tracing::warn!("hint schedule: {e}"),
+                            }
+                        }
                     }
                     tokio::select! {
                         _ = tokio::time::sleep(Duration::from_secs(messaging::HINT_REFRESH_S)) => {}

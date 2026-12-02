@@ -40,7 +40,8 @@ pub const HINT_TTL_S: i64 = dsip_core::HINT_MAX_VALIDITY_S;
 /// Seconds between re-signing the hint.
 pub const HINT_REFRESH_S: u64 = (HINT_TTL_S as u64) * 2 / 3;
 /// How many hints this device leaves with its mailbox for while it sleeps (Wake Profile W§4.5): 7 days of them,
-/// [`dsip_transport::hints::SCHEDULE_STEP_S`] apart, within the 256 a mailbox keeps for a device.
+/// [`dsip_transport::hints::SCHEDULE_STEP_S`] apart, within the 256 a waker keeps for a device. With no mailbox,
+/// they are left with the relay.
 pub const SCHEDULE_HINTS: usize = 252;
 /// How old a schedule may get before it is left again: a day, so that at least six days are always ahead (W§4.5:
 /// renewed when less than half is left, at the latest).
@@ -50,25 +51,26 @@ const SCHEDULE_FILE: &str = "hint-schedule.json";
 
 /// What a schedule says, as a digest: the identity, the device, the delegations it is signed under and the endpoints.
 /// A schedule left for other values is replaced at once (W§4.5).
-fn schedule_says(identity: &str, id: &dsip_phone::Identity, endpoints: &serde_json::Value) -> String {
-    let text = serde_json::json!([identity, id.device.did(), id.delegation.frame(), id.key_agreement.as_ref().map(|k| k.delegation.frame()), endpoints]).to_string();
+pub(crate) fn schedule_says(identity: &str, device: &str, delegation: &dsip_core::envelope::Envelope, key_agreement: Option<&dsip_core::envelope::Envelope>,
+                            endpoints: &serde_json::Value) -> String {
+    let text = serde_json::json!([identity, device, delegation.frame(), key_agreement.map(|k| k.frame()), endpoints]).to_string();
     dsip_core::b64::encode(&<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()))
 }
 
 /// Whether the schedule is to be left now: never left, left more than [`SCHEDULE_RENEW_S`] ago, or for other values.
-fn schedule_due(state: &std::path::Path, says: &str, now: i64) -> bool {
+pub(crate) fn schedule_due(state: &std::path::Path, says: &str, now: i64) -> bool {
     let held: Option<serde_json::Value> = std::fs::read(state.join(SCHEDULE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
     !held.is_some_and(|h| h["says"] == says && h["at"].as_i64().is_some_and(|at| at <= now && now - at < SCHEDULE_RENEW_S))
 }
 
-fn schedule_sent(state: &std::path::Path, says: &str, now: i64) {
+pub(crate) fn schedule_sent(state: &std::path::Path, says: &str, now: i64) {
     if let Err(e) = std::fs::write(state.join(SCHEDULE_FILE), serde_json::json!({"says": says, "at": now}).to_string()) {
         tracing::warn!("hint schedule: {}: {e}", state.join(SCHEDULE_FILE).display());
     }
 }
 
 /// When a delegation ends (§7.4), read from its payload.
-fn expires_at(delegation: &dsip_core::envelope::Envelope) -> Option<i64> {
+pub(crate) fn expires_at(delegation: &dsip_core::envelope::Envelope) -> Option<i64> {
     let p: serde_json::Value = serde_json::from_slice(&dsip_core::b64::decode(&delegation.payload)?).ok()?;
     p["expires_at"].as_i64()
 }
@@ -353,7 +355,7 @@ async fn run(app: App, cfg: MessagingConfig, id: dsip_phone::Identity, relay: St
             // which the one above was; the mailbox's next scheduled hint is at least an hour away from its issue).
             if mx.mailbox_keeps_schedules() {
                 let now = dsip_transport::now_s();
-                let says = schedule_says(&identity, &id, &serde_json::json!(endpoints));
+                let says = schedule_says(&identity, &id.device.did(), &id.delegation, ka, &serde_json::json!(endpoints));
                 if schedule_due(&cfg.state_dir, &says, now) {
                     let until = [Some(&id.delegation), ka].into_iter().flatten().filter_map(expires_at).min().unwrap_or(now);
                     let ahead = dsip_transport::hints::schedule(&identity, &id.device, &id.delegation, &endpoints, now, SCHEDULE_HINTS, until, ka,

@@ -307,3 +307,37 @@ async fn mailbox_waking(dir: &Path, waker: dsip_transport::waker::WakeConfig) ->
     tokio::spawn(async move { server.serve_tls(tcp, tls).await });
     (did, format!("wss://127.0.0.1:{port}/dsip"))
 }
+
+/// W§4.5 with no mailbox: the hints of the days to come are left with the relay, when it keeps schedules; a relay
+/// that keeps none is sent nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_mailbox_the_hints_of_the_coming_week_are_left_with_a_relay_that_keeps_them() {
+    let gw = PushGateway::start().await;
+    let node = dsip_testkit::hints_node().await;
+    let left = |net: Network, name: &'static str| {
+        let node = node.clone();
+        async move {
+            let id = net.identity(name);
+            let note = id.dir.join("hint-schedule.json");
+            let mut cfg = Config::new(id, net.url());
+            cfg.dialer = Some(net.dialer());
+            cfg.audio = None;
+            cfg.hints = Some(dsip_transport::hints::HintsClient::new(vec![node], None).unwrap());
+            let app = App::start(cfg).await.expect("the app starts");
+            // the hint is published, then the schedule left and noted
+            let _ = tokio::time::timeout(Duration::from_secs(10), async {
+                while !note.exists() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await;
+            let said: Option<Value> = std::fs::read(&note).ok().and_then(|b| serde_json::from_slice(&b).ok());
+            drop(app);
+            said
+        }
+    };
+    let kept = left(Network::scheduling(&gw, &node), "Bob").await.expect("the schedule was left with the relay, and noted");
+    assert!(kept["at"].as_i64().is_some_and(|at| at > 0) && kept["says"].is_string(), "{kept}");
+    // a relay that wakes but keeps no schedules: nothing is left
+    assert!(left(Network::waking(&gw), "Carol").await.is_none(), "nothing left with a relay that keeps none");
+}
