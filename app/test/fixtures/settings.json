@@ -37,6 +37,7 @@
     "relay": "wss://relay.example.com:8443/dsip",
     "audio_input": "mic-2",
     "audio_output": "spk-2",
+    "ring": false,
     "stun": [
       "stun:stun.example.com:3478"
     ],

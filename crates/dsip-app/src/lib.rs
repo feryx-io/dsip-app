@@ -204,8 +204,8 @@ pub(crate) struct Inner {
     /// The calls placed here asking for video, for the history (a call not answered never carried any).
     placed_video: std::sync::Mutex<std::collections::HashSet<u64>>,
     audio: Option<audio::Audio>,
-    /// Whether a call ringing here rings on the speaker ([`Config::ring`]).
-    ring: bool,
+    /// Whether a call ringing here rings on the speaker ([`Config::ring`], then [`Command::Ring`]).
+    ring: AtomicBool,
     /// The calls' video, where there is one ([`Config::video`]).
     video: Option<video::Video>,
     messaging: std::sync::OnceLock<mpsc::UnboundedSender<messaging::Req>>,
@@ -323,7 +323,7 @@ impl App {
                 next_id: AtomicU64::new(1),
                 placed_video: Default::default(),
                 audio,
-                ring: cfg.ring,
+                ring: AtomicBool::new(cfg.ring),
                 video,
                 messaging: std::sync::OnceLock::new(),
                 stopped: tokio::sync::watch::channel(false).0,
@@ -637,6 +637,14 @@ impl App {
                     Ok(()) => Response::Ok,
                     Err(e) => Response::error(e),
                 }
+            }
+            Command::Ring { on } => {
+                self.inner.ring.store(on, Ordering::Relaxed);
+                // a call ringing now goes quiet with it; turned on, the next call rings
+                if let (false, Some(a)) = (on, &self.inner.audio) {
+                    a.stop_rings();
+                }
+                Response::Ok
             }
             Command::AudioDevices => {
                 let Some(a) = &self.inner.audio else { return Response::error("calls have no sound (audio none)") };
@@ -982,7 +990,7 @@ impl App {
             let mut asked_video = false;
             // a call ringing here rings on the speaker, where the system does not ring for it, until it is answered,
             // declined or gone
-            let rings = |state: &CallState| app.inner.ring && direction == Direction::Incoming && *state == CallState::Ringing;
+            let rings = |state: &CallState| app.inner.ring.load(Ordering::Relaxed) && direction == Direction::Incoming && *state == CallState::Ringing;
             if let Some(a) = app.inner.audio.as_ref().filter(|_| rings(&view_state(call.state()))) {
                 if let Err(e) = a.ring(id) {
                     tracing::warn!("call {id}: no ring: {e}");

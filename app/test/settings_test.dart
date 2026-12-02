@@ -76,6 +76,30 @@ void main() {
     expect((kept!['audio_input'], kept['audio_output']), ('mic-2', 'spk-2'));
   });
 
+  testWidgets('the ring for incoming calls is turned on and off, and the choice kept', (tester) async {
+    await open(tester);
+    // the fixture's settings have it off
+    SwitchListTile ring() => tester.widget<SwitchListTile>(find.byKey(const Key('sound-ring')));
+    expect(ring().value, isFalse);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('sound-ring')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(client.commands, [
+      {'command': 'ring', 'on': true},
+    ]);
+    expect(ring().value, isTrue);
+    final kept = await tester.runAsync(() => SettingsStore(dir).load());
+    expect(kept!['ring'], isTrue);
+  });
+
+  testWidgets('settings saved before there was a ring switch ring', (tester) async {
+    saved.remove('ring');
+    await open(tester);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('sound-ring'))).value, isTrue);
+  });
+
   testWidgets('back to the default, and a refused choice is not kept', (tester) async {
     await open(tester);
     client.answer = (_) => {'response': 'error', 'message': 'no output device "spk-2"'};

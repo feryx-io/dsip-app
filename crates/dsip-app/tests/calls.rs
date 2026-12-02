@@ -137,6 +137,41 @@ async fn a_phone_whose_system_rings_does_not_ring_here() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
+    let net = Network::new();
+    let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&alice, "ringing at Bob", |s| s.calls[&id].state == CallState::Ringing).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(bob.tone_heard().unwrap().0 > 0, "Bob's speaker rings");
+    // turned off while it rings: quiet from then on, the call still ringing
+    assert!(matches!(bob.command(Command::Ring { on: false }).await, Response::Ok));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let stopped = bob.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(bob.tone_heard().unwrap().0, stopped, "the ring stopped when it was turned off");
+    assert!(bob.state().calls.values().any(|c| c.state == CallState::Ringing), "the call rings on, unheard");
+    call_of(alice.command(Command::Hangup { call: None }).await);
+    until(&bob, "ended at Bob", |s| s.calls.values().all(|c| c.state.ended())).await;
+
+    // the next call does not ring
+    let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&alice, "ringing at Bob again", |s| s.calls[&id].state == CallState::Ringing).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(bob.tone_heard().unwrap().0, stopped, "no ring while it is off");
+    call_of(alice.command(Command::Hangup { call: None }).await);
+    until(&bob, "ended at Bob again", |s| s.calls.values().all(|c| c.state.ended())).await;
+
+    // turned on: the one after it does
+    assert!(matches!(bob.command(Command::Ring { on: true }).await, Response::Ok));
+    let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&alice, "ringing at Bob once more", |s| s.calls[&id].state == CallState::Ringing).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(bob.tone_heard().unwrap().0 > stopped, "it rings again once turned on");
+    assert_eq!(serde_json::to_string(&Command::Ring { on: false }).unwrap(), r#"{"command":"ring","on":false}"#);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_declined_call_ends_at_the_caller() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);

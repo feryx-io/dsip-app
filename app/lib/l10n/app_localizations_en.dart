@@ -645,6 +645,13 @@ class StringsEn extends Strings {
   String get settingsSoundRefresh => 'Look for devices again';
 
   @override
+  String get settingsRing => 'Ring for incoming calls';
+
+  @override
+  String get settingsRingHint =>
+      'Play a ring on the speaker while a call comes in';
+
+  @override
   String get settingsConnection => 'Connection';
 
   @override
@@ -1917,6 +1924,13 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get settingsSoundRefresh => '[Ĺóóķ ƒóŕ đéṽíçéš àĝàíñ one t]';
+
+  @override
+  String get settingsRing => '[Ŕíñĝ ƒóŕ íñçóɱíñĝ çàĺĺš one t]';
+
+  @override
+  String get settingsRingHint =>
+      '[Þĺàý à ŕíñĝ óñ ţĥé šþéàķéŕ ŵĥíĺé à çàĺĺ çóɱéš íñ one two thr]';
 
   @override
   String get settingsConnection => '[Çóññéçţíóñ on]';

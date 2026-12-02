@@ -488,6 +488,8 @@ async fn main() -> Result<ExitCode> {
                 audio: Some(audio),
                 audio_input: input,
                 audio_output: output,
+                // the desktop app's switch (Settings, Sound); here a call rings as the platform has it
+                ring: None,
                 stun,
                 mailbox: mailbox.zip(mailbox_did).map(|(uri, did)| Mailbox { uri, did }),
                 hints_nodes,

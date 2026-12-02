@@ -26,6 +26,10 @@ pub struct Settings {
     /// The speaker to use; without it, the system's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_output: Option<String>,
+    /// Whether a call ringing here rings on the speaker. Without it: on for a desktop, off for a phone, whose system
+    /// rings ([`Config::ring`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring: Option<bool>,
     /// STUN servers for the calls' media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stun: Vec<String>,
@@ -73,6 +77,9 @@ impl Settings {
             other => return Err(bad(format!("audio {other}: system, tone or none"))),
         };
         cfg.audio_devices = (self.audio_input.clone(), self.audio_output.clone());
+        if let Some(ring) = self.ring {
+            cfg.ring = ring;
+        }
         cfg.stun = self.stun.clone();
         let pem = match &self.ca {
             Some(p) => Some(std::fs::read(p).map_err(|e| bad(format!("{}: {e}", p.display())))?),

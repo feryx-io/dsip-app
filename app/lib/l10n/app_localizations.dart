@@ -1165,6 +1165,18 @@ abstract class Strings {
   /// **'Look for devices again'**
   String get settingsSoundRefresh;
 
+  /// No description provided for @settingsRing.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring for incoming calls'**
+  String get settingsRing;
+
+  /// No description provided for @settingsRingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Play a ring on the speaker while a call comes in'**
+  String get settingsRingHint;
+
   /// No description provided for @settingsConnection.
   ///
   /// In en, this message translates to:

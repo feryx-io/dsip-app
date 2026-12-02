@@ -297,6 +297,13 @@ impl Audio {
         }
     }
 
+    /// Stop the ring, whichever call's it is.
+    pub fn stop_rings(&self) {
+        if let Some((_, t)) = self.ring.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.abort();
+        }
+    }
+
     /// Whether call `id`'s ring plays.
     pub fn ringing(&self, id: u64) -> bool {
         self.ring.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(a, t)| *a == id && !t.is_finished())
