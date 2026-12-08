@@ -34,12 +34,28 @@ anvil-video = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96" }
 
 # DSIP 2.0's post-quantum arithmetic (ML-DSA-65 signatures, X-Wing, the MLS suite) is many times slower unoptimized:
 # a week of hints for a waker (W§4.5) took 17 s to sign in a plain debug build, against the 10 s its test allows, and
-# well under a second with this. Dependencies are built once, so they get more; dsip-rs does the same.
-[profile.dev]
-opt-level = 1
-
-[profile.dev.package."*"]
-opt-level = 2
+# well under a second with this. Only those crates: with every dependency optimized (as dsip-rs has it) the debug build
+# of the Rust core for the Android emulator ran past its 15 minutes in CI, where it takes a few unoptimized.
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.ml-kem]
+opt-level = 3
+[profile.dev.package.x-wing]
+opt-level = 3
+[profile.dev.package.module-lattice]
+opt-level = 3
+[profile.dev.package.sha3]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hybrid-array]
+opt-level = 3
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
 
 # nix 0.26.4 (under webrtc-util, under dsip-media) does not compile for iOS with libc 0.2.190 and later; this copy keeps
 # macOS's kernel-control sockets to macOS (patches/README.md).
