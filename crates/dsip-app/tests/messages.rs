@@ -93,6 +93,26 @@ async fn next<T>(rx: &mut tokio::sync::broadcast::Receiver<Change>, what: &str, 
     .unwrap_or_else(|_| panic!("{what} never came"))
 }
 
+/// Each of `apps` once its hint (with its mailbox) is on the hints node and verifies there: an introduction finds the
+/// other's mailbox through it. A fixed wait raced the publishing (seen in CI).
+async fn hints_published(hints: &str, apps: &[&App]) {
+    let client = dsip_transport::hints::HintsClient::new(vec![hints.to_string()], None).expect("a hints client");
+    for app in apps {
+        let did = app.state().me.identity;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let now = dsip_transport::now_s();
+                if client.lookup(&did, &dsip_core::did::StaticResolver::default(), now).await.is_some() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{did}'s hint never reached the hints node"));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hints() {
     let dir = std::env::temp_dir().join(format!("dsip-app-messages-{}", std::process::id()));
@@ -108,7 +128,7 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
         until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
     }
-    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+    hints_published(&hints, &[&alice, &bob]).await;
     let mut a_changes = alice.subscribe();
     let mut b_changes = bob.subscribe();
 
@@ -247,7 +267,7 @@ async fn a_mailbox_enrolling_by_code_asks_for_it_then_serves() {
     assert_eq!(alice.state().messaging.admission, None);
     assert_eq!(enrolled(server.admin("enrolments", &[], false).await), 1, "Alice, by the code");
     until(&bob, "Bob bound", |s| s.messaging.connected).await;
-    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+    hints_published(&hints, &[&alice, &bob]).await;
 
     // Bob, on an open mailbox, reaches Alice on hers; she grants and he is told
     let mut b_changes = bob.subscribe();
@@ -284,7 +304,7 @@ async fn profile_cards_go_with_the_introduction_and_the_grant_when_shared() {
     for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
         until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
     }
-    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+    hints_published(&hints, &[&alice, &bob]).await;
 
     // a picture is a JPEG or a PNG of at most 4,096 bytes
     let file = |name: &str, bytes: &[u8]| {
@@ -364,7 +384,7 @@ async fn a_changed_card_goes_in_the_conversation_past_what_a_mailbox_takes_from_
     for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
         until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
     }
-    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+    hints_published(&hints, &[&alice, &bob]).await;
 
     // contacts who have written to each other: there is a direct conversation
     let r = alice.command(Command::Introduce { to: bob_did.clone(), purpose: "hello from Alice".into(), name: None }).await;
@@ -430,7 +450,7 @@ async fn a_changed_card_reaches_those_already_contacts() {
     for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
         until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
     }
-    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+    hints_published(&hints, &[&alice, &bob]).await;
 
     // contacts, neither with a picture and neither sharing a card: Bob accepts Alice, and she him in turn
     let r = alice.command(Command::Introduce { to: bob_did.clone(), purpose: "hello from Alice".into(), name: None }).await;
