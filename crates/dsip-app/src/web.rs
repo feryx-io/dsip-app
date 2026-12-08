@@ -1,5 +1,5 @@
 //! An identity on a domain of the person's own (app plan A6d, decision 5 (c)): a `did:web` DID in place of the
-//! `did:key` this app makes, which the person can rotate (§7.5) and keep however the device is lost, because they hold
+//! `did:dsip` this app makes, which the person can rotate (§7.5) and keep however the device is lost, because they hold
 //! the domain. In three steps, so the identity is never unreachable:
 //!
 //! 1. [`prepare`]: the DID document the domain must serve, and where. Nothing changes yet.
@@ -7,7 +7,7 @@
 //! 3. [`move_to`]: the identity becomes the `did:web`. Its keys stay where they are; its delegation and its key
 //!    agreement delegation are signed again for the new DID. The app then starts again as it.
 //!
-//! The DID is a new identity to everyone who knew the `did:key`: contacts and grants are under the old one, and are
+//! The DID is a new identity to everyone who knew the `did:dsip`: contacts and grants are under the old one, and are
 //! asked for again. What the document says is dsip-rs's (`Identity::did_web_document`): the identity key, the key
 //! agreement key (the delegated one, §7.3), the relay (`DSIPSignaling`) and the mailbox (`DSIPMailbox`), since a
 //! `did:web` is reached by its document alone (§8.1).
@@ -66,10 +66,10 @@ pub async fn check(plan: &Plan, ca: Option<&Path>) -> Result<Vec<String>, Error>
     if served.id != plan.did {
         differs.push(format!("its id is {}, not {}", served.id, plan.did));
     }
-    if served.ed25519_key(&kid, "key-1") != want.ed25519_key(&kid, "key-1") {
+    if served.signing_key(&kid, "key-1") != want.signing_key(&kid, "key-1") {
         differs.push("its #key-1 is not this identity's key".into());
     }
-    if served.x25519_key_agreement() != want.x25519_key_agreement() {
+    if served.xwing_key_agreement() != want.xwing_key_agreement() {
         differs.push("its keyAgreement is not this identity's key agreement key".into());
     }
     if served.signaling_uri() != want.signaling_uri() {

@@ -99,8 +99,15 @@ pub fn pairing_start(dir: String) -> anyhow::Result<String> {
     Ok(serde_json::json!({"code": code, "check": check}).to_string())
 }
 
+/// The join code `code` of the device joining in `dir` with its device card after it: what is pasted on the other
+/// device when the two are not on one network (`dsip_app::pairing::full_join`).
+pub fn pairing_paste(dir: String, code: String) -> anyhow::Result<String> {
+    Ok(dsip_app::pairing::full_join(std::path::Path::new(&dir), &code)?)
+}
+
 /// On a device holding the identity in `dir`: the welcome code for the device whose join code is `join`, as
-/// `{"code", "check"}` JSON.
+/// `{"code", "check"}` JSON. `join` is the code in its QR form (the new device is asked for its keys where it
+/// listens) or as pasted whole ([`pairing_paste`]); the code alone does not carry the device's keys.
 pub fn pairing_welcome(dir: String, join: String) -> anyhow::Result<String> {
     dsip_app::keys::use_system_store();
     let (code, check) = dsip_app::pairing::welcome(std::path::Path::new(&dir), &join)?;
@@ -111,7 +118,7 @@ pub fn pairing_welcome(dir: String, join: String) -> anyhow::Result<String> {
 /// started; stopped by [`pairing_stop`].
 static HANDOFF: std::sync::Mutex<Option<std::sync::Arc<dsip_app::pairing::Handoff>>> = std::sync::Mutex::new(None);
 
-/// The new device in `dir` listens on the local network for its welcome code: the join code `code` in its QR form,
+/// The new device in `dir` listens on the local network, to give its keys and take its welcome code: the join code `code` in its QR form,
 /// with where it listens, or None when it cannot listen or has no address but the loopback's (the QR is then the code
 /// alone).
 pub fn pairing_listen(dir: String, code: String) -> Option<String> {
@@ -141,13 +148,55 @@ pub fn pairing_receive(wait_ms: u32) -> anyhow::Result<Option<String>> {
     }))
 }
 
-/// Stop the handoff: it listens no more.
+/// Stop the handoff and the invitation: neither listens any more.
 pub fn pairing_stop() {
     *HANDOFF.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *INVITE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The invitation a device holding the identity shows while it adds a device (`dsip_app::pairing::Invite`): one at a
+/// time, the last started; stopped by [`pairing_stop`].
+static INVITE: std::sync::Mutex<Option<std::sync::Arc<dsip_app::pairing::Invite>>> = std::sync::Mutex::new(None);
+
+/// The device holding the identity in `dir` invites a new one: it listens on the local network, and this is the
+/// invitation as a QR code's text, for the new device to scan. None when it cannot listen, has no address but the
+/// loopback's, or holds no identity key.
+pub fn pairing_invite(dir: String) -> Option<String> {
+    dsip_app::keys::use_system_store();
+    let invite = match dsip_app::pairing::Invite::listen(std::path::Path::new(&dir)) {
+        Ok(i) if !i.addresses().is_empty() => i,
+        Ok(_) => return None,
+        Err(e) => {
+            tracing::info!("not inviting a device: {e}");
+            return None;
+        }
+    };
+    let qr = invite.qr();
+    *INVITE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(invite));
+    Some(qr)
+}
+
+/// The check code of a device the invitation welcomed within `wait_ms`. None when none asked, or the invitation is
+/// stopped.
+pub fn pairing_invite_serve(wait_ms: u32) -> anyhow::Result<Option<String>> {
+    dsip_app::keys::use_system_store();
+    let Some(invite) = INVITE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        std::thread::sleep(std::time::Duration::from_millis(wait_ms.into()));
+        return Ok(None);
+    };
+    Ok(invite.serve(std::time::Duration::from_millis(wait_ms.into()))?.map(|w| w.check))
+}
+
+/// The new device in `dir` asks the device whose invitation it scanned (`invite`) for its welcome code, checked for
+/// this device and not joined yet: `{"welcome", "identity", "name"}` JSON.
+pub fn pairing_ask(dir: String, invite: String) -> anyhow::Result<String> {
+    dsip_app::keys::use_system_store();
+    let r = dsip_app::pairing::ask(std::path::Path::new(&dir), &invite)?;
+    Ok(serde_json::json!({"welcome": r.welcome, "identity": r.identity, "name": r.name}).to_string())
 }
 
 /// Send the `welcome` code to the new device at the addresses its join code's QR form (`join`) carries: the address
-/// that took it, or None when `join` carries none (it was typed).
+/// that took it, or None when `join` carries none (it was pasted).
 pub fn pairing_send(join: String, welcome: String) -> anyhow::Result<Option<String>> {
     Ok(dsip_app::pairing::send(&join, &welcome)?.map(|a| a.to_string()))
 }

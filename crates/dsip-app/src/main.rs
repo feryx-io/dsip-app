@@ -29,7 +29,7 @@ struct Args {
 // parsed once per run: `run`'s many flags cost nothing worth a box
 #[allow(clippy::large_enum_variant)]
 enum Cmd {
-    /// Make an identity: a controller key, a device key and the delegation between them, in `dir` (a `did:key`).
+    /// Make an identity: a controller key, a device key and the delegation between them, in `dir` (a `did:dsip`).
     Init {
         /// Where the keys go.
         #[arg(long)]
@@ -142,7 +142,7 @@ enum Cmd {
         #[arg(long, requires = "mailbox")]
         mailbox_did: Option<String>,
         /// A hints node (`https://host:port`, repeatable): this device publishes its hint there, naming its relay (and
-        /// mailbox), and finds there the relays and mailboxes of other `did:key` identities: a call to one bound to
+        /// mailbox), and finds there the relays and mailboxes of other `did:dsip` identities: a call to one bound to
         /// another relay goes through that relay.
         #[arg(long = "hints-node")]
         hints_nodes: Vec<String>,
@@ -412,10 +412,12 @@ async fn main() -> Result<ExitCode> {
                 .map_err(|e| eprintln!("not listening for the welcome code: {e}"))
                 .ok();
             if let Some(h) = handoff.as_ref().filter(|h| !h.addresses().is_empty()) {
-                println!("for a QR code (the welcome code then comes back by itself): {}", h.qr(&code));
+                println!("on the same network, give `welcome` this (the welcome code then comes back by itself): {}", h.qr(&code));
             }
+            // the code alone names this device's keys and does not carry them (DSIP 2.0's are 3.2 KB)
+            println!("on another network, give `welcome` this, whole: {}", dsip_app::pairing::full_join(&identity, &code).context("starting to join")?);
             eprintln!("welcome code:");
-            // typed, or sent over the local network: whichever comes first
+            // pasted, or sent over the local network: whichever comes first
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let mut line = String::new();

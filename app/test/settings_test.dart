@@ -346,22 +346,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Make the welcome code'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter the join code the new device shows.'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('join')), 'DSIPJ1-AAAAA-BBBBB');
+    expect(find.text('Scan the join code the new device shows, or paste what it copies.'), findsOneWidget);
+    // pasted whole: the code, and the new device's keys after it
+    await tester.enterText(find.byKey(const Key('join')), 'DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD');
     await tester.runAsync(() async {
       await tester.tap(find.text('Make the welcome code'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    expect(client.welcomed, ['DSIPJ1-AAAAA-BBBBB']);
+    expect(client.welcomed, ['DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD']);
     expect(find.byKey(const Key('welcome-code')), findsOneWidget);
-    expect(find.byKey(const Key('welcome-qr')), findsOneWidget, reason: 'the welcome code as a QR code too');
+    expect(find.byKey(const Key('welcome-qr')), findsNothing, reason: 'a welcome code is too long for a QR code: it is copied');
     expect(find.textContaining('QX7K-2DSA'), findsOneWidget);
   });
 
   testWidgets('on a phone, the join code is scanned from the new device\'s screen (A6)', (tester) async {
     scanAvailable = () => true;
-    scanCode = (_, prefix) async => prefix == 'DSIPJ1-' ? 'DSIPJ1-SCANNED' : null;
+    scanCode = (_, prefix) async => prefix == 'DSIPJ2-' ? 'DSIPJ2-SCANNED' : null;
     addTearDown(() {
       scanAvailable = () => false;
       scanCode = (_, _) async => null;
@@ -372,14 +373,37 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-device')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('scan-DSIPJ1-')));
+    await tester.tap(find.byKey(const Key('scan-DSIPJ2-')));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(find.text('Make the welcome code'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    expect(client.welcomed, ['DSIPJ1-SCANNED']);
+    expect(client.welcomed, ['DSIPJ2-SCANNED']);
+  });
+
+  testWidgets('a device with no camera shows a code for the new device to scan, and says when it was welcomed (A6)', (tester) async {
+    client.inviteQr = 'DSIPH1-TOKEN/192.168.1.5:40124';
+    await open(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
+    await tester.ensureVisible(find.byKey(const Key('add-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-device')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('invite-qr')), findsOneWidget);
+    expect(find.byKey(const Key('join')), findsOneWidget, reason: 'the join code is still taken');
+    expect(client.handoffStopped, isFalse);
+    // the new device scanned it and asked: its check code, to compare
+    client.toWelcome = 'QX7K-2DSA';
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('invited')), findsOneWidget);
+    expect(find.textContaining('QX7K-2DSA'), findsOneWidget);
+    expect(find.byKey(const Key('invite-qr')), findsNothing, reason: 'the token is spent');
+    expect(find.byKey(const Key('join')), findsNothing);
+    expect(client.handoffStopped, isTrue, reason: 'one device, then no more listening');
   });
 
   /// Scan [join] from the add-device dialog, then make the welcome code.
@@ -396,7 +420,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-device')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('scan-DSIPJ1-')));
+    await tester.tap(find.byKey(const Key('scan-DSIPJ2-')));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(find.text('Make the welcome code'));
@@ -407,26 +431,26 @@ void main() {
 
   testWidgets('a join code scanned with where the new device listens: the welcome code is sent there (A6)', (tester) async {
     client.sendTo = '192.168.1.20:40123';
-    await scanAndWelcome(tester, 'DSIPJ1-SCANNED/192.168.1.20:40123');
-    expect(find.text('DSIPJ1-SCANNED'), findsNothing, reason: 'the field is gone once the welcome code is made');
-    expect(client.welcomed, ['DSIPJ1-SCANNED'], reason: 'the code alone in the field');
-    expect(client.sent, [('DSIPJ1-SCANNED/192.168.1.20:40123', 'DSIPW2-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA')]);
+    await scanAndWelcome(tester, 'DSIPJ2-SCANNED/192.168.1.20:40123');
+    expect(find.text('DSIPJ2-SCANNED'), findsNothing, reason: 'the field is gone once the welcome code is made');
+    expect(client.welcomed, ['DSIPJ2-SCANNED/192.168.1.20:40123'], reason: 'with where the new device listens: its keys are asked for there');
+    expect(client.sent, [('DSIPJ2-SCANNED/192.168.1.20:40123', 'DSIPW3-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA')]);
     expect(find.byKey(const Key('welcome-sent')), findsOneWidget);
     expect(find.textContaining('QX7K-2DSA'), findsOneWidget, reason: 'the check code to compare');
     expect(find.byKey(const Key('welcome-qr')), findsNothing, reason: 'nothing to scan: it was sent');
   });
 
-  testWidgets('a welcome code that could not be sent is shown to scan or type instead (A6)', (tester) async {
+  testWidgets('a welcome code that could not be sent is shown to copy instead (A6)', (tester) async {
     client.sendFails = Exception('no route');
-    await scanAndWelcome(tester, 'DSIPJ1-SCANNED/192.168.1.20:40123');
+    await scanAndWelcome(tester, 'DSIPJ2-SCANNED/192.168.1.20:40123');
     expect(find.byKey(const Key('welcome-not-sent')), findsOneWidget);
     expect(find.textContaining('no route'), findsOneWidget);
-    expect(find.byKey(const Key('welcome-qr')), findsOneWidget);
+    expect(find.byKey(const Key('welcome-code')), findsOneWidget);
   });
 
-  testWidgets('a join code typed carries nowhere to send to: nothing is sent (A6)', (tester) async {
-    await scanAndWelcome(tester, 'DSIPJ1-SCANNED');
+  testWidgets('a join code that carries nowhere to send to: nothing is sent, the welcome code is shown (A6)', (tester) async {
+    await scanAndWelcome(tester, 'DSIPJ2-SCANNED');
     expect(client.sent, isEmpty);
-    expect(find.byKey(const Key('welcome-qr')), findsOneWidget);
+    expect(find.byKey(const Key('welcome-code')), findsOneWidget);
   });
 }

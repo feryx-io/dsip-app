@@ -3,7 +3,7 @@
 //! hears becomes [`Change`]s of the app's state.
 //!
 //! On every binding it uploads fresh KeyPackages, syncs live, and publishes the device's reachability hint naming its
-//! relay and its mailbox, as the browser client does (M§4.2, DHT Hints Profile §10): that is how a `did:key` identity's
+//! relay and its mailbox, as the browser client does (M§4.2, DHT Hints Profile §10): that is how a `did:dsip` identity's
 //! mailbox is found. Another identity's mailbox is found in §8.1's order, its document first, then its hint
 //! (`dsip_messenger::Messenger::discover_mailbox`).
 //!
@@ -358,9 +358,11 @@ async fn run(app: App, cfg: MessagingConfig, id: dsip_phone::Identity, relay: St
                 let says = schedule_says(&identity, &id.device.did(), &id.delegation, ka, &serde_json::json!(endpoints));
                 if schedule_due(&cfg.state_dir, &says, now) {
                     let until = [Some(&id.delegation), ka].into_iter().flatten().filter_map(expires_at).min().unwrap_or(now);
-                    let ahead = dsip_transport::hints::schedule(&identity, &id.device, &id.delegation, &endpoints, now, SCHEDULE_HINTS, until, ka,
+                    // the credential bundle the hints name goes to the mailbox with them (DHT Hints Profile §2.1)
+                    let credentials = dsip_transport::hints::credentials(&identity, &id.device, &id.delegation, ka);
+                    let ahead = dsip_transport::hints::schedule(&identity, &id.device, &credentials, &endpoints, now, SCHEDULE_HINTS, until,
                                                                  &[dsip_core::profile_card::PROFILE_CARD_EXT]);
-                    match mx.hint_schedule(&mut host, &ahead).await {
+                    match mx.hint_schedule(&mut host, &ahead, Some(&credentials)).await {
                         Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
                             tracing::info!("hint schedule: {} hints left with the mailbox", ahead.len());
                             schedule_sent(&cfg.state_dir, &says, now);
@@ -664,6 +666,15 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
         scope: GRANT_SCOPE.iter().map(|s| s.to_string()).collect(),
         valid_until: now + GRANT_VALID_S,
     };
+    // §7.2, §7.3: what the grant seals for the requester (our card, the presence keys) goes to the key agreement key of
+    // its key record, which the phone must hold. A did:dsip's records are in its hint's bundle (DHT Hints Profile §5),
+    // where its mailbox is found for the grant's delivery below; a did:web's keys are in its document.
+    if requester.starts_with(dsip_core::did::DID_DSIP) {
+        match host.hints.lookup(&requester, &dsip_core::did::StaticResolver::default(), now).await {
+            Some(hint) => host.app.inner.phone.hold_key_records(hint.keys.clone()),
+            None => tracing::info!("no verified hint for {requester}: its grant carries nothing sealed"),
+        }
+    }
     let grant = host.app.inner.phone.grant_request(request).await.map_err(|e| e.to_string())?.ok_or("the phone issued no grant")?;
     let mut conn = mx.peer_connect(&requester).await.map_err(|e| e.to_string())?;
     let did = conn.relay.did.clone();

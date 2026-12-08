@@ -23,7 +23,12 @@ abstract class Client {
   /// The new device's first step in joining an identity: the join code, and the check code both devices show (A6).
   Future<(String, String)> pairingStart(String dir);
 
-  /// On a device holding the identity in [dir]: the welcome code for the device whose join code is [join], and the
+  /// The join code [code] of the device joining in [dir] with its keys after it: what is pasted on the other device
+  /// when the two are not on one network.
+  Future<String> pairingPaste(String dir, String code);
+
+  /// On a device holding the identity in [dir]: the welcome code for the device whose join code is [join] (in its QR
+  /// form, or pasted whole: the code alone does not carry the device's keys), and the
   /// check code.
   Future<(String, String)> pairingWelcome(String dir, String join);
 
@@ -40,6 +45,18 @@ abstract class Client {
 
   /// Stop the handoff.
   Future<void> pairingStop();
+
+  /// The device holding the identity in [dir] invites a new one (it has no camera to scan a join code with): it
+  /// listens on the local network, and this is the invitation as a QR code's text for the new device to scan; null
+  /// when it cannot.
+  Future<String?> pairingInvite(String dir);
+
+  /// The check code of a device the invitation welcomed within [wait]; null when none asked.
+  Future<String?> pairingInviteServe(Duration wait);
+
+  /// The new device in [dir] asks the device whose invitation it scanned ([invite]) for its welcome code, checked
+  /// for this device and not joined yet.
+  Future<WelcomeReceived> pairingAsk(String dir, String invite);
 
   /// Send [welcome] to the new device at the addresses its join code's QR form ([join]) carries: the address that took
   /// it, or null when [join] carries none (it was typed). Throws when none took it.

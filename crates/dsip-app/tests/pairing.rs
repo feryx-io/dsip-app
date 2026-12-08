@@ -17,7 +17,8 @@ async fn a_device_that_joined_by_codes_rings_for_its_identity() {
 
     // the two codes, as a person carries them between the devices
     let (join, _) = dsip_app::pairing::start(&second).unwrap();
-    let (welcome, _) = dsip_app::pairing::welcome(&ann_dir, &join).unwrap();
+    let pasted = dsip_app::pairing::full_join(&second, &join).unwrap();
+    let (welcome, _) = dsip_app::pairing::welcome(&ann_dir, &pasted).unwrap();
     assert_eq!(dsip_app::pairing::finish(&second, &welcome).unwrap(), ann.meta.identity);
     let joined = dsip_app::keys::load_identity(&second).unwrap();
     assert!(joined.controller.is_none());

@@ -59,12 +59,18 @@ Future<String> restoreIdentity({
 Future<String> pairingStart({required String dir}) =>
     RustLib.instance.api.crateApiAppPairingStart(dir: dir);
 
+/// The join code `code` of the device joining in `dir` with its device card after it: what is pasted on the other
+/// device when the two are not on one network (`dsip_app::pairing::full_join`).
+Future<String> pairingPaste({required String dir, required String code}) =>
+    RustLib.instance.api.crateApiAppPairingPaste(dir: dir, code: code);
+
 /// On a device holding the identity in `dir`: the welcome code for the device whose join code is `join`, as
-/// `{"code", "check"}` JSON.
+/// `{"code", "check"}` JSON. `join` is the code in its QR form (the new device is asked for its keys where it
+/// listens) or as pasted whole ([`pairing_paste`]); the code alone does not carry the device's keys.
 Future<String> pairingWelcome({required String dir, required String join}) =>
     RustLib.instance.api.crateApiAppPairingWelcome(dir: dir, join: join);
 
-/// The new device in `dir` listens on the local network for its welcome code: the join code `code` in its QR form,
+/// The new device in `dir` listens on the local network, to give its keys and take its welcome code: the join code `code` in its QR form,
 /// with where it listens, or None when it cannot listen or has no address but the loopback's (the QR is then the code
 /// alone).
 Future<String?> pairingListen({required String dir, required String code}) =>
@@ -75,11 +81,27 @@ Future<String?> pairingListen({required String dir, required String code}) =>
 Future<String?> pairingReceive({required int waitMs}) =>
     RustLib.instance.api.crateApiAppPairingReceive(waitMs: waitMs);
 
-/// Stop the handoff: it listens no more.
+/// Stop the handoff and the invitation: neither listens any more.
 Future<void> pairingStop() => RustLib.instance.api.crateApiAppPairingStop();
 
+/// The device holding the identity in `dir` invites a new one: it listens on the local network, and this is the
+/// invitation as a QR code's text, for the new device to scan. None when it cannot listen, has no address but the
+/// loopback's, or holds no identity key.
+Future<String?> pairingInvite({required String dir}) =>
+    RustLib.instance.api.crateApiAppPairingInvite(dir: dir);
+
+/// The check code of a device the invitation welcomed within `wait_ms`. None when none asked, or the invitation is
+/// stopped.
+Future<String?> pairingInviteServe({required int waitMs}) =>
+    RustLib.instance.api.crateApiAppPairingInviteServe(waitMs: waitMs);
+
+/// The new device in `dir` asks the device whose invitation it scanned (`invite`) for its welcome code, checked for
+/// this device and not joined yet: `{"welcome", "identity", "name"}` JSON.
+Future<String> pairingAsk({required String dir, required String invite}) =>
+    RustLib.instance.api.crateApiAppPairingAsk(dir: dir, invite: invite);
+
 /// Send the `welcome` code to the new device at the addresses its join code's QR form (`join`) carries: the address
-/// that took it, or None when `join` carries none (it was typed).
+/// that took it, or None when `join` carries none (it was pasted).
 Future<String?> pairingSend({required String join, required String welcome}) =>
     RustLib.instance.api.crateApiAppPairingSend(join: join, welcome: welcome);
 

@@ -59,10 +59,17 @@ class StringsEn extends Strings {
 
   @override
   String get firstRunJoinIntro =>
-      'On a device that has your identity, open Settings, Add a device, and enter this join code there. Check it shows the same check code.';
+      'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.';
 
   @override
   String get firstRunJoinCode => 'Join code';
+
+  @override
+  String get firstRunJoinCopy => 'Copy for a device on another network';
+
+  @override
+  String get firstRunJoinCopied =>
+      'Copied. Paste it on the other device, then paste the welcome code it gives here.';
 
   @override
   String firstRunCheckCode(String check) {
@@ -74,11 +81,11 @@ class StringsEn extends Strings {
 
   @override
   String get firstRunWelcomeHint =>
-      'What the other device shows once it has the join code';
+      'What the other device gives once it has the join code: it arrives by itself, or is pasted here';
 
   @override
   String get firstRunWelcomeNeeded =>
-      'Enter the welcome code from the other device.';
+      'Paste the welcome code from the other device.';
 
   @override
   String get firstRunCode => 'Recovery code';
@@ -171,7 +178,7 @@ class StringsEn extends Strings {
   String get callTo => 'Identity to call';
 
   @override
-  String get callToHint => 'did:key:… or did:web:…';
+  String get callToHint => 'did:dsip:… or did:web:…';
 
   @override
   String get callButton => 'Call';
@@ -747,17 +754,28 @@ class StringsEn extends Strings {
   String get addDeviceTitle => 'Add a device';
 
   @override
-  String get addDeviceJoin => 'The new device\'s join code';
+  String get addDeviceJoin =>
+      'The new device\'s join code: scanned, or pasted whole';
 
   @override
-  String get addDeviceJoinNeeded => 'Enter the join code the new device shows.';
+  String get addDeviceInvite =>
+      'Or, on the new device, choose Join another device and scan this code. Both devices must be on the same network.';
+
+  @override
+  String addDeviceInvited(String check) {
+    return 'The new device has its welcome code. Check that it shows the same check code: $check.';
+  }
+
+  @override
+  String get addDeviceJoinNeeded =>
+      'Scan the join code the new device shows, or paste what it copies.';
 
   @override
   String get addDeviceMake => 'Make the welcome code';
 
   @override
   String addDeviceWelcome(String check) {
-    return 'Enter this welcome code on the new device. It should show the same check code: $check.';
+    return 'Copy this welcome code to the new device. It should show the same check code: $check.';
   }
 
   @override
@@ -1045,7 +1063,7 @@ class StringsEn extends Strings {
 
   @override
   String get firstRunJoinNearby =>
-      'A phone with your identity can scan this QR code instead. On the same network, the welcome code then comes back here by itself.';
+      'A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.';
 
   @override
   String firstRunWelcomeReceived(String name, String identity) {
@@ -1059,7 +1077,7 @@ class StringsEn extends Strings {
 
   @override
   String addDeviceNotSent(String reason) {
-    return 'The new device could not be reached ($reason). Enter this welcome code on it instead.';
+    return 'The new device could not be reached ($reason). Copy this welcome code to it instead.';
   }
 
   @override
@@ -1332,10 +1350,18 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get firstRunJoinIntro =>
-      '[Óñ à đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý, óþéñ Šéţţíñĝš, Àđđ à đéṽíçé, àñđ éñţéŕ ţĥíš ĵóíñ çóđé ţĥéŕé. Çĥéçķ íţ šĥóŵš ţĥé šàɱé çĥéçķ çóđé. one two three four five six seven]';
+      '[Óñ à đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý, óþéñ Šéţţíñĝš, Àđđ à đéṽíçé, ŵíţĥ ƀóţĥ đéṽíçéš óñ ţĥé šàɱé ñéţŵóŕķ. Ŵíţĥ à þĥóñé, šçàñ ţĥíš çóđé ţĥéŕé. Ŵíţĥ à çóɱþúţéŕ, šçàñ ţĥé çóđé íţ šĥóŵš ƒŕóɱ ĥéŕé. Çĥéçķ ƀóţĥ šĥóŵ ţĥé šàɱé çĥéçķ çóđé. one two three four five six seven eight nine ten]';
 
   @override
   String get firstRunJoinCode => '[Ĵóíñ çóđé o]';
+
+  @override
+  String get firstRunJoinCopy =>
+      '[Çóþý ƒóŕ à đéṽíçé óñ àñóţĥéŕ ñéţŵóŕķ one two t]';
+
+  @override
+  String get firstRunJoinCopied =>
+      '[Çóþíéđ. Þàšţé íţ óñ ţĥé óţĥéŕ đéṽíçé, ţĥéñ þàšţé ţĥé ŵéĺçóɱé çóđé íţ ĝíṽéš ĥéŕé. one two three four f]';
 
   @override
   String firstRunCheckCode(String check) {
@@ -1347,11 +1373,11 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get firstRunWelcomeHint =>
-      '[Ŵĥàţ ţĥé óţĥéŕ đéṽíçé šĥóŵš óñçé íţ ĥàš ţĥé ĵóíñ çóđé one two three]';
+      '[Ŵĥàţ ţĥé óţĥéŕ đéṽíçé ĝíṽéš óñçé íţ ĥàš ţĥé ĵóíñ çóđé: íţ àŕŕíṽéš ƀý íţšéĺƒ, óŕ íš þàšţéđ ĥéŕé one two three four five]';
 
   @override
   String get firstRunWelcomeNeeded =>
-      '[Éñţéŕ ţĥé ŵéĺçóɱé çóđé ƒŕóɱ ţĥé óţĥéŕ đéṽíçé. one two thr]';
+      '[Þàšţé ţĥé ŵéĺçóɱé çóđé ƒŕóɱ ţĥé óţĥéŕ đéṽíçé. one two thr]';
 
   @override
   String get firstRunCode => '[Ŕéçóṽéŕý çóđé one]';
@@ -1448,7 +1474,7 @@ class StringsEnXa extends StringsEn {
   String get callTo => '[Íđéñţíţý ţó çàĺĺ one]';
 
   @override
-  String get callToHint => '[đíđ:ķéý:… óŕ đíđ:ŵéƀ:… one]';
+  String get callToHint => '[đíđ:đšíþ:… óŕ đíđ:ŵéƀ:… one ]';
 
   @override
   String get callButton => '[Çàĺĺ ]';
@@ -2028,18 +2054,28 @@ class StringsEnXa extends StringsEn {
   String get addDeviceTitle => '[Àđđ à đéṽíçé on]';
 
   @override
-  String get addDeviceJoin => '[Ţĥé ñéŵ đéṽíçé\'š ĵóíñ çóđé one tw]';
+  String get addDeviceJoin =>
+      '[Ţĥé ñéŵ đéṽíçé\'š ĵóíñ çóđé: šçàññéđ, óŕ þàšţéđ ŵĥóĺé one two thre]';
+
+  @override
+  String get addDeviceInvite =>
+      '[Óŕ, óñ ţĥé ñéŵ đéṽíçé, çĥóóšé Ĵóíñ àñóţĥéŕ đéṽíçé àñđ šçàñ ţĥíš çóđé. Ɓóţĥ đéṽíçéš ɱúšţ ƀé óñ ţĥé šàɱé ñéţŵóŕķ. one two three four five six ]';
+
+  @override
+  String addDeviceInvited(String check) {
+    return '[Ţĥé ñéŵ đéṽíçé ĥàš íţš ŵéĺçóɱé çóđé. Çĥéçķ ţĥàţ íţ šĥóŵš ţĥé šàɱé çĥéçķ çóđé: $check. one two three four fi]';
+  }
 
   @override
   String get addDeviceJoinNeeded =>
-      '[Éñţéŕ ţĥé ĵóíñ çóđé ţĥé ñéŵ đéṽíçé šĥóŵš. one two th]';
+      '[Šçàñ ţĥé ĵóíñ çóđé ţĥé ñéŵ đéṽíçé šĥóŵš, óŕ þàšţé ŵĥàţ íţ çóþíéš. one two three fo]';
 
   @override
   String get addDeviceMake => '[Ḿàķé ţĥé ŵéĺçóɱé çóđé one t]';
 
   @override
   String addDeviceWelcome(String check) {
-    return '[Éñţéŕ ţĥíš ŵéĺçóɱé çóđé óñ ţĥé ñéŵ đéṽíçé. Íţ šĥóúĺđ šĥóŵ ţĥé šàɱé çĥéçķ çóđé: $check. one two three four fi]';
+    return '[Çóþý ţĥíš ŵéĺçóɱé çóđé ţó ţĥé ñéŵ đéṽíçé. Íţ šĥóúĺđ šĥóŵ ţĥé šàɱé çĥéçķ çóđé: $check. one two three four fi]';
   }
 
   @override
@@ -2332,7 +2368,7 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get firstRunJoinNearby =>
-      '[À þĥóñé ŵíţĥ ýóúŕ íđéñţíţý çàñ šçàñ ţĥíš ǪŔ çóđé íñšţéàđ. Óñ ţĥé šàɱé ñéţŵóŕķ, ţĥé ŵéĺçóɱé çóđé ţĥéñ çóɱéš ƀàçķ ĥéŕé ƀý íţšéĺƒ. one two three four five six seve]';
+      '[À þĥóñé ŵíţĥ ýóúŕ íđéñţíţý šçàñš ţĥíš ǪŔ çóđé. Óñ ţĥé šàɱé ñéţŵóŕķ, ţĥé ŵéĺçóɱé çóđé ţĥéñ çóɱéš ƀàçķ ĥéŕé ƀý íţšéĺƒ. one two three four five six s]';
 
   @override
   String firstRunWelcomeReceived(String name, String identity) {
@@ -2346,7 +2382,7 @@ class StringsEnXa extends StringsEn {
 
   @override
   String addDeviceNotSent(String reason) {
-    return '[Ţĥé ñéŵ đéṽíçé çóúĺđ ñóţ ƀé ŕéàçĥéđ ($reason). Éñţéŕ ţĥíš ŵéĺçóɱé çóđé óñ íţ íñšţéàđ. one two three four fi]';
+    return '[Ţĥé ñéŵ đéṽíçé çóúĺđ ñóţ ƀé ŕéàçĥéđ ($reason). Çóþý ţĥíš ŵéĺçóɱé çóđé ţó íţ íñšţéàđ. one two three four f]';
   }
 
   @override

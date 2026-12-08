@@ -32,6 +32,26 @@ fn call_of(r: Response) -> u64 {
     }
 }
 
+/// Each of `apps` once its hint is on the hints node and verifies there: a call finds the
+/// other's relay through it. A fixed wait raced the publishing (seen in CI).
+async fn hints_published(hints: &str, apps: &[&App]) {
+    let client = dsip_transport::hints::HintsClient::new(vec![hints.to_string()], None).expect("a hints client");
+    for app in apps {
+        let did = app.state().me.identity;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let now = dsip_transport::now_s();
+                if client.lookup(&did, &dsip_core::did::StaticResolver::default(), now).await.is_some() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{did}'s hint never reached the hints node"));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_rings_is_answered_carries_sound_both_ways_and_hangs_up() {
     let net = Network::new();
@@ -296,7 +316,7 @@ async fn a_call_to_someone_on_another_relay_goes_through_theirs_and_carries_soun
     };
     let alice = start(&mine, "Alice").await.unwrap();
     let bob = start(&theirs, "Bob").await.unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await; // each has published its hint
+    hints_published(&node, &[&alice, &bob]).await;
 
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     assert_eq!(alice.state().calls[&id].via.as_deref(), Some(theirs.url()), "through Bob's relay");

@@ -35,7 +35,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FirstRun), findsOneWidget);
     final did = await RustClient().initIdentity('${dir.path}/identity', 'Alice');
-    expect(did, startsWith('did:key:z6Mk'));
+    expect(did, startsWith('did:dsip:'));
     // The keys in the system's store (A6a): the Keystore takes them on Android; an unsigned simulator build may lack the
     // Keychain's entitlement, and then they stay in files (said, not failed).
     final inFiles = File('${dir.path}/identity/controller.key').existsSync();

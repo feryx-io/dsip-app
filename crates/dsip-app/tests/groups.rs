@@ -95,6 +95,26 @@ async fn hears(rx: &mut tokio::sync::broadcast::Receiver<Change>, who: &str, gid
     .unwrap_or_else(|_| panic!("{who} never heard {text:?}"));
 }
 
+/// Each of `apps` once its hint (with its mailbox) is on the hints node and verifies there: an introduction finds the
+/// other's mailbox through it. A fixed wait raced the publishing (seen in CI).
+async fn hints_published(hints: &str, apps: &[&App]) {
+    let client = dsip_transport::hints::HintsClient::new(vec![hints.to_string()], None).expect("a hints client");
+    for app in apps {
+        let did = app.state().me.identity;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let now = dsip_transport::now_s();
+                if client.lookup(&did, &dsip_core::did::StaticResolver::default(), now).await.is_some() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{did}'s hint never reached the hints node"));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_group_made_grown_shrunk_and_left() {
     let dir = std::env::temp_dir().join(format!("dsip-app-groups-{}", std::process::id()));
@@ -112,7 +132,7 @@ async fn a_group_made_grown_shrunk_and_left() {
     for (who, x) in [("Alice", &alice), ("Bob", &bob), ("Carol", &carol), ("Dave", &dave)] {
         until(x, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
     }
-    tokio::time::sleep(Duration::from_millis(500)).await; // each has published its hint once bound
+    hints_published(&hints, &[&alice, &bob, &carol, &dave]).await;
     for x in [&bob, &carol, &dave] {
         granted(&alice, x).await;
     }

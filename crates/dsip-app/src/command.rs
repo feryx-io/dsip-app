@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::State;
 
-/// A command. On the control socket, one JSON object per line: `{"command":"call","to":"did:key:…"}`.
+/// A command. On the control socket, one JSON object per line: `{"command":"call","to":"did:dsip:…"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "command")]
 pub enum Command {
