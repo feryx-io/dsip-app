@@ -15,7 +15,7 @@ void main() {
     final client = RustClient();
     final dir = Directory.systemTemp.createTempSync('dsip-app-it');
     final did = await client.initIdentity('${dir.path}${Platform.pathSeparator}identity', 'Alice');
-    expect(did, startsWith('did:key:z6Mk'));
+    expect(did, startsWith('did:dsip:'));
     // not started: the app says so, as JSON from dsip-app's own Response
     final r = await client.command({'command': 'state'});
     expect(errorOf(r), 'the app is not running');

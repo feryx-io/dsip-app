@@ -10,7 +10,7 @@
 //! let identity = dsip_phone::Identity::load(std::path::Path::new("alice"))?;
 //! let app = App::start(Config::new(identity, "wss://relay.example:8443/dsip")).await?;
 //! let mut changes = app.subscribe();
-//! app.command(Command::Call { to: "did:key:z6Mk…".into(), video: false }).await;
+//! app.command(Command::Call { to: "did:dsip:…".into(), video: false }).await;
 //! while let Ok(change) = changes.recv().await {
 //!     println!("{change:?}");
 //! }
@@ -140,7 +140,7 @@ pub struct Config {
     pub turn: Option<dsip_transport::turn::TurnClient>,
     /// Messages through the identity's mailbox; `None`: calls only.
     pub messaging: Option<MessagingConfig>,
-    /// The hints tier (§8.1): a `did:key` callee bound to another relay is called through it. Without messaging, the
+    /// The hints tier (§8.1): a `did:dsip` callee bound to another relay is called through it. Without messaging, the
     /// app publishes its own hint here, naming its relay (with messaging, the messaging thread does, with the mailbox).
     pub hints: Option<dsip_transport::hints::HintsClient>,
     /// How to reach other relays without `wss` (tests: `dsip-testkit`'s `Network::peers`).
@@ -366,9 +366,10 @@ impl App {
                         let says = messaging::schedule_says(&identity, &device.did(), &delegation, key_agreement.as_ref(), &serde_json::json!(endpoints));
                         if messaging::schedule_due(&schedule_dir, &says, now) {
                             let until = [Some(&delegation), key_agreement.as_ref()].into_iter().flatten().filter_map(messaging::expires_at).min().unwrap_or(now);
-                            let ahead = dsip_transport::hints::schedule(&identity, &device, &delegation, &endpoints, now, messaging::SCHEDULE_HINTS, until,
-                                                                         key_agreement.as_ref(), &[]);
-                            match phone.hint_schedule(&ahead).await {
+                            // the credential bundle the hints name goes to the relay with them (DHT Hints Profile §2.1)
+                            let credentials = dsip_transport::hints::credentials(&identity, &device, &delegation, key_agreement.as_ref());
+                            let ahead = dsip_transport::hints::schedule(&identity, &device, &credentials, &endpoints, now, messaging::SCHEDULE_HINTS, until, &[]);
+                            match phone.hint_schedule(&ahead, Some(&credentials)).await {
                                 Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
                                     tracing::info!("hint schedule: {} hints left with the relay", ahead.len());
                                     messaging::schedule_sent(&schedule_dir, &says, now);

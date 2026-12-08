@@ -1828,8 +1828,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-broadcast"
-version = "0.1.1"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.2.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-schema",
@@ -1840,26 +1840,27 @@ dependencies = [
 
 [[package]]
 name = "dsip-core"
-version = "0.4.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.5.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",
  "bs58",
  "ed25519-dalek",
  "hmac 0.12.1",
+ "ml-dsa",
  "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
- "x25519-dalek 2.0.1",
+ "x-wing",
 ]
 
 [[package]]
 name = "dsip-dht"
-version = "0.3.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.4.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-schema",
@@ -1870,8 +1871,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-endpoint"
-version = "0.6.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.7.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-recording",
@@ -1887,7 +1888,7 @@ dependencies = [
 [[package]]
 name = "dsip-events"
 version = "0.2.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -1902,8 +1903,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-mailbox"
-version = "0.7.1"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.8.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1941,7 +1942,7 @@ dependencies = [
 [[package]]
 name = "dsip-media"
 version = "0.3.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "audiopus",
  "bytes",
@@ -1959,8 +1960,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-messaging"
-version = "0.8.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.9.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "aes-gcm 0.10.3",
  "dsip-core",
@@ -1976,8 +1977,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-messaging-device"
-version = "0.7.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.8.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-endpoint",
@@ -1994,8 +1995,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-messenger"
-version = "0.8.1"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.9.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-messaging",
@@ -2014,8 +2015,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-mls"
-version = "0.1.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.2.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-messaging",
@@ -2032,8 +2033,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-phone"
-version = "0.9.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.10.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-broadcast",
  "dsip-core",
@@ -2051,8 +2052,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-push"
-version = "0.1.1"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.2.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -2075,7 +2076,7 @@ dependencies = [
 [[package]]
 name = "dsip-recording"
 version = "0.1.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -2083,8 +2084,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-relay"
-version = "0.5.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.6.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2111,8 +2112,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-schema"
-version = "0.4.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.5.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "curve25519-dalek 4.1.3",
  "dsip-core",
@@ -2122,8 +2123,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-session"
-version = "0.3.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.4.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "serde",
@@ -2132,10 +2133,11 @@ dependencies = [
 
 [[package]]
 name = "dsip-testkit"
-version = "0.4.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.5.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
+ "dsip-dht",
  "dsip-endpoint",
  "dsip-push",
  "dsip-relay",
@@ -2147,8 +2149,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-transport"
-version = "0.14.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.15.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -2183,8 +2185,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-wake"
-version = "0.4.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.5.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "dsip-dht",
@@ -2194,8 +2196,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-webrtc-binding"
-version = "0.1.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=f5484849eeff4251e8769336de57dc0cef00ee20#f5484849eeff4251e8769336de57dc0cef00ee20"
+version = "0.2.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "dsip-core",
  "serde",
@@ -3094,6 +3096,9 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "hickory-net"
@@ -3903,6 +3908,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "libcrux-ed25519"
+version = "0.0.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc463d32f41c47e03dc664547596928a13cb3d79c03453a9b3fe654649313982"
+dependencies = [
+ "libcrux-hacl-rs",
+ "libcrux-macros",
+ "libcrux-sha2",
+ "rand_core 0.10.1",
+]
+
+[[package]]
 name = "libcrux-hacl-rs"
 version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3932,6 +3949,16 @@ dependencies = [
  "libcrux-macros",
  "libcrux-sha2",
  "libcrux-traits",
+]
+
+[[package]]
+name = "libcrux-hmac-drbg"
+version = "0.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "860985647c344b7357ce950bf8e13f076db47df36132d49b48a6fff30abe5be6"
+dependencies = [
+ "libcrux-hmac",
+ "rand 0.10.3",
 ]
 
 [[package]]
@@ -4905,7 +4932,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce4173f914cbc2dd28d9499f19e92f3e1bfebd9eea1607889924a77ca63d3ffc"
 dependencies = [
  "log",
+ "openmls_basic_credential",
+ "openmls_libcrux_crypto",
+ "openmls_memory_storage",
+ "openmls_rust_crypto",
  "openmls_serialization_helpers",
+ "openmls_sqlite_storage",
+ "openmls_test",
  "openmls_traits",
  "rayon",
  "serde",
@@ -4916,11 +4949,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "openmls_basic_credential"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dbd3f0c3422e7c7a8496f042b547b0c28d0793f8ba97feb401966e58196a1e40"
+dependencies = [
+ "ed25519-dalek",
+ "ml-dsa",
+ "openmls_traits",
+ "p256",
+ "p384",
+ "rand_core 0.6.4",
+ "serde",
+ "tls_codec",
+ "zeroize",
+]
+
+[[package]]
+name = "openmls_libcrux_crypto"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41e6367fb30f91f21e4d30f4f58a8d3b41f96f55c3e4b5acfa1d6d18c9dd4855"
+dependencies = [
+ "hpke-rs",
+ "hpke-rs-crypto",
+ "hpke-rs-libcrux",
+ "libcrux-aead",
+ "libcrux-ed25519",
+ "libcrux-hkdf",
+ "libcrux-hmac",
+ "libcrux-hmac-drbg",
+ "libcrux-sha2",
+ "libcrux-traits",
+ "openmls_memory_storage",
+ "openmls_traits",
+ "rand 0.10.3",
+ "tls_codec",
+]
+
+[[package]]
 name = "openmls_memory_storage"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce927945a16eaa19302ed5ccef052f01ba68f2ba7ae67e4ac4ff2fc661445364"
 dependencies = [
+ "hex",
  "log",
  "openmls_traits",
  "serde",
@@ -4980,10 +5053,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "openmls_test"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8b4f925203b593f1ac9b5155d71f74355ef6a3ef34a081a4749bbc92288c761"
+dependencies = [
+ "openmls_libcrux_crypto",
+ "openmls_rust_crypto",
+ "openmls_sqlite_storage",
+ "openmls_traits",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "openmls_traits"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac13edad8698eb1917cbc1dab99591fa1594d84320904fe3fc5121854f95831c"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.08#fea232f4fa185e0dfd05a3cd56f092928dc95084"
 dependencies = [
  "serde",
  "tls_codec",

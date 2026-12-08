@@ -5,10 +5,10 @@ import 'package:dsip_app/src/client/client.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
-import 'package:dsip_app/src/screens/scan.dart';
 import 'package:dsip_app/src/screens/backup_file.dart';
 
 void main() {
@@ -257,40 +257,39 @@ void main() {
     });
     await tester.pump();
     expect(find.text('DSIP1-AAAAA-BBBBB'), findsNothing);
-    expect(find.text('DSIPJ1-AAAAA-BBBBB'), findsOneWidget);
+    expect(find.text('DSIPJ2-AAAAA-BBBBB'), findsOneWidget);
     expect(find.text('Check code: QX7K-2DSA'), findsOneWidget);
     expect(find.byKey(const Key('join-qr')), findsOneWidget, reason: 'the join code as a QR code too');
-    expect(find.byKey(const Key('scan-DSIPW')), findsNothing, reason: 'no camera to scan with on a desktop');
     await byHand(tester);
     await tester.enterText(find.byKey(const Key('relay')), 'wss://relay.example.com:8443/dsip');
     await tester.ensureVisible(find.text('Start'));
     await tester.tap(find.text('Start'));
     await tester.pump();
-    expect(find.text('Enter the welcome code from the other device.'), findsOneWidget);
+    expect(find.text('Paste the welcome code from the other device.'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('welcome')), ' DSIPW1-abc ');
+    await tester.enterText(find.byKey(const Key('welcome')), ' DSIPW3-abc ');
     await tester.ensureVisible(find.text('Start'));
     await tester.runAsync(() async {
       await tester.tap(find.text('Start'));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     final identity = SettingsStore(dir).defaultIdentity;
-    expect(client.finished, [(identity, 'DSIPW1-abc')]);
+    expect(client.finished, [(identity, 'DSIPW3-abc')]);
     expect(client.identities, isEmpty, reason: 'joined, not made');
     expect(client.started?['identity'], identity);
   });
 
   testWidgets('the welcome code comes back over the local network: whose it is is said before Start (A6)', (tester) async {
-    client.listenQr = 'DSIPJ1-AAAAA-BBBBB/192.168.1.20:40123';
-    client.toReceive = const WelcomeReceived(welcome: 'DSIPW2-SENT', identity: 'did:key:z6MkAnn', name: 'Ann');
+    client.listenQr = 'DSIPJ2-AAAAA-BBBBB/192.168.1.20:40123';
+    client.toReceive = const WelcomeReceived(welcome: 'DSIPW3-SENT', identity: 'did:dsip:ann', name: 'Ann');
     await open(tester);
     await tester.runAsync(() async {
       await tester.tap(find.text('Join another device'));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    expect(find.text('DSIPJ1-AAAAA-BBBBB'), findsOneWidget, reason: 'the code as text, without the addresses');
-    expect(find.textContaining('Received from Ann (did:key:z6MkAnn)'), findsOneWidget);
+    expect(find.text('DSIPJ2-AAAAA-BBBBB'), findsOneWidget, reason: 'the code as text, without the addresses');
+    expect(find.textContaining('Received from Ann (did:dsip:ann)'), findsOneWidget);
     expect(client.handoffStopped, isTrue, reason: 'one welcome code, then no more listening');
     expect(client.finished, isEmpty, reason: 'nothing joins until Start');
     await byHand(tester);
@@ -300,32 +299,31 @@ void main() {
       await tester.tap(find.text('Start'));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    expect(client.finished, [(SettingsStore(dir).defaultIdentity, 'DSIPW2-SENT')]);
+    expect(client.finished, [(SettingsStore(dir).defaultIdentity, 'DSIPW3-SENT')]);
   });
 
-  testWidgets('on a phone, the welcome code is scanned from the other device\'s screen (A6)', (tester) async {
-    scanAvailable = () => true;
-    final asked = <String>[];
-    scanCode = (_, prefix) async {
-      asked.add(prefix);
-      return 'DSIPW2-SCANNED';
-    };
-    addTearDown(() {
-      scanAvailable = () => false;
-      scanCode = (_, _) async => null;
+  testWidgets('the join code is copied with the device\'s keys, for a device on another network (A6)', (tester) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text'] as String);
+      return null;
     });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await open(tester);
     await tester.runAsync(() async {
       await tester.tap(find.text('Join another device'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pump();
-    await tester.ensureVisible(find.byKey(const Key('scan-DSIPW')));
-    await tester.tap(find.byKey(const Key('scan-DSIPW')));
+    expect(find.byKey(const Key('scan-DSIPW')), findsNothing, reason: 'a welcome code is too long for a QR code: nothing to scan');
+    await tester.ensureVisible(find.byKey(const Key('join-copy')));
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('join-copy')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
     await tester.pump();
-    expect(asked, ['DSIPW']);
-    expect(tester.widget<TextField>(find.descendant(of: find.byKey(const Key('welcome')), matching: find.byType(TextField))).controller!.text,
-        'DSIPW2-SCANNED');
+    expect(copied, ['DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD']);
+    expect(find.textContaining('Copied.'), findsOneWidget);
   });
 
   testWidgets("a call's sound shows only when a stage stalls or fails", (tester) async {

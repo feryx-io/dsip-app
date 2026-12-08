@@ -218,11 +218,13 @@ impl Waking {
             return Some(e.clone());
         }
         *current = None;
-        let key = KeyPair::generate();
+        // the wake key is made from one seed (`KeyPair::from_seed`), which is what is kept
+        let wake_seed: [u8; 32] = dsip_core::keys::random();
+        let key = KeyPair::from_seed(wake_seed);
         let env = token.environment.as_deref();
         match dsip_transport::wake::enrol(&self.client, &self.cfg.gateway, &key, &token.provider, &token.app, &token.token, env).await {
             Ok(handle) => {
-                *current = Some(Enrolment { gateway: self.cfg.gateway.clone(), token, key: b64::encode(&key.seed()), handle });
+                *current = Some(Enrolment { gateway: self.cfg.gateway.clone(), token, key: b64::encode(&wake_seed), handle });
                 current.clone()
             }
             Err(e) => {
@@ -275,7 +277,7 @@ impl Waking {
             } else {
                 let key = KeyPair::from_seed(seed(&e.key).unwrap_or_default());
                 let reg = dsip_wake::registration(&key, phone.relay_did(), &e.gateway, &e.handle, now);
-                let seal = dsip_core::hpke::x25519_public(&s.seal_secret());
+                let seal = dsip_core::hpke::xwing_public(&s.seal_secret());
                 match phone.wake_register(reg, Some(seal), None).await {
                     Ok(Answer::Accepted { .. }) => {
                         let r = Registered { waker: phone.relay_did().into(), handle: e.handle.clone(), expires_at: now + dsip_wake::W_REGISTRATION_S };

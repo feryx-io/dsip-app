@@ -23,7 +23,12 @@ abstract class Client {
   /// The new device's first step in joining an identity: the join code, and the check code both devices show (A6).
   Future<(String, String)> pairingStart(String dir);
 
-  /// On a device holding the identity in [dir]: the welcome code for the device whose join code is [join], and the
+  /// The join code [code] of the device joining in [dir] with its keys after it: what is pasted on the other device
+  /// when the two are not on one network.
+  Future<String> pairingPaste(String dir, String code);
+
+  /// On a device holding the identity in [dir]: the welcome code for the device whose join code is [join] (in its QR
+  /// form, or pasted whole: the code alone does not carry the device's keys), and the
   /// check code.
   Future<(String, String)> pairingWelcome(String dir, String join);
 

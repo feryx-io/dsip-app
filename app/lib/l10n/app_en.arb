@@ -15,8 +15,10 @@
   "firstRunFolderNeeded": "Enter the identity folder.",
   "firstRunRestore": "Restore from a backup",
   "firstRunJoin": "Join another device",
-  "firstRunJoinIntro": "On a device that has your identity, open Settings, Add a device, and enter this join code there. Check it shows the same check code.",
+  "firstRunJoinIntro": "On a device that has your identity, open Settings, Add a device, and scan this code there, with both devices on the same network. Check it shows the same check code.",
   "firstRunJoinCode": "Join code",
+  "firstRunJoinCopy": "Copy for a device on another network",
+  "firstRunJoinCopied": "Copied. Paste it on the other device, then paste the welcome code it gives here.",
   "firstRunCheckCode": "Check code: {check}",
   "@firstRunCheckCode": {
     "placeholders": {
@@ -26,8 +28,8 @@
     }
   },
   "firstRunWelcome": "Welcome code",
-  "firstRunWelcomeHint": "What the other device shows once it has the join code",
-  "firstRunWelcomeNeeded": "Enter the welcome code from the other device.",
+  "firstRunWelcomeHint": "What the other device gives once it has the join code: it arrives by itself, or is pasted here",
+  "firstRunWelcomeNeeded": "Paste the welcome code from the other device.",
   "firstRunCode": "Recovery code",
   "firstRunCodeHint": "DSIP1-… as you wrote it down or saved it, or the backup file's text",
   "firstRunCodeNeeded": "Enter the recovery code.",
@@ -72,7 +74,7 @@
   "navCalls": "Calls",
   "navMe": "Me",
   "callTo": "Identity to call",
-  "callToHint": "did:key:… or did:web:…",
+  "callToHint": "did:dsip:… or did:web:…",
   "callButton": "Call",
   "callAnswer": "Answer",
   "callDecline": "Decline",
@@ -419,10 +421,10 @@
   "settingsDevicesIntro": "Add another phone or computer to your identity. It gets its own key, and never your identity's key.",
   "settingsAddDevice": "Add a device",
   "addDeviceTitle": "Add a device",
-  "addDeviceJoin": "The new device's join code",
-  "addDeviceJoinNeeded": "Enter the join code the new device shows.",
+  "addDeviceJoin": "The new device's join code: scanned, or pasted whole",
+  "addDeviceJoinNeeded": "Scan the join code the new device shows, or paste what it copies.",
   "addDeviceMake": "Make the welcome code",
-  "addDeviceWelcome": "Enter this welcome code on the new device. It should show the same check code: {check}.",
+  "addDeviceWelcome": "Copy this welcome code to the new device. It should show the same check code: {check}.",
   "@addDeviceWelcome": {
     "placeholders": {
       "check": {
@@ -761,7 +763,7 @@
       }
     }
   },
-  "firstRunJoinNearby": "A phone with your identity can scan this QR code instead. On the same network, the welcome code then comes back here by itself.",
+  "firstRunJoinNearby": "A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.",
   "firstRunWelcomeReceived": "Received from {name} ({identity}). Start only if this is your identity.",
   "@firstRunWelcomeReceived": {
     "description": "A welcome code arrived over the local network; it names the identity it would join.",
@@ -782,7 +784,7 @@
       }
     }
   },
-  "addDeviceNotSent": "The new device could not be reached ({reason}). Enter this welcome code on it instead.",
+  "addDeviceNotSent": "The new device could not be reached ({reason}). Copy this welcome code to it instead.",
   "@addDeviceNotSent": {
     "placeholders": {
       "reason": {

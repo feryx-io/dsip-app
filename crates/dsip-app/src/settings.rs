@@ -113,11 +113,9 @@ impl Settings {
     }
 }
 
-/// Make an identity in `dir`: a controller key, a device key and the delegation between them (a `did:key`), the keys
+/// Make an identity in `dir`: an identity key, a device key and the delegation between them (a `did:dsip`), the keys
 /// moved into the platform's store when this process uses one ([`crate::keys`]); a store that refuses them leaves them
 /// in files its owner alone reads. Returns its DID.
 pub fn init_identity(dir: &std::path::Path, display_name: &str) -> Result<String, Error> {
-    let did = dsip_phone::Identity::init(dir, display_name, None, None)?.meta.identity;
-    crate::keys::ready_identity(dir);
-    Ok(did)
+    crate::keys::make_identity(dir, display_name, None)
 }

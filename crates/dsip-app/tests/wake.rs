@@ -206,7 +206,7 @@ async fn apns_gateway(dir: &Path) -> (String, WakeClient, dsip_push::providers::
     let gateway = Arc::new(dsip_push::Gateway::new(dsip_push::GatewayConfig {
         key: dsip_core::keys::KeyPair::generate(),
         did: did.clone(),
-        handle_key: dsip_core::keys::KeyPair::generate().seed(),
+        handle_key: dsip_core::keys::random(),
         apps: vec![("apns".into(), format!("{BUNDLE}.voip")), ("apns".into(), BUNDLE.into())],
         providers,
         resolver: Default::default(),

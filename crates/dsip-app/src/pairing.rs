@@ -1,28 +1,34 @@
 //! Another device of an identity, without the identity key (app plan A6, decision 5 (a)): the new device holds its own
 //! key, the identity's delegation of it (§7.4), and the identity's key agreement key (§7.3), and nothing that signs as
-//! the identity. Two codes carry them between the devices, by hand (typed, pasted, or a QR), or the second over the
-//! local network (the handoff, below), through no server:
+//! the identity. Through no server:
 //!
-//! 1. [`start`], on the new device: its device key and a one-time X25519 key, kept in `pairing.json` until it is
-//!    done, and a **join code**, `DSIPJ1-` and base32 of the device's public key, the one-time public key and a
-//!    checksum, short enough to type.
-//! 2. [`welcome`], on a device holding the identity key: the identity's delegation of that device, and the key
-//!    agreement secret sealed to the one-time key (HPKE, as M§6.9's suite), as a **welcome code**, `DSIPW2-` and
-//!    base64url of a JSON object compressed with DEFLATE (RFC 1951): about half the length of `DSIPW1-` (the same JSON
-//!    uncompressed), so that as a QR code a phone's camera reads it off another screen. [`finish`] reads both.
-//! 3. [`finish`], on the new device: the secret opened, the delegation checked, and the device joined
+//! 1. [`start`], on the new device: its device key, kept in `pairing.json` until it is done, and a **join code**,
+//!    `DSIPJ2-` and the device's `did:dsip` with a checksum: short enough to type, and a QR. A `did:dsip` is the hash
+//!    of the device's key record (§7.2), so the code names the device's keys without carrying them: DSIP 2.0's are
+//!    3.2 KB, where 1.0's fitted in the code (`DSIPJ1-`).
+//! 2. The **device card** ([`card`]), `DSIPD1-` and base64url of the device's key record and its MLS key: what the
+//!    other device needs to delegate it and to seal to it, about 6 KB. It is checked against the join code (the
+//!    record hashes to the DID; the delegation the new device takes names its own MLS key), so it needs no trusted
+//!    path: the other device fetches it over the local network (the handoff, below), or it is pasted after the join
+//!    code ([`full_join`]: `DSIPJ2-…/DSIPD1-…`).
+//! 3. [`welcome`], on a device holding the identity key: the identity's delegation of that device, and the key
+//!    agreement secret sealed to the key agreement key of the device's record (HPKE over X-Wing, §10.4's suite), as a
+//!    **welcome code**, `DSIPW3-` and base64url of a JSON object compressed with DEFLATE (RFC 1951): about 20 KB,
+//!    which is sent over the handoff or pasted, and is no longer a QR or typed.
+//! 4. [`finish`], on the new device: the secret opened, the delegation checked, and the device joined
 //!    (`Identity::join`), its keys moved into the store.
 //!
-//! [`check_code`] is the same on both screens: the new device's key, shortened, for the person to compare, so a join
+//! [`check_code`] is the same on both screens: the new device's DID, shortened, for the person to compare, so a join
 //! code swapped on its way is seen.
 //!
-//! **The handoff.** A desktop has no camera to scan a welcome code with, and the code is too long to type. So the new
-//! device also listens on the local network while it shows its join code ([`Handoff`]), and the join code's QR form
-//! carries where: `DSIPJ1-…/192.168.1.20:40123`, the addresses after the code, each after a `/` (still QR's
-//! alphanumeric mode). A device that scans it [`send`]s the welcome code there: one TCP connection, the code and a
-//! newline, answered `OK` or `NO` and why. Nothing here needs to be secret or trusted: the welcome code is sealed to
-//! the one-time key, and what it delegates is checked ([`check`]) as when it is typed. A code from someone else's
-//! identity is shown as theirs before anything joins. Typing and pasting the codes still work everywhere.
+//! **The handoff.** The new device listens on the local network while it shows its join code ([`Handoff`]), and the
+//! join code's QR form carries where: `DSIPJ2-…/192.168.1.20:40123`, the addresses after the code, each after a `/`
+//! (still QR's alphanumeric mode). A device that scans it asks there for the device card (one TCP connection: `CARD`
+//! and a newline, answered with the card), and then [`send`]s the welcome code there (another: the code and a
+//! newline, answered `OK` or `NO` and why). Nothing here needs to be secret or trusted: the card is checked against
+//! the join code, the welcome code is sealed to the device's key, and what it delegates is checked ([`check`]) as
+//! when it is pasted. A code from someone else's identity is shown as theirs before anything joins. Between devices
+//! on different networks both are pasted.
 //!
 //! Spec: none (infrastructure). §7.3–§7.4 say what the device ends holding; how it receives it is the identity's own.
 
@@ -38,16 +44,18 @@ use serde_json::{json, Value};
 
 use crate::Error;
 
-const JOIN: &str = "DSIPJ1";
+const JOIN: &str = "DSIPJ2";
+/// The device card's prefix.
+const CARD: &str = "DSIPD1-";
+/// What a device asks a [`Handoff`] for its card with.
+const CARD_ASK: &str = "CARD";
 /// The welcome code's prefix: its JSON compressed.
-const WELCOME: &str = "DSIPW2-";
-/// The first welcome codes' (v0.2.0): the JSON as it is.
-const WELCOME_V1: &str = "DSIPW1-";
-/// The most a welcome code's JSON may decompress to: it is under 2 KiB; more is not a welcome code.
-const WELCOME_MAX: usize = 16 * 1024;
-const INFO: &[u8] = b"dsip pairing v1";
-/// The most a welcome code sent over the handoff may be: the code is under 2 KiB.
-const SENT_MAX: usize = 32 * 1024;
+const WELCOME: &str = "DSIPW3-";
+/// The most a welcome code's JSON may decompress to: it is about 20 KiB; more is not a welcome code.
+const WELCOME_MAX: usize = 64 * 1024;
+const INFO: &[u8] = b"dsip pairing v2";
+/// The most a welcome code or a device card sent over the handoff may be.
+const SENT_MAX: usize = 96 * 1024;
 /// The most addresses a join code's QR form carries.
 const ADDRESSES_MAX: usize = 4;
 /// How long a handoff connection may take, at each step.
@@ -58,26 +66,16 @@ fn bad(why: impl Into<String>) -> Error {
     Error::Keys(why.into())
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<[u8; 32]> {
-    let bytes: Option<Vec<u8>> = (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect();
-    bytes?.try_into().ok()
-}
-
 fn checksum(body: &[u8]) -> [u8; 2] {
     use sha2::Digest;
     let d = sha2::Sha256::digest(body);
     [d[0], d[1]]
 }
 
-/// What the new device keeps until it is done: its device key and its one-time X25519 key.
+/// What the new device keeps until it is done: its device key (`KeyPair::secret_hex`).
 #[derive(Serialize, Deserialize)]
 struct Pending {
     device: String,
-    once: String,
 }
 
 /// A code as typed, in capitals, without the spaces and dashes between groups.
@@ -85,21 +83,30 @@ fn normal(code: &str) -> String {
     code.to_ascii_uppercase().chars().filter(|c| !c.is_whitespace() && *c != '-').collect()
 }
 
-/// The device's key, shortened for the person to compare on both screens: its `did:key`'s last eight characters.
+/// The device's key, shortened for the person to compare on both screens: its DID's last eight characters.
 pub fn check_code(device_did: &str) -> String {
     let tail: String = device_did.chars().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
     format!("{}-{}", &tail[..4], &tail[4..])
 }
 
-/// The new device's first step: its device key and a one-time key, kept in `dir` (the identity folder it will join
-/// into, which must not hold an identity yet), and the join code to give the other device. Its check code too.
+/// The device starting to join in `dir`, from what [`start`] kept.
+fn pending(dir: &Path) -> Result<KeyPair, Error> {
+    let pending: Pending = std::fs::read(dir.join(PENDING))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or_else(|| bad("this device has not started joining (no join code was made here)"))?;
+    KeyPair::from_hex(&pending.device).ok_or_else(|| bad(format!("{PENDING} is damaged: start again")))
+}
+
+/// The new device's first step: its device key, kept in `dir` (the identity folder it will join into, which must not
+/// hold an identity yet), and the join code to give the other device. Its check code too.
 pub fn start(dir: &Path) -> Result<(String, String), Error> {
     if dir.join("identity.json").exists() {
         return Err(bad(format!("{} holds an identity already", dir.display())));
     }
     std::fs::create_dir_all(dir).map_err(|e| bad(format!("{}: {e}", dir.display())))?;
-    let (device, once) = (KeyPair::generate(), KeyPair::generate().seed());
-    let pending = Pending { device: hex(&device.seed()), once: hex(&once) };
+    let device = KeyPair::generate();
+    let pending = Pending { device: device.secret_hex() };
     let path = dir.join(PENDING);
     std::fs::write(&path, serde_json::to_vec(&pending).expect("JSON")).map_err(|e| bad(format!("{PENDING}: {e}")))?;
     #[cfg(unix)]
@@ -107,39 +114,103 @@ pub fn start(dir: &Path) -> Result<(String, String), Error> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| bad(format!("{PENDING}: {e}")))?;
     }
-    let body = [&[1u8][..], &device.public(), &dsip_core::hpke::x25519_public(&once)].concat();
-    let mut bytes = body.clone();
-    bytes.extend_from_slice(&checksum(&body));
-    let text = data_encoding::BASE32_NOPAD.encode(&bytes);
+    let did = device.did();
+    let name = did.strip_prefix(dsip_core::did::DID_DSIP).expect("a device key's DID is a did:dsip").to_ascii_uppercase();
+    let text = format!("{name}{}", data_encoding::BASE32_NOPAD.encode(&checksum(name.as_bytes())));
     let groups: Vec<&str> = text.as_bytes().chunks(5).map(|c| std::str::from_utf8(c).expect("base32")).collect();
-    Ok((format!("{JOIN}-{}", groups.join("-")), check_code(&device.did())))
+    Ok((format!("{JOIN}-{}", groups.join("-")), check_code(&did)))
 }
 
-/// The device and the one-time key a join code names (in its QR form too: the addresses after it are not read here).
-fn read_join(code: &str) -> Result<(String, [u8; 32]), Error> {
+/// The device a join code names (in its QR or pasted form too: what follows the code is not read here).
+fn read_join(code: &str) -> Result<String, Error> {
     let text = normal(code.split('/').next().unwrap_or_default());
-    let text = text.strip_prefix(JOIN).ok_or_else(|| bad("not a join code (it starts DSIPJ1-)"))?;
-    let bytes = data_encoding::BASE32_NOPAD.decode(text.as_bytes()).map_err(|_| bad("the join code has a character that is not in it"))?;
-    if bytes.len() != 67 || bytes[0] != 1 || checksum(&bytes[..65]) != bytes[65..] {
+    let text = text.strip_prefix(JOIN).ok_or_else(|| {
+        if text.starts_with("DSIPJ1") {
+            bad("a join code of DSIP 1.0 (DSIPJ1-): the device joining needs the app's current version")
+        } else {
+            bad("not a join code (it starts DSIPJ2-)")
+        }
+    })?;
+    // the 52 base32 characters of a did:dsip, and four of the checksum
+    let ok = text.len() == 56 && text.is_ascii() && data_encoding::BASE32_NOPAD.decode(&text.as_bytes()[52..]).is_ok_and(|sum| sum == checksum(&text.as_bytes()[..52]));
+    if !ok {
         return Err(bad("the join code is mistyped or incomplete"));
     }
-    let device: [u8; 32] = bytes[1..33].try_into().expect("32");
-    let once: [u8; 32] = bytes[33..65].try_into().expect("32");
-    Ok((dsip_core::did::did_key_from_public(&device), once))
+    Ok(format!("{}{}", dsip_core::did::DID_DSIP, text[..52].to_ascii_lowercase()))
+}
+
+/// The device card of the device starting to join in `dir`: its key record and its MLS key (see the module's 2).
+pub fn card(dir: &Path) -> Result<String, Error> {
+    let device = pending(dir)?;
+    let card = json!({"record": device.record_b64(), "mls": dsip_core::b64::encode(&device.mls_public())});
+    Ok(format!("{CARD}{}", dsip_core::b64::encode(card.to_string().as_bytes())))
+}
+
+/// `join_code` in the form to paste on the other device when the two are not on one network: the code, then the
+/// device card after a `/`.
+pub fn full_join(dir: &Path, join_code: &str) -> Result<String, Error> {
+    Ok(format!("{}/{}", join_code.split('/').next().unwrap_or_default().trim(), card(dir)?))
+}
+
+/// The key record and MLS key in `card`, when they are `device`'s: the record hashes to its DID (§7.2). The MLS key is
+/// not named by the DID; the new device takes no delegation that names another ([`open`]).
+fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let text = card.trim().strip_prefix(CARD).ok_or_else(|| bad("not a device card (it starts DSIPD1-)"))?;
+    let c: Value = dsip_core::b64::decode(text).and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| bad("the device card is incomplete"))?;
+    let bytes = |k: &str| c[k].as_str().and_then(dsip_core::b64::decode).unwrap_or_default();
+    let (record, mls) = (bytes("record"), bytes("mls"));
+    if !dsip_core::did::is_key_record(&record) || dsip_core::did::did_from_record(&record) != device {
+        return Err(bad("the device card is not the join code's device's"));
+    }
+    if mls.len() != dsip_core::delegation::MLS_KEY_LEN {
+        return Err(bad("the device card holds no MLS key"));
+    }
+    Ok((record, mls))
+}
+
+/// The device card that goes with `join`: the one pasted after the code, else the one the device gives at the
+/// addresses the code's QR form carries.
+fn card_of(join: &str) -> Result<String, Error> {
+    if let Some(card) = join.split('/').skip(1).map(str::trim).find(|p| p.starts_with(CARD)) {
+        return Ok(card.to_string());
+    }
+    let addresses = join_addresses(join);
+    if addresses.is_empty() {
+        return Err(bad("the join code alone does not carry the device's keys: scan its QR code on the same network, or paste the whole of what the new device copies"));
+    }
+    let mut why = bad("no address to ask");
+    for a in addresses {
+        let got = (|| -> Result<String, Error> {
+            let io = |e: std::io::Error| bad(format!("{a}: {e}"));
+            let mut stream = TcpStream::connect_timeout(&a, STEP).map_err(io)?;
+            stream.set_read_timeout(Some(STEP)).map_err(io)?;
+            stream.set_write_timeout(Some(STEP)).map_err(io)?;
+            stream.write_all(format!("{CARD_ASK}\n").as_bytes()).map_err(io)?;
+            read_line(&mut stream, SENT_MAX)
+        })();
+        match got {
+            Ok(card) if card.starts_with(CARD) => return Ok(card),
+            Ok(_) => why = bad(format!("{a} is not a device joining")),
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
 }
 
 /// The other device's step, on one holding the identity key (the identity in `dir`): the identity's delegation of
-/// the device `join_code` names, and the key agreement secret sealed to it, as the welcome code. The device's check
-/// code too, to compare with the one the new device shows.
-pub fn welcome(dir: &Path, join_code: &str) -> Result<(String, String), Error> {
-    let (device, once) = read_join(join_code)?;
+/// the device `join` names, and the key agreement secret sealed to it, as the welcome code. `join` is the join code
+/// with its device card pasted after it ([`full_join`]), or in its QR form, whose addresses give the card. The
+/// device's check code too, to compare with the one the new device shows.
+pub fn welcome(dir: &Path, join: &str) -> Result<(String, String), Error> {
+    let device = read_join(join)?;
+    let (record, mls) = read_card(&card_of(join)?, &device)?;
+    let (_, ka_public) = dsip_core::did::record_keys(&device, &record).ok_or_else(|| bad("the device card is not the join code's device's"))?;
     crate::keys::ensure_key_agreement(dir)?;
     let id = crate::keys::load_identity(dir)?;
     let ka = id.key_agreement.as_ref().ok_or_else(|| bad("no key agreement key to hand over"))?;
-    let delegation = id.delegate_device(&device, dsip_transport::now_s())?;
-    let mut sk_e = [0u8; 32];
-    getrandom::getrandom(&mut sk_e).map_err(|e| bad(e.to_string()))?;
-    let (enc, ct) = dsip_core::hpke::hpke_seal(&once, INFO, device.as_bytes(), &ka.secret, &sk_e);
+    let delegation = id.delegate_device(&device, Some(&mls), dsip_transport::now_s())?;
+    let (enc, ct) = dsip_core::hpke::hpke_seal(ka_public, INFO, device.as_bytes(), &ka.secret, &dsip_core::hpke::fresh_eseed())
+        .ok_or_else(|| bad("the device's key agreement key is not one"))?;
     let w = json!({
         "identity": id.meta.identity,
         "name": id.meta.display_name,
@@ -161,7 +232,7 @@ struct Opened {
     ka: dsip_transport::identity::KeyAgreement,
 }
 
-/// The new device's last step: the welcome code read, the key agreement secret opened with its one-time key, the
+/// The new device's last step: the welcome code read, the key agreement secret opened with its device key, the
 /// delegation and the key agreement delegation checked against it, and the device joined in `dir`. The identity's DID.
 pub fn finish(dir: &Path, welcome_code: &str) -> Result<String, Error> {
     let o = open(dir, welcome_code)?;
@@ -179,51 +250,50 @@ pub fn check(dir: &Path, welcome_code: &str) -> Result<(String, String), Error> 
 }
 
 fn open(dir: &Path, welcome_code: &str) -> Result<Opened, Error> {
-    let pending: Pending = std::fs::read(dir.join(PENDING))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .ok_or_else(|| bad("this device has not started joining (no join code was made here)"))?;
-    let (device, once) = match (unhex(&pending.device), unhex(&pending.once)) {
-        (Some(d), Some(o)) => (KeyPair::from_seed(d), o),
-        _ => return Err(bad(format!("{PENDING} is damaged: start again"))),
-    };
+    let device = pending(dir)?;
     let text = welcome_code.trim();
     let json = if let Some(text) = text.strip_prefix(WELCOME) {
         dsip_core::b64::decode(text).and_then(|b| miniz_oxide::inflate::decompress_to_vec_with_limit(&b, WELCOME_MAX).ok())
-    } else if let Some(text) = text.strip_prefix(WELCOME_V1) {
-        dsip_core::b64::decode(text)
+    } else if text.starts_with("DSIPW2-") || text.starts_with("DSIPW1-") {
+        return Err(bad("a welcome code of DSIP 1.0: the other device needs the app's current version"));
     } else {
-        return Err(bad("not a welcome code (it starts DSIPW2-)"));
+        return Err(bad("not a welcome code (it starts DSIPW3-)"));
     };
     let w: Value = json.and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| bad("the welcome code is incomplete"))?;
     let s = |k: &str| w[k].as_str().unwrap_or_default().to_string();
     let bytes = |k: &str| dsip_core::b64::decode(&s(k)).unwrap_or_default();
-    let secret: [u8; 32] = dsip_core::hpke::hpke_open(&bytes("enc"), &once, INFO, device.did().as_bytes(), &bytes("ct"))
+    let secret: [u8; 32] = dsip_core::hpke::hpke_open(&bytes("enc"), &device.ka_seed(), INFO, device.did().as_bytes(), &bytes("ct"))
         .and_then(|pt| pt.try_into().ok())
         .ok_or_else(|| bad("the welcome code is not for this device"))?;
     let identity = s("identity");
     let delegation = Envelope::from_frame(&s("delegation")).map_err(|e| bad(format!("the delegation: {e:?}")))?;
     let ka_delegation = Envelope::from_frame(&s("key_agreement")).map_err(|e| bad(format!("the key agreement delegation: {e:?}")))?;
-    // Both are the identity's (§7.3, §7.4). A did:key identity's verify here, by their signatures; a did:web identity's
-    // need its document, which relays and peers fetch: here their fields are checked, and the signatures where they
-    // are used.
+    // Both are the identity's (§7.3, §7.4). A did:dsip identity's verify here, by their signatures, with the key record
+    // the delegation presents (§7.2); a did:web identity's need its document, which relays and peers fetch: here their
+    // fields are checked, and the signatures where they are used.
     let payload = |e: &Envelope| -> Value { dsip_core::b64::decode(&e.payload).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
     let ka_payload = payload(&ka_delegation);
-    if ka_payload["subject"] != identity.as_str()
-        || ka_payload["key"] != dsip_core::did::multibase_x25519(&dsip_core::hpke::x25519_public(&secret)).as_str()
-    {
+    if ka_payload["subject"] != identity.as_str() || ka_payload["key"] != dsip_core::b64::encode(&dsip_core::hpke::xwing_public(&secret)).as_str() {
         return Err(bad("the key agreement key handed over is not the one the identity's delegation names"));
     }
-    if identity.starts_with("did:key:") {
+    // §7.4: the delegation names this device's MLS key, which its DID does not: one naming another is not taken
+    if dsip_core::delegation::mls_key(&delegation).is_none_or(|k| k != device.mls_public()) {
+        return Err(bad("the delegation does not name this device's MLS key"));
+    }
+    if identity.starts_with(dsip_core::did::DID_DSIP) {
         let resolver = dsip_core::did::StaticResolver::default();
         let ctx = dsip_core::envelope::Context::new(dsip_transport::now_s(), &resolver);
-        let ka_value: Value = serde_json::from_str(&ka_delegation.frame()).expect("a frame is JSON");
-        dsip_schema::key_agreement::verify(&ka_value, &ctx, Some(&identity))
-            .map_err(|why| bad(format!("the key agreement delegation does not verify: {why}")))?;
         let ver = dsip_core::envelope::verify_raw(&delegation, &ctx, false).map_err(|_| bad("the delegation does not verify"))?;
         if ver.signer_did != identity {
             return Err(bad("the delegation is not the identity's"));
         }
+        let presented = dsip_core::b64::decode(&delegation.protected)
+            .and_then(|raw| dsip_core::envelope::ProtectedHeader::parse(&raw).ok())
+            .map(|h| h.key_records())
+            .unwrap_or_default();
+        let ka_value: Value = serde_json::from_str(&ka_delegation.frame()).expect("a frame is JSON");
+        dsip_schema::key_agreement::verify_with(&ka_value, &ctx, &presented, None, Some(&identity))
+            .map_err(|why| bad(format!("the key agreement delegation does not verify: {why}")))?;
     }
     let ka = dsip_transport::identity::KeyAgreement { secret, delegation: ka_delegation };
     Ok(Opened { identity, name: s("name"), device, delegation, ka })
@@ -245,7 +315,8 @@ pub struct Received {
     pub name: String,
 }
 
-/// The new device listening on the local network for its welcome code, while it shows its join code: see the module's
+/// The new device listening on the local network, to give its device card and take its welcome code, while it shows
+/// its join code: see the module's
 /// "handoff". Dropped, it stops.
 pub struct Handoff {
     dir: PathBuf,
@@ -311,6 +382,11 @@ impl Handoff {
         stream.set_read_timeout(Some(STEP)).map_err(io)?;
         stream.set_write_timeout(Some(STEP)).map_err(io)?;
         let line = read_line(&mut stream, SENT_MAX)?;
+        if line.trim() == CARD_ASK {
+            // the other device asks for this one's keys before it can make the welcome code
+            stream.write_all(format!("{}\n", card(&self.dir)?).as_bytes()).map_err(io)?;
+            return Err(bad("asked for the device card"));
+        }
         match check(&self.dir, &line) {
             Ok((identity, name)) => {
                 stream.write_all(b"OK\n").map_err(io)?;
@@ -325,7 +401,7 @@ impl Handoff {
 }
 
 /// Send `welcome_code` to the new device at the addresses its join code's QR form carries (`join_code`): the address
-/// that took it. None when the code carries none (it was typed): then the welcome code is shown, to scan or type.
+/// that took it. None when the code carries none (it was pasted): then the welcome code is shown, to copy to the new device.
 pub fn send(join_code: &str, welcome_code: &str) -> Result<Option<SocketAddr>, Error> {
     let addresses = join_addresses(join_code);
     if addresses.is_empty() {
@@ -407,13 +483,23 @@ mod tests {
         let (first, second) = (base.join("first"), base.join("second"));
         let did = crate::init_identity(&first, "Ann").unwrap();
 
-        // the new device: a join code, typed on the first in lower case with spaces
+        // the new device: a join code, which names its DID and is short enough to type
         let (join, check) = start(&second).unwrap();
-        assert!(join.starts_with("DSIPJ1-") && join.len() <= 136, "67 bytes: {join}");
-        let (welcome_code, check_there) = welcome(&first, &join.to_lowercase().replace('-', " ")).unwrap();
+        assert!(join.starts_with("DSIPJ2-") && join.len() == 7 + 56 + 11, "a did:dsip and a checksum: {join}");
+        assert_eq!(read_join(&join).unwrap(), pending(&second).unwrap().did());
+        // typed alone it does not carry the device's keys, and says what to do
+        assert!(matches!(welcome(&first, &join), Err(Error::Keys(m)) if m.contains("does not carry")));
+        // pasted with its device card (the code itself in lower case with spaces, as a person may give it)
+        let pasted = full_join(&second, &join).unwrap();
+        let (code, card) = pasted.split_once('/').unwrap();
+        assert!(card.starts_with(CARD) && card.len() < 8 * 1024, "{} characters", card.len());
+        let (welcome_code, check_there) = welcome(&first, &format!("{}/{card}", code.to_lowercase().replace('-', " "))).unwrap();
         assert_eq!(check_there, check, "the same check code on both screens");
-        // compressed: small enough for a QR code a camera reads off another screen
-        assert!(welcome_code.starts_with(WELCOME) && welcome_code.len() < 1300, "{} characters", welcome_code.len());
+        assert!(welcome_code.starts_with(WELCOME) && welcome_code.len() < 32 * 1024, "{} characters", welcome_code.len());
+        // a card of another device is not this join code's
+        let (third_join, _) = start(&base.join("third")).unwrap();
+        let swapped = format!("{join}/{}", super::card(&base.join("third")).unwrap());
+        assert!(matches!(welcome(&first, &swapped), Err(Error::Keys(m)) if m.contains("not the join code's")));
 
         assert_eq!(finish(&second, &welcome_code).unwrap(), did);
         let (a, b) = (crate::keys::load_identity(&first).unwrap(), crate::keys::load_identity(&second).unwrap());
@@ -426,8 +512,7 @@ mod tests {
         assert!(crate::backup::export_identity(&second, "a long passphrase", None).is_err());
 
         // a welcome code for another device does not open here; a mistyped join code is said so
-        let (other_join, _) = start(&base.join("third")).unwrap();
-        let (other_welcome, _) = welcome(&first, &other_join).unwrap();
+        let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &third_join).unwrap()).unwrap();
         assert!(matches!(finish(&base.join("fourth"), &other_welcome), Err(Error::Keys(m)) if m.contains("not started")));
         let (_, _) = start(&base.join("fourth")).unwrap();
         assert!(matches!(finish(&base.join("fourth"), &other_welcome), Err(Error::Keys(m)) if m.contains("not for this device")));
@@ -456,12 +541,13 @@ mod tests {
         assert!(own.starts_with(&join) && join_addresses(&own).len() == handoff.addresses().len());
         assert!(handoff.addresses().iter().all(|a| !a.ip().is_loopback() && a.port() == handoff.port()));
 
-        // the device holding the identity reads the QR form as the join code, and sends the welcome code back
-        let (welcome_code, _) = welcome(&first, &qr).unwrap();
         // a welcome code for another device is refused, and the handoff goes on listening
         let (other_join, _) = start(&base.join("third")).unwrap();
-        let (other_welcome, _) = welcome(&first, &other_join).unwrap();
+        let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &other_join).unwrap()).unwrap();
+        // the device holding the identity reads the QR form as the join code, asks the new device for its card where
+        // the QR says it listens, and sends the welcome code back there
         let sender = std::thread::spawn(move || {
+            let (welcome_code, _) = welcome(&first, &qr).unwrap();
             let refused = send_to(&[here], &other_welcome);
             (refused, send(&qr, &welcome_code), welcome_code)
         });
@@ -494,19 +580,16 @@ mod tests {
     }
 
     #[test]
-    fn a_welcome_code_of_the_first_form_is_still_read() {
+    fn the_codes_of_dsip_1_are_said_to_be() {
         let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("dsip-app-pairing-v1-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (first, second) = (base.join("first"), base.join("second"));
-        let did = crate::init_identity(&first, "Ann").unwrap();
-        let (join, _) = start(&second).unwrap();
-        let (w2, _) = welcome(&first, &join).unwrap();
-        // the same JSON as v0.2.0 wrote it: uncompressed, `DSIPW1-`
-        let json = miniz_oxide::inflate::decompress_to_vec(&dsip_core::b64::decode(&w2[WELCOME.len()..]).unwrap()).unwrap();
-        let w1 = format!("{WELCOME_V1}{}", dsip_core::b64::encode(&json));
-        assert!(w1.len() > w2.len() * 3 / 2, "W2 is the shorter by far: {} against {}", w2.len(), w1.len());
-        assert_eq!(finish(&second, &w1).unwrap(), did);
+        crate::init_identity(&first, "Ann").unwrap();
+        start(&second).unwrap();
+        assert!(matches!(welcome(&first, "DSIPJ1-AAAAA-BBBBB"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
+        assert!(matches!(finish(&second, "DSIPW2-abc"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
+        assert!(matches!(finish(&second, "DSIPW1-abc"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
         std::fs::remove_dir_all(base).unwrap();
     }
 

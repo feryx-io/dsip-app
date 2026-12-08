@@ -75,12 +75,15 @@ class FakeClient implements Client {
   final welcomed = <String>[];
 
   @override
-  Future<(String, String)> pairingStart(String dir) async => ('DSIPJ1-AAAAA-BBBBB', 'QX7K-2DSA');
+  Future<(String, String)> pairingStart(String dir) async => ('DSIPJ2-AAAAA-BBBBB', 'QX7K-2DSA');
+
+  @override
+  Future<String> pairingPaste(String dir, String code) async => '$code/DSIPD1-CARD';
 
   @override
   Future<(String, String)> pairingWelcome(String dir, String join) async {
     welcomed.add(join);
-    return ('DSIPW2-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA', 'QX7K-2DSA');
+    return ('DSIPW3-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA', 'QX7K-2DSA');
   }
 
   @override

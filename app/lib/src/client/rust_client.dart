@@ -37,6 +37,9 @@ class RustClient implements Client {
   Future<(String, String)> pairingStart(String dir) async => _codes(await bridge.pairingStart(dir: dir));
 
   @override
+  Future<String> pairingPaste(String dir, String code) => bridge.pairingPaste(dir: dir, code: code);
+
+  @override
   Future<(String, String)> pairingWelcome(String dir, String join) async =>
       _codes(await bridge.pairingWelcome(dir: dir, join: join));
 

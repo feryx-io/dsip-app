@@ -189,7 +189,7 @@ abstract class Strings {
   /// No description provided for @firstRunJoinIntro.
   ///
   /// In en, this message translates to:
-  /// **'On a device that has your identity, open Settings, Add a device, and enter this join code there. Check it shows the same check code.'**
+  /// **'On a device that has your identity, open Settings, Add a device, and scan this code there, with both devices on the same network. Check it shows the same check code.'**
   String get firstRunJoinIntro;
 
   /// No description provided for @firstRunJoinCode.
@@ -197,6 +197,18 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Join code'**
   String get firstRunJoinCode;
+
+  /// No description provided for @firstRunJoinCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy for a device on another network'**
+  String get firstRunJoinCopy;
+
+  /// No description provided for @firstRunJoinCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied. Paste it on the other device, then paste the welcome code it gives here.'**
+  String get firstRunJoinCopied;
 
   /// No description provided for @firstRunCheckCode.
   ///
@@ -213,13 +225,13 @@ abstract class Strings {
   /// No description provided for @firstRunWelcomeHint.
   ///
   /// In en, this message translates to:
-  /// **'What the other device shows once it has the join code'**
+  /// **'What the other device gives once it has the join code: it arrives by itself, or is pasted here'**
   String get firstRunWelcomeHint;
 
   /// No description provided for @firstRunWelcomeNeeded.
   ///
   /// In en, this message translates to:
-  /// **'Enter the welcome code from the other device.'**
+  /// **'Paste the welcome code from the other device.'**
   String get firstRunWelcomeNeeded;
 
   /// No description provided for @firstRunCode.
@@ -387,7 +399,7 @@ abstract class Strings {
   /// No description provided for @callToHint.
   ///
   /// In en, this message translates to:
-  /// **'did:key:… or did:web:…'**
+  /// **'did:dsip:… or did:web:…'**
   String get callToHint;
 
   /// No description provided for @callButton.
@@ -1354,13 +1366,13 @@ abstract class Strings {
   /// No description provided for @addDeviceJoin.
   ///
   /// In en, this message translates to:
-  /// **'The new device\'s join code'**
+  /// **'The new device\'s join code: scanned, or pasted whole'**
   String get addDeviceJoin;
 
   /// No description provided for @addDeviceJoinNeeded.
   ///
   /// In en, this message translates to:
-  /// **'Enter the join code the new device shows.'**
+  /// **'Scan the join code the new device shows, or paste what it copies.'**
   String get addDeviceJoinNeeded;
 
   /// No description provided for @addDeviceMake.
@@ -1372,7 +1384,7 @@ abstract class Strings {
   /// No description provided for @addDeviceWelcome.
   ///
   /// In en, this message translates to:
-  /// **'Enter this welcome code on the new device. It should show the same check code: {check}.'**
+  /// **'Copy this welcome code to the new device. It should show the same check code: {check}.'**
   String addDeviceWelcome(String check);
 
   /// No description provided for @settingsWeb.
@@ -1864,7 +1876,7 @@ abstract class Strings {
   /// No description provided for @firstRunJoinNearby.
   ///
   /// In en, this message translates to:
-  /// **'A phone with your identity can scan this QR code instead. On the same network, the welcome code then comes back here by itself.'**
+  /// **'A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.'**
   String get firstRunJoinNearby;
 
   /// A welcome code arrived over the local network; it names the identity it would join.
@@ -1882,7 +1894,7 @@ abstract class Strings {
   /// No description provided for @addDeviceNotSent.
   ///
   /// In en, this message translates to:
-  /// **'The new device could not be reached ({reason}). Enter this welcome code on it instead.'**
+  /// **'The new device could not be reached ({reason}). Copy this welcome code to it instead.'**
   String addDeviceNotSent(String reason);
 
   /// No description provided for @navContacts.

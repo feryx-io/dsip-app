@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../controller.dart';
@@ -45,6 +46,9 @@ class _FirstRunState extends State<FirstRun> {
 
   /// The join code's QR form, with where this device listens for its welcome code (the handoff); null when it does not.
   String? _joinQr;
+
+  /// Whether the join code was copied with this device's keys, to paste on a device on another network.
+  bool _joinCopied = false;
 
   /// The identity a welcome code came from over the local network: its name and DID.
   (String, String)? _received;
@@ -249,6 +253,17 @@ class _FirstRunState extends State<FirstRun> {
                         const SizedBox(height: 4),
                         Text(s.firstRunJoinNearby, key: const Key('join-nearby')),
                       ],
+                      // not on one network: the code with this device's keys, to paste on the other
+                      TextButton.icon(
+                        key: const Key('join-copy'),
+                        icon: const Icon(Icons.copy),
+                        label: Text(_joinCopied ? s.firstRunJoinCopied : s.firstRunJoinCopy),
+                        onPressed: () async {
+                          final text = await widget.controller.client.pairingPaste(widget.controller.store.defaultIdentity, code);
+                          await Clipboard.setData(ClipboardData(text: text));
+                          if (mounted) setState(() => _joinCopied = true);
+                        },
+                      ),
                       const SizedBox(height: 4),
                       Text(s.firstRunCheckCode(check), key: const Key('check-code')),
                     ] else
@@ -267,7 +282,6 @@ class _FirstRunState extends State<FirstRun> {
                       const SizedBox(height: 4),
                       Text(s.firstRunWelcomeReceived(name, identity), key: const Key('welcome-received')),
                     ],
-                    ScanButton(prefix: 'DSIPW', into: _welcome),
                   ] else if (_origin == Origin.folder)
                     TextFormField(
                       key: const Key('folder'),
@@ -349,7 +363,7 @@ class _FirstRunState extends State<FirstRun> {
 }
 
 /// Whether `v` will do as the hints node: an http(s) address, and present whenever there is a mailbox, since a contact
-/// finds a did:key identity's mailbox only through its hint (core §8.3), and with none the messages go nowhere.
+/// finds a did:dsip identity's mailbox only through its hint (core §8.3), and with none the messages go nowhere.
 String? hintsCheck(Strings s, String? v, {required String? mailbox}) {
   final h = (v ?? '').trim();
   if (h.isEmpty) return mailbox == null ? null : s.firstRunHintsNeeded;

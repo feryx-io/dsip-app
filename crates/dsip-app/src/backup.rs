@@ -11,8 +11,10 @@
 //! | 48 | the identity key's seed, sealed with XChaCha20-Poly1305 under a key Argon2id makes from the passphrase (64 MiB, 3 passes); the version and salt are its associated data |
 //! | 2 | the first two bytes of the SHA-256 of what comes before, so a mistyped code is told apart from a wrong passphrase before the slow KDF |
 //!
-//! Only the identity key is in the code: the identity's DID is the key's (`did:key`), and a restored install makes its
-//! own device key and delegation.
+//! Only the identity key's seed is in the code: the key is made from it (`KeyPair::from_seed`,
+//! [`crate::keys::make_identity`]), the identity's DID is the key's (`did:dsip`), and a restored install makes its own
+//! device key and delegation. A code made by a DSIP 1.0 install holds the seed of that identity's key, and restores
+//! as the 2.0 identity made from it: the same person's, with a new DID.
 //!
 //! The file holds a second line, `DSIPC1-` and base32 in groups of five: the names the user gave identities and the
 //! identities followed ([`crate::NAMES_FILE`], [`crate::FOLLOWING_FILE`]) as they were when it was made, as JSON,
@@ -270,7 +272,7 @@ fn contacts_in(text: &str) -> Option<&str> {
 pub fn export_identity(dir: &Path, passphrase: &str, servers: Option<&Connection>) -> Result<Backup, Error> {
     let id = crate::keys::load_identity(dir)?;
     // only a device holding the identity key backs it up; one that joined holds none (A6, pairing)
-    let (code, key) = seal_keyed(&id.identity_key()?.seed(), passphrase)?;
+    let (code, key) = seal_keyed(&crate::keys::identity_seed(dir)?, passphrase)?;
     let identity = id.meta.identity.clone();
     let contacts = Contacts { servers: servers.filter(|c| !c.relay.is_empty()).cloned(), ..Contacts::read(dir) };
     let mut file = format!(
@@ -306,18 +308,8 @@ pub fn restore_identity(dir: &Path, code: &str, passphrase: &str, display_name: 
     if dir.join("identity.json").exists() {
         return Err(bad(format!("{} holds an identity already", dir.display())));
     }
-    let src = dir.with_extension("restoring");
-    let _ = std::fs::remove_dir_all(&src);
-    // dsip-phone makes a second device of the identity in a folder: here, one holding only its key
-    let seed_only = src.join("identity");
-    let made = (|| -> Result<String, Error> {
-        dsip_phone::Identity::init(&seed_only, display_name, None, None)?;
-        std::fs::write(seed_only.join("controller.key"), hex(&controller.seed())).map_err(|e| bad(e.to_string()))?;
-        let id = dsip_phone::Identity::init(dir, display_name, None, Some(&seed_only))?;
-        Ok(id.meta.identity)
-    })();
-    let _ = std::fs::remove_dir_all(&src);
-    let did = made?;
+    // the identity key made from the code's seed, a new device key, and the delegation between them
+    let did = crate::keys::make_identity(dir, display_name, Some(seed))?;
     if did != controller.did() {
         return Err(bad("the restored identity is not the code's"));
     }
@@ -341,10 +333,6 @@ pub fn connection_in(text: &str, passphrase: &str) -> Result<Option<Connection>,
     Ok(open_contacts(line, &key).ok().and_then(|c| c.servers))
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,6 +341,23 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dsip-app-backup-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn a_code_made_by_dsip_1_restores_as_the_identity_its_seed_makes() {
+        let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("dsip-app-backup-v1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // a 1.0 code held the seed of the identity's (Ed25519) key, in the same bytes
+        let seed = [5u8; 32];
+        let (code, _) = seal_keyed(&seed, "correct horse battery").unwrap();
+        let did = restore_identity(&dir, &code, "correct horse battery", "Ann").unwrap();
+        assert_eq!(did, KeyPair::from_seed(seed).did());
+        assert!(did.starts_with("did:dsip:"));
+        // and the code this install gives is for the same seed
+        let again = export_identity(&dir, "another long passphrase", None).unwrap();
+        assert_eq!(open_keyed(&again.code, "another long passphrase").unwrap().0, seed);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

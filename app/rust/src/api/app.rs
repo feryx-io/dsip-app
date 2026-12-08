@@ -99,8 +99,15 @@ pub fn pairing_start(dir: String) -> anyhow::Result<String> {
     Ok(serde_json::json!({"code": code, "check": check}).to_string())
 }
 
+/// The join code `code` of the device joining in `dir` with its device card after it: what is pasted on the other
+/// device when the two are not on one network (`dsip_app::pairing::full_join`).
+pub fn pairing_paste(dir: String, code: String) -> anyhow::Result<String> {
+    Ok(dsip_app::pairing::full_join(std::path::Path::new(&dir), &code)?)
+}
+
 /// On a device holding the identity in `dir`: the welcome code for the device whose join code is `join`, as
-/// `{"code", "check"}` JSON.
+/// `{"code", "check"}` JSON. `join` is the code in its QR form (the new device is asked for its keys where it
+/// listens) or as pasted whole ([`pairing_paste`]); the code alone does not carry the device's keys.
 pub fn pairing_welcome(dir: String, join: String) -> anyhow::Result<String> {
     dsip_app::keys::use_system_store();
     let (code, check) = dsip_app::pairing::welcome(std::path::Path::new(&dir), &join)?;
@@ -111,7 +118,7 @@ pub fn pairing_welcome(dir: String, join: String) -> anyhow::Result<String> {
 /// started; stopped by [`pairing_stop`].
 static HANDOFF: std::sync::Mutex<Option<std::sync::Arc<dsip_app::pairing::Handoff>>> = std::sync::Mutex::new(None);
 
-/// The new device in `dir` listens on the local network for its welcome code: the join code `code` in its QR form,
+/// The new device in `dir` listens on the local network, to give its keys and take its welcome code: the join code `code` in its QR form,
 /// with where it listens, or None when it cannot listen or has no address but the loopback's (the QR is then the code
 /// alone).
 pub fn pairing_listen(dir: String, code: String) -> Option<String> {
@@ -147,7 +154,7 @@ pub fn pairing_stop() {
 }
 
 /// Send the `welcome` code to the new device at the addresses its join code's QR form (`join`) carries: the address
-/// that took it, or None when `join` carries none (it was typed).
+/// that took it, or None when `join` carries none (it was pasted).
 pub fn pairing_send(join: String, welcome: String) -> anyhow::Result<Option<String>> {
     Ok(dsip_app::pairing::send(&join, &welcome)?.map(|a| a.to_string()))
 }

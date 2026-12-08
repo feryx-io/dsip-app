@@ -17,7 +17,7 @@ sit on:
   sender's claim, not verified; a name or picture you gave a contact yourself comes first.
 - **Messages:** first contact (introduce, accept), then direct and group conversations, through the identity's
   mailbox. A group is made with identities that granted you; any member adds or removes another, and you leave one. A
-  `did:key` identity's mailbox is found through its hint on the hints nodes, which the app publishes, as the browser
+  `did:dsip` identity's mailbox is found through its hint on the hints nodes, which the app publishes, as the browser
   client does.
 - **Presence:** it publishes the state you pick and follows other identities' presence. Accepting an introduction
   grants calls, messages and presence in one grant. The app that asked holds that grant and follows the identity that
@@ -54,7 +54,7 @@ crates/dsip-app     the running client: State, Change, Command, the control sock
 dsip-app init --identity ~/.dsip/alice --name Alice           # prints Alice's DID
 dsip-app run --identity ~/.dsip/alice --relay wss://relay.example.com:8443/dsip &
 dsip-app watch &                                               # the state, then every change, one JSON line each
-dsip-app call did:key:z6Mk…                                    # Bob's DID
+dsip-app call did:dsip:…                                    # Bob's DID
 dsip-app hangup
 dsip-app quit
 ```
@@ -79,29 +79,31 @@ differs. `--move` checks, then makes the identity that `did:web` once nothing di
 and its keys stay where they are. Contacts see it as a new identity. The app does the same: Settings, Your own domain.
 
 Another device of the same identity, without the identity key (A6): on the new device `dsip-app join --identity
-~/.dsip/alice-laptop` prints a join code and a check code. On a device that has the identity, `dsip-app welcome
---identity ~/.dsip/alice <join code>` prints a welcome code (the same check code beside it). Typed back into the new
-device, it joins: its own key, the identity's delegation of it, and the identity's key agreement key, so it opens what
-is sealed to the identity and signs nothing as it. The app does the same: "Join another device" at the first run, and
-Settings, Your devices, Add a device. The codes are QR codes there too. While the new device shows its join code, it
-listens on the local network, and the join QR carries where (`DSIPJ1-…/192.168.1.20:40123`). A phone that scans it
-sends the welcome code back by itself, so a desktop, which has no camera, needs nothing typed. The new device checks
-the code, then says which identity it is from before anything joins. `join` listens too, and prints that form; `welcome`
-given it sends the code there.
+~/.dsip/alice-laptop` prints a join code and a check code. The join code (`DSIPJ2-…`) is the new device's `did:dsip`:
+it names the device's keys without carrying them, since DSIP 2.0's are 3.2 KB. While the new device shows it, it
+listens on the local network, and the code's QR form carries where (`DSIPJ2-…/192.168.1.20:40123`). On a device that
+has the identity, `dsip-app welcome --identity ~/.dsip/alice <that form>` asks the new device there for its keys,
+checks them against the code, and sends the welcome code back (the same check code beside it), so nothing is typed.
+The new device joins: its own key, the identity's delegation of it, and the identity's key agreement key, so it opens
+what is sealed to the identity and signs nothing as it. It checks the welcome code, and says which identity it is
+from before anything joins. Between devices on different networks both go by paste: `join` prints the join code with
+the device's keys after it (about 6 KB), `welcome` given that prints the welcome code (about 20 KB), which is pasted
+back. Neither is typed, and the welcome code is no longer a QR code. The app does the same: "Join another device" at
+the first run, and Settings, Your devices, Add a device.
 
 With a mailbox, the same app messages:
 
 ```sh
 dsip-app run --identity ~/.dsip/alice --relay wss://relay.example.com:8443/dsip \
-    --mailbox wss://mailbox.example.com:9443/dsip --mailbox-did did:key:z6Mk… --hints-node https://hints.example.com &
-dsip-app introduce did:key:z6Mk…bob "it's Alice"     # Bob's app lists the request; he runs `dsip-app accept <id>`
-dsip-app message did:key:z6Mk…bob hello              # once he has: the direct conversation is made on the way
+    --mailbox wss://mailbox.example.com:9443/dsip --mailbox-did did:dsip:… --hints-node https://hints.example.com &
+dsip-app introduce did:dsip:…bob "it's Alice"     # Bob's app lists the request; he runs `dsip-app accept <id>`
+dsip-app message did:dsip:…bob hello              # once he has: the direct conversation is made on the way
 dsip-app thread <group id>                           # `state` lists the conversations
-dsip-app group did:key:z6Mk…bob did:key:z6Mk…carol   # a group conversation; prints its group id, then `message` it
-dsip-app add <group id> did:key:z6Mk…dave            # `remove <group id> <did>`, `leave <group id>`
+dsip-app group did:dsip:…bob did:dsip:…carol   # a group conversation; prints its group id, then `message` it
+dsip-app add <group id> did:dsip:…dave            # `remove <group id> <did>`, `leave <group id>`
 dsip-app presence busy                               # available, busy, away, dnd, offline (invisible), or auto
-dsip-app follow did:key:z6Mk…carol                   # shown under presence.following once Carol has granted you
-dsip-app revoke did:key:z6Mk…carol                   # withdraw what you granted Carol; the others get new keys
+dsip-app follow did:dsip:…carol                   # shown under presence.following once Carol has granted you
+dsip-app revoke did:dsip:…carol                   # withdraw what you granted Carol; the others get new keys
 dsip-app picture me.jpg                              # your card's picture: a JPEG or PNG of at most 4,096 bytes
 dsip-app share-profile --introductions true          # send your card with introductions; `--grants true`: on accepting
 dsip-app audio --input <id> --output <id>            # ids from `state`'s audio.devices; `audio` alone looks again

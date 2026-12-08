@@ -10,21 +10,21 @@ repository = "https://github.com/feryx-io/dsip-app"
 
 [workspace.dependencies]
 # dsip-rs, every crate at one ref (dsip-rs RELEASING.md, "Downstream"): the release tag
-dsip-core = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-endpoint = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-media = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-phone = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-transport = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-messenger = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-messaging-device = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20", features = ["sqlite"] }
-dsip-mls = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20", features = ["sqlite"] }
-dsip-mailbox = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-push = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-relay = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-messaging = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-testkit = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-wake = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
-dsip-schema = { git = "https://github.com/feryx-io/dsip-rs", rev = "f5484849eeff4251e8769336de57dc0cef00ee20" }
+dsip-core = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-endpoint = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-media = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-phone = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-transport = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-messenger = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-messaging-device = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08", features = ["sqlite"] }
+dsip-mls = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08", features = ["sqlite"] }
+dsip-mailbox = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-push = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-relay = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-messaging = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-testkit = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-wake = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
+dsip-schema = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }
 # Anvil's audio and updater (app plan decision 4 (a)): cpal, echo cancellation; the signed manifest, installed the way
 # this copy was. Every Anvil crate at one ref.
 anvil-audio = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96", features = ["tone"] }
@@ -32,7 +32,20 @@ anvil-core = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96", de
 anvil-update = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96" }
 anvil-video = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96" }
 
+# DSIP 2.0's post-quantum arithmetic (ML-DSA-65 signatures, X-Wing, the MLS suite) is many times slower unoptimized:
+# a week of hints for a waker (W§4.5) took 17 s to sign in a plain debug build, against the 10 s its test allows, and
+# well under a second with this. Dependencies are built once, so they get more; dsip-rs does the same.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
 # nix 0.26.4 (under webrtc-util, under dsip-media) does not compile for iOS with libc 0.2.190 and later; this copy keeps
 # macOS's kernel-control sockets to macOS (patches/README.md).
 [patch.crates-io]
 nix = { path = "patches/nix-0.26.4" }
+# openmls 0.8 writes DSIP 2.0's MLS suite as 0x0052 and the Messaging Profile says 0x0020: dsip-rs's copy of
+# openmls_traits 0.6.0 with that one value changed (dsip-rs vendor/README.md). A patch applies to the workspace that
+# declares it, so this one is repeated here, at the ref of the dsip-* crates above.
+openmls_traits = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.08" }

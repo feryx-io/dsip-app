@@ -156,7 +156,7 @@ for each desktop, with `SHA256SUMS` over the release. A pull request touching th
 | Android | an APK (arm64, arm, x86_64) signed with the app's key, checked against `android/signing-cert.sha256`; it does not update itself | `flutter build apk` in the workflow |
 
 Uninstalling keeps the app's folder, which holds the identity's keys, unless the user says to delete it (Windows
-asks; a silent uninstall keeps it): a `did:key` identity cannot be rotated, so its keys gone is the identity gone.
+asks; a silent uninstall keeps it): the app does not rotate a `did:dsip` identity's key, so its keys gone is the identity gone.
 The app updates itself (`rust/src/api/update.rs`, Anvil's `anvil-update` with DSIP's description). Each release
 carries `latest.json` (`packaging/manifest.py`: the version, the release's page, each installer with its size and
 SHA-256) and `latest.json.sig`, an Ed25519 signature made in the release workflow with the `DSIP_UPDATE_KEY` secret and
