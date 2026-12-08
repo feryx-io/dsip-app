@@ -89,7 +89,9 @@ what is sealed to the identity and signs nothing as it. It checks the welcome co
 from before anything joins. Between devices on different networks both go by paste: `join` prints the join code with
 the device's keys after it (about 6 KB), `welcome` given that prints the welcome code (about 20 KB), which is pasted
 back. Neither is typed, and the welcome code is no longer a QR code. The app does the same: "Join another device" at
-the first run, and Settings, Your devices, Add a device.
+the first run, and Settings, Your devices, Add a device. A computer has no camera to scan a phone's join code with,
+so Add a device also shows a QR code of its own (`DSIPH1-…`, where it listens and a one-time token): the phone joining
+scans that, and asks the computer for its welcome code there.
 
 With a mailbox, the same app messages:
 

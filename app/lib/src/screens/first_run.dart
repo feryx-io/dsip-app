@@ -36,6 +36,9 @@ class _FirstRunState extends State<FirstRun> {
   final _code = TextEditingController();
   final _passphrase = TextEditingController();
   final _welcome = TextEditingController();
+
+  /// The invitation scanned off a device that has the identity and no camera (A6).
+  final _invite = TextEditingController();
   Origin _origin = Origin.make;
 
   /// The relay and mailbox typed in, not found at [_server].
@@ -59,7 +62,7 @@ class _FirstRunState extends State<FirstRun> {
   @override
   void dispose() {
     _stopListening();
-    for (final c in [_name, _folder, _relay, _mailbox, _mailboxDid, _hints, _server, _code, _passphrase, _welcome]) {
+    for (final c in [_name, _folder, _relay, _mailbox, _mailboxDid, _hints, _server, _code, _passphrase, _welcome, _invite]) {
       c.dispose();
     }
     super.dispose();
@@ -86,6 +89,22 @@ class _FirstRunState extends State<FirstRun> {
         });
         _stopListening();
       }
+    } catch (e) {
+      if (mounted) setState(() => _failed = Strings.of(context).firstRunFailed('$e'));
+    }
+  }
+
+  /// The invitation scanned: this device asks the one showing it for its welcome code.
+  Future<void> _ask() async {
+    try {
+      final got = await widget.controller.client.pairingAsk(widget.controller.store.defaultIdentity, _invite.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _welcome.text = got.welcome;
+        _received = (got.name, got.identity);
+        _failed = null;
+      });
+      _stopListening();
     } catch (e) {
       if (mounted) setState(() => _failed = Strings.of(context).firstRunFailed('$e'));
     }
@@ -264,6 +283,8 @@ class _FirstRunState extends State<FirstRun> {
                           if (mounted) setState(() => _joinCopied = true);
                         },
                       ),
+                      // the device that has the identity has no camera: it shows a code for this one to scan
+                      if (_received == null) ScanButton(prefix: 'DSIPH1-', into: _invite, onScanned: _ask),
                       const SizedBox(height: 4),
                       Text(s.firstRunCheckCode(check), key: const Key('check-code')),
                     ] else

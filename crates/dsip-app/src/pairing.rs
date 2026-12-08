@@ -30,6 +30,13 @@
 //! when it is pasted. A code from someone else's identity is shown as theirs before anything joins. Between devices
 //! on different networks both are pasted.
 //!
+//! **The invitation.** That needs the device holding the identity to scan, and a desktop has no camera. So it can
+//! invite instead ([`Invite`]): it listens, and shows a QR code of where and of a one-time token,
+//! `DSIPH1-<token>/192.168.1.5:40124`. The new device scans that and [`ask`]s there: one TCP connection, the token and
+//! its join code with its device card on one line, answered with the welcome code, or `NO` and why. The token stands
+//! for what scanning the new device's screen proves in the other direction: that the device asking is one whose
+//! holder sees this screen. It is good for one welcome, and the check code is shown on both screens as ever.
+//!
 //! Spec: none (infrastructure). §7.3–§7.4 say what the device ends holding; how it receives it is the identity's own.
 
 use std::io::{Read, Write};
@@ -61,6 +68,8 @@ const ADDRESSES_MAX: usize = 4;
 /// How long a handoff connection may take, at each step.
 const STEP: std::time::Duration = std::time::Duration::from_secs(5);
 const PENDING: &str = "pairing.json";
+/// An invitation's prefix (see the module's "invitation").
+const INVITE: &str = "DSIPH1";
 
 fn bad(why: impl Into<String>) -> Error {
     Error::Keys(why.into())
@@ -114,11 +123,16 @@ pub fn start(dir: &Path) -> Result<(String, String), Error> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| bad(format!("{PENDING}: {e}")))?;
     }
+    Ok((join_code(&device), check_code(&device.did())))
+}
+
+/// The join code of `device`: `DSIPJ2-`, its `did:dsip`'s 52 characters and four of a checksum, in groups of five.
+fn join_code(device: &KeyPair) -> String {
     let did = device.did();
     let name = did.strip_prefix(dsip_core::did::DID_DSIP).expect("a device key's DID is a did:dsip").to_ascii_uppercase();
     let text = format!("{name}{}", data_encoding::BASE32_NOPAD.encode(&checksum(name.as_bytes())));
     let groups: Vec<&str> = text.as_bytes().chunks(5).map(|c| std::str::from_utf8(c).expect("base32")).collect();
-    Ok((format!("{JOIN}-{}", groups.join("-")), check_code(&did)))
+    format!("{JOIN}-{}", groups.join("-"))
 }
 
 /// The device a join code names (in its QR or pasted form too: what follows the code is not read here).
@@ -304,7 +318,7 @@ pub fn join_addresses(code: &str) -> Vec<SocketAddr> {
     code.trim().split('/').skip(1).filter_map(|a| a.trim().parse().ok()).take(ADDRESSES_MAX).collect()
 }
 
-/// A welcome code received by the [`Handoff`]: checked for this device, not joined yet.
+/// A welcome code received by the [`Handoff`], or asked for with [`ask`]: checked for this device, not joined yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Received {
     /// The code, for [`finish`].
@@ -398,6 +412,155 @@ impl Handoff {
             }
         }
     }
+}
+
+/// A device holding the identity in `dir` inviting a new one, while it shows the invitation's QR code: see the
+/// module's "invitation". Dropped, it stops.
+pub struct Invite {
+    dir: PathBuf,
+    listener: TcpListener,
+    addresses: Vec<SocketAddr>,
+    token: String,
+    /// Whether a device was welcomed with the token: it is good for one.
+    spent: std::sync::atomic::AtomicBool,
+}
+
+/// A device welcomed through an [`Invite`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Welcomed {
+    /// The device's DID.
+    pub device: String,
+    /// Its check code, to compare with the one it shows.
+    pub check: String,
+}
+
+impl Invite {
+    /// Listen for a new device to ask for its welcome code, on every interface, on a port the system chooses, with a
+    /// new one-time token.
+    pub fn listen(dir: &Path) -> Result<Invite, Error> {
+        // only a device holding the identity key welcomes: said now, not when a device asks
+        crate::keys::load_identity(dir)?.identity_key()?;
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| bad(format!("listening: {e}")))?;
+        let port = listener.local_addr().map_err(|e| bad(e.to_string()))?.port();
+        listener.set_nonblocking(true).map_err(|e| bad(e.to_string()))?;
+        let token = data_encoding::BASE32_NOPAD.encode(&dsip_core::keys::random::<10>());
+        Ok(Invite { dir: dir.to_path_buf(), listener, addresses: local_addresses(port), token, spent: false.into() })
+    }
+
+    /// Where a device on this network reaches it (none when this device has no address but the loopback's).
+    pub fn addresses(&self) -> &[SocketAddr] {
+        &self.addresses
+    }
+
+    /// The port it listens on.
+    pub fn port(&self) -> u16 {
+        self.listener.local_addr().map(|a| a.port()).unwrap_or_default()
+    }
+
+    /// The invitation as a QR code's text: `DSIPH1-`, the token, then each address after a `/` (QR's alphanumeric
+    /// mode).
+    pub fn qr(&self) -> String {
+        let mut qr = format!("{INVITE}-{}", self.token);
+        for a in &self.addresses {
+            qr.push('/');
+            qr.push_str(&a.to_string());
+        }
+        qr
+    }
+
+    /// Welcome the device that asks within `wait` with this invitation's token: each connection read and answered in
+    /// turn, one that is not welcomed answered `NO` and the next one read. Once a device is welcomed the token is
+    /// spent: make another [`Invite`] for another device.
+    pub fn serve(&self, wait: Duration) -> Result<Option<Welcomed>, Error> {
+        let until = Instant::now() + wait;
+        loop {
+            match self.listener.accept() {
+                Ok((stream, from)) => match self.answer(stream) {
+                    Ok(w) => return Ok(Some(w)),
+                    Err(e) => tracing::info!("a device asking from {from} was not welcomed: {e}"),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= until {
+                        return Ok(None);
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(bad(format!("listening: {e}"))),
+            }
+        }
+    }
+
+    fn answer(&self, mut stream: TcpStream) -> Result<Welcomed, Error> {
+        let io = |e: std::io::Error| bad(e.to_string());
+        stream.set_nonblocking(false).map_err(io)?;
+        stream.set_read_timeout(Some(STEP)).map_err(io)?;
+        stream.set_write_timeout(Some(STEP)).map_err(io)?;
+        let line = read_line(&mut stream, SENT_MAX)?;
+        let made = (|| -> Result<(String, Welcomed), Error> {
+            let (token, join) = line.trim().split_once(' ').ok_or_else(|| bad("not a device asking to join"))?;
+            if token != self.token || self.spent.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(bad("not this invitation's token: scan the QR code this device shows now"));
+            }
+            // pasted form only: nothing is fetched from an address the asking device names
+            let join = join.split('/').filter(|p| !p.trim().parse::<SocketAddr>().is_ok()).collect::<Vec<_>>().join("/");
+            let (welcome_code, check) = welcome(&self.dir, &join)?;
+            Ok((welcome_code, Welcomed { device: read_join(&join)?, check }))
+        })();
+        match made {
+            Ok((welcome_code, w)) => {
+                self.spent.store(true, std::sync::atomic::Ordering::SeqCst);
+                stream.write_all(format!("{welcome_code}\n").as_bytes()).map_err(io)?;
+                Ok(w)
+            }
+            Err(e) => {
+                let _ = stream.write_all(format!("NO {e}\n").as_bytes());
+                Err(e)
+            }
+        }
+    }
+}
+
+/// The new device's side of an invitation: the device starting to join in `dir` asks the device whose invitation
+/// `invite` is (its QR code's text) for its welcome code, and checks it as [`check`] does. Nothing is joined yet.
+pub fn ask(dir: &Path, invite: &str) -> Result<Received, Error> {
+    let text = invite.trim();
+    let token = text
+        .split('/')
+        .next()
+        .and_then(|p| p.strip_prefix(INVITE))
+        .and_then(|p| p.strip_prefix('-'))
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| bad("not an invitation (it starts DSIPH1-)"))?;
+    let addresses = join_addresses(text);
+    if addresses.is_empty() {
+        return Err(bad("the invitation says nowhere to ask"));
+    }
+    let join = full_join(dir, &join_code(&pending(dir)?))?;
+    let mut why = bad("no address to ask");
+    for a in addresses {
+        let got = (|| -> Result<String, Error> {
+            let io = |e: std::io::Error| bad(format!("{a}: {e}"));
+            let mut stream = TcpStream::connect_timeout(&a, STEP).map_err(io)?;
+            // the other device signs a delegation and seals before it answers
+            stream.set_read_timeout(Some(STEP * 4)).map_err(io)?;
+            stream.set_write_timeout(Some(STEP)).map_err(io)?;
+            stream.write_all(format!("{token} {join}\n").as_bytes()).map_err(io)?;
+            let reply = read_line(&mut stream, SENT_MAX)?;
+            match reply.strip_prefix("NO") {
+                Some(no) => Err(bad(format!("the other device did not welcome this one: {}", no.trim()))),
+                None if reply.starts_with(WELCOME) => Ok(reply.trim().to_string()),
+                None => Err(bad(format!("{a} is not a device inviting"))),
+            }
+        })();
+        match got {
+            Ok(welcome_code) => {
+                let (identity, name) = check(dir, &welcome_code)?;
+                return Ok(Received { welcome: welcome_code, identity, name });
+            }
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
 }
 
 /// Send `welcome_code` to the new device at the addresses its join code's QR form carries (`join_code`): the address
@@ -564,6 +727,54 @@ mod tests {
         assert_eq!(send(&join, &welcome_code).unwrap(), None);
         drop(handoff);
         assert!(send_to(&[here], &welcome_code).is_err(), "a handoff dropped listens no more");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_device_with_no_camera_invites_and_the_new_device_asks_it_for_its_welcome_code() {
+        let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let base = std::env::temp_dir().join(format!("dsip-app-pairing-invite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (first, second, third) = (base.join("first"), base.join("second"), base.join("third"));
+        let did = crate::init_identity(&first, "Ann").unwrap();
+        let (_, check) = start(&second).unwrap();
+        start(&third).unwrap();
+
+        // the device holding the identity shows where it listens, and a token good for one device
+        let invite = Invite::listen(&first).unwrap();
+        let here = SocketAddr::from((Ipv4Addr::LOCALHOST, invite.port()));
+        let shown = invite.qr();
+        assert!(shown.starts_with("DSIPH1-") && join_addresses(&shown).len() == invite.addresses().len());
+        assert!(shown.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || "-./:".contains(c)), "QR's alphanumeric mode: {shown}");
+        let token = shown.split('/').next().unwrap().to_string();
+        let scanned = format!("{token}/{here}");
+
+        let asker = {
+            let (second, third, scanned) = (second.clone(), third.clone(), scanned.clone());
+            std::thread::spawn(move || {
+                // a device that did not see the QR code has no token: refused, and the invitation stands
+                let guessed = ask(&third, &format!("DSIPH1-AAAAAAAAAAAAAAAA/{here}"));
+                (guessed, ask(&second, &scanned))
+            })
+        };
+        let welcomed = invite.serve(Duration::from_secs(30)).unwrap().expect("welcomed");
+        let (guessed, got) = asker.join().unwrap();
+        assert!(matches!(guessed, Err(Error::Keys(m)) if m.contains("token")), "said why");
+        let got = got.unwrap();
+        assert_eq!(welcomed, Welcomed { device: pending(&second).unwrap().did(), check }, "the same check code on both screens");
+        assert_eq!((got.identity.as_str(), got.name.as_str()), (did.as_str(), "Ann"));
+        assert!(!second.join("identity.json").exists(), "checked, not joined: the person starts it");
+        assert_eq!(finish(&second, &got.welcome).unwrap(), did);
+        assert!(crate::keys::load_identity(&second).unwrap().controller.is_none());
+
+        // nobody asking: nothing; not an invitation, or one that says nowhere: said so
+        assert_eq!(invite.serve(Duration::from_millis(200)).unwrap(), None);
+        assert!(matches!(ask(&third, "DSIPJ2-AAAA"), Err(Error::Keys(m)) if m.contains("not an invitation")));
+        assert!(matches!(ask(&third, &token), Err(Error::Keys(m)) if m.contains("nowhere")));
+        drop(invite);
+        assert!(ask(&third, &scanned).is_err(), "an invitation dropped listens no more");
+        // a device without the identity key cannot invite
+        assert!(Invite::listen(&second).is_err());
         std::fs::remove_dir_all(base).unwrap();
     }
 

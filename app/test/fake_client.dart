@@ -115,6 +115,32 @@ class FakeClient implements Client {
   @override
   Future<void> pairingStop() async => handoffStopped = true;
 
+  /// The invitation [pairingInvite] gives (null: it cannot invite); the check code [pairingInviteServe] gives next,
+  /// once; the invitations [pairingAsk] was given, and what it answers or throws.
+  String? inviteQr;
+  String? toWelcome;
+  final asked = <(String, String)>[];
+  WelcomeReceived? askGives;
+
+  @override
+  Future<String?> pairingInvite(String dir) async => inviteQr;
+
+  @override
+  Future<String?> pairingInviteServe(Duration wait) async {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final c = toWelcome;
+    toWelcome = null;
+    return c;
+  }
+
+  @override
+  Future<WelcomeReceived> pairingAsk(String dir, String invite) async {
+    asked.add((dir, invite));
+    final r = askGives;
+    if (r == null) throw StateError('the other device did not welcome this one');
+    return r;
+  }
+
   @override
   Future<String?> pairingSend(String join, String welcome) async {
     sent.add((join, welcome));

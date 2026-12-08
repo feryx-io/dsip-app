@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
+import 'package:dsip_app/src/screens/scan.dart';
 import 'package:dsip_app/src/screens/backup_file.dart';
 
 void main() {
@@ -300,6 +301,34 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     expect(client.finished, [(SettingsStore(dir).defaultIdentity, 'DSIPW3-SENT')]);
+  });
+
+  testWidgets('a phone joining scans the code a computer shows, and asks it for its welcome code (A6)', (tester) async {
+    scanAvailable = () => true;
+    scanCode = (_, prefix) async => prefix == 'DSIPH1-' ? 'DSIPH1-TOKEN/192.168.1.5:40124' : null;
+    addTearDown(() {
+      scanAvailable = () => false;
+      scanCode = (_, _) async => null;
+    });
+    client.askGives = const WelcomeReceived(welcome: 'DSIPW3-ASKED', identity: 'did:dsip:ann', name: 'Ann');
+    await open(tester);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Join another device'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('scan-DSIPH1-')));
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('scan-DSIPH1-')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(client.asked, [(SettingsStore(dir).defaultIdentity, 'DSIPH1-TOKEN/192.168.1.5:40124')]);
+    expect(find.textContaining('Received from Ann (did:dsip:ann)'), findsOneWidget, reason: 'whose it is, before Start');
+    expect(tester.widget<TextField>(find.descendant(of: find.byKey(const Key('welcome')), matching: find.byType(TextField))).controller!.text,
+        'DSIPW3-ASKED');
+    expect(client.finished, isEmpty, reason: 'nothing joins until Start');
+    expect(find.byKey(const Key('scan-DSIPH1-')), findsNothing, reason: 'it has its welcome code');
   });
 
   testWidgets('the join code is copied with the device\'s keys, for a device on another network (A6)', (tester) async {

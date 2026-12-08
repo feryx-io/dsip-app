@@ -383,6 +383,29 @@ void main() {
     expect(client.welcomed, ['DSIPJ2-SCANNED']);
   });
 
+  testWidgets('a device with no camera shows a code for the new device to scan, and says when it was welcomed (A6)', (tester) async {
+    client.inviteQr = 'DSIPH1-TOKEN/192.168.1.5:40124';
+    await open(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
+    await tester.ensureVisible(find.byKey(const Key('add-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-device')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('invite-qr')), findsOneWidget);
+    expect(find.byKey(const Key('join')), findsOneWidget, reason: 'the join code is still taken');
+    expect(client.handoffStopped, isFalse);
+    // the new device scanned it and asked: its check code, to compare
+    client.toWelcome = 'QX7K-2DSA';
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('invited')), findsOneWidget);
+    expect(find.textContaining('QX7K-2DSA'), findsOneWidget);
+    expect(find.byKey(const Key('invite-qr')), findsNothing, reason: 'the token is spent');
+    expect(find.byKey(const Key('join')), findsNothing);
+    expect(client.handoffStopped, isTrue, reason: 'one device, then no more listening');
+  });
+
   /// Scan [join] from the add-device dialog, then make the welcome code.
   Future<void> scanAndWelcome(WidgetTester tester, String join) async {
     scanAvailable = () => true;

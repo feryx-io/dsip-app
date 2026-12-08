@@ -59,6 +59,16 @@ class RustClient implements Client {
   Future<void> pairingStop() => bridge.pairingStop();
 
   @override
+  Future<String?> pairingInvite(String dir) => bridge.pairingInvite(dir: dir);
+
+  @override
+  Future<String?> pairingInviteServe(Duration wait) => bridge.pairingInviteServe(waitMs: wait.inMilliseconds);
+
+  @override
+  Future<WelcomeReceived> pairingAsk(String dir, String invite) async =>
+      WelcomeReceived.fromJson(jsonDecode(await bridge.pairingAsk(dir: dir, invite: invite)) as Map<String, dynamic>);
+
+  @override
   Future<String?> pairingSend(String join, String welcome) => bridge.pairingSend(join: join, welcome: welcome);
 
   @override

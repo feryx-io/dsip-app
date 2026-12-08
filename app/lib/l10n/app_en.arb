@@ -15,7 +15,7 @@
   "firstRunFolderNeeded": "Enter the identity folder.",
   "firstRunRestore": "Restore from a backup",
   "firstRunJoin": "Join another device",
-  "firstRunJoinIntro": "On a device that has your identity, open Settings, Add a device, and scan this code there, with both devices on the same network. Check it shows the same check code.",
+  "firstRunJoinIntro": "On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.",
   "firstRunJoinCode": "Join code",
   "firstRunJoinCopy": "Copy for a device on another network",
   "firstRunJoinCopied": "Copied. Paste it on the other device, then paste the welcome code it gives here.",
@@ -422,6 +422,13 @@
   "settingsAddDevice": "Add a device",
   "addDeviceTitle": "Add a device",
   "addDeviceJoin": "The new device's join code: scanned, or pasted whole",
+  "addDeviceInvite": "Or, on the new device, choose Join another device and scan this code. Both devices must be on the same network.",
+  "addDeviceInvited": "The new device has its welcome code. Check that it shows the same check code: {check}.",
+  "@addDeviceInvited": {
+    "placeholders": {
+      "check": {"type": "String"}
+    }
+  },
   "addDeviceJoinNeeded": "Scan the join code the new device shows, or paste what it copies.",
   "addDeviceMake": "Make the welcome code",
   "addDeviceWelcome": "Copy this welcome code to the new device. It should show the same check code: {check}.",

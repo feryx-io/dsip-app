@@ -189,7 +189,7 @@ abstract class Strings {
   /// No description provided for @firstRunJoinIntro.
   ///
   /// In en, this message translates to:
-  /// **'On a device that has your identity, open Settings, Add a device, and scan this code there, with both devices on the same network. Check it shows the same check code.'**
+  /// **'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.'**
   String get firstRunJoinIntro;
 
   /// No description provided for @firstRunJoinCode.
@@ -1368,6 +1368,18 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'The new device\'s join code: scanned, or pasted whole'**
   String get addDeviceJoin;
+
+  /// No description provided for @addDeviceInvite.
+  ///
+  /// In en, this message translates to:
+  /// **'Or, on the new device, choose Join another device and scan this code. Both devices must be on the same network.'**
+  String get addDeviceInvite;
+
+  /// No description provided for @addDeviceInvited.
+  ///
+  /// In en, this message translates to:
+  /// **'The new device has its welcome code. Check that it shows the same check code: {check}.'**
+  String addDeviceInvited(String check);
 
   /// No description provided for @addDeviceJoinNeeded.
   ///
