@@ -666,12 +666,19 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
         scope: GRANT_SCOPE.iter().map(|s| s.to_string()).collect(),
         valid_until: now + GRANT_VALID_S,
     };
-    // §7.2, §7.3: what the grant seals for the requester (our card, the presence keys) goes to the key agreement key of
-    // its key record, which the phone must hold. A did:dsip's records are in its hint's bundle (DHT Hints Profile §5),
-    // where its mailbox is found for the grant's delivery below; a did:web's keys are in its document.
+    // §7.2, §7.3: what the grant seals for the requester (our card, the presence keys) goes to the key agreement key
+    // its identity delegated, which each of its devices holds, else to its key record's own, which only the device
+    // with its identity key opens. The phone must hold them: a did:dsip's key records and key agreement delegation are
+    // in its hint's bundle (DHT Hints Profile §5), where its mailbox is found for the grant's delivery below; a
+    // did:web's keys are in its document.
     if requester.starts_with(dsip_core::did::DID_DSIP) {
         match host.hints.lookup(&requester, &dsip_core::did::StaticResolver::default(), now).await {
-            Some(hint) => host.app.inner.phone.hold_key_records(hint.keys.clone()),
+            Some(hint) => {
+                host.app.inner.phone.hold_key_records(hint.keys.clone());
+                if let Some(credential) = hint.key_agreement.clone() {
+                    host.app.inner.phone.hold_key_agreement(credential);
+                }
+            }
             None => tracing::info!("no verified hint for {requester}: its grant carries nothing sealed"),
         }
     }
