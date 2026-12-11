@@ -126,6 +126,12 @@ abstract class Strings {
   /// **'Your identity is yours: a key on this device, not an account on a server. Make one, or use one you already have.'**
   String get firstRunIntro;
 
+  /// No description provided for @firstRunSetUpAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'This device had joined your identity in an earlier version of DSIP, and that could not be carried over to this one. Join again from the device that holds your identity, or restore it from your recovery code. What was here before is kept in a folder beside the identity folder.'**
+  String get firstRunSetUpAgain;
+
   /// No description provided for @firstRunNew.
   ///
   /// In en, this message translates to:

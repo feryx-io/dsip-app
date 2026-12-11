@@ -5,6 +5,7 @@
   "startFailedTitle": "DSIP did not start",
   "startFailedRetry": "Try again",
   "firstRunIntro": "Your identity is yours: a key on this device, not an account on a server. Make one, or use one you already have.",
+  "firstRunSetUpAgain": "This device had joined your identity in an earlier version of DSIP, and that could not be carried over to this one. Join again from the device that holds your identity, or restore it from your recovery code. What was here before is kept in a folder beside the identity folder.",
   "firstRunNew": "Make an identity",
   "firstRunExisting": "Use an identity folder",
   "firstRunName": "Your name",

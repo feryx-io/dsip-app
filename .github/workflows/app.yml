@@ -84,6 +84,10 @@ jobs:
       - name: OpenSSL's build from source gets a full Perl (ci.yml says why)
         if: matrix.target == 'windows'
         run: echo 'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' >> "$GITHUB_ENV"
+      - name: unzip for the Flutter setup (the windows-2025 image's Git Bash has none)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

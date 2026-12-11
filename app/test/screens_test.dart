@@ -447,6 +447,30 @@ void main() {
     expect(find.text('did:key:z6MkMailbox · Connected'), findsOneWidget);
   });
 
+  testWidgets('a device that had joined a 1.0 identity, moved aside with nothing made, is set up again', (tester) async {
+    // what dsip-app's start leaves of such an install: the folder moved aside, none in its place
+    final identity = '${dir.path}/identity';
+    await tester.runAsync(() async {
+      await Directory('$identity.dsip-1.0').create();
+      await File('$identity.dsip-1.0/identity.json').writeAsString('{}');
+      await SettingsStore(dir).save({'identity': identity, 'relay': 'wss://r/dsip'});
+    });
+    client.startFails = 'identity.json: No such file or directory';
+    await open(tester);
+    expect(find.text('DSIP did not start'), findsNothing);
+    expect(find.text('Welcome to DSIP'), findsOneWidget);
+    expect(find.byKey(const Key('set-up-again')), findsOneWidget);
+    expect(controller.configured, false);
+
+    // an identity that is simply missing, with no 1.0 install beside it, still says why it did not start
+    await tester.runAsync(() => Directory('$identity.dsip-1.0').delete(recursive: true));
+    controller.setUpAgain = false;
+    await tester.runAsync(controller.load);
+    await tester.pump();
+    expect(find.text('DSIP did not start'), findsOneWidget);
+    expect(find.byKey(const Key('set-up-again')), findsNothing);
+  });
+
   testWidgets('settings the app cannot start from say why, not a spinner, and it starts again when asked', (tester) async {
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     client.startFails = 'no key for the identity in this device\'s store';

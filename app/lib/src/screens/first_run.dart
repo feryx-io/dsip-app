@@ -211,6 +211,20 @@ class _FirstRunState extends State<FirstRun> {
                   Text(s.firstRunTitle, style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 8),
                   Text(s.firstRunIntro),
+                  if (widget.controller.setUpAgain) ...[
+                    const SizedBox(height: 12),
+                    Semantics(
+                      liveRegion: true,
+                      child: Card(
+                        key: const Key('set-up-again'),
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(s.firstRunSetUpAgain, style: TextStyle(color: Theme.of(context).colorScheme.onSecondaryContainer)),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   SegmentedButton<Origin>(
                     segments: [

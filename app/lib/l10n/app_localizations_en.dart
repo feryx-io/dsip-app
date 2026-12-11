@@ -26,6 +26,10 @@ class StringsEn extends Strings {
       'Your identity is yours: a key on this device, not an account on a server. Make one, or use one you already have.';
 
   @override
+  String get firstRunSetUpAgain =>
+      'This device had joined your identity in an earlier version of DSIP, and that could not be carried over to this one. Join again from the device that holds your identity, or restore it from your recovery code. What was here before is kept in a folder beside the identity folder.';
+
+  @override
   String get firstRunNew => 'Make an identity';
 
   @override
@@ -1315,6 +1319,10 @@ class StringsEnXa extends StringsEn {
   @override
   String get firstRunIntro =>
       '[Ýóúŕ íđéñţíţý íš ýóúŕš: à ķéý óñ ţĥíš đéṽíçé, ñóţ àñ àççóúñţ óñ à šéŕṽéŕ. Ḿàķé óñé, óŕ úšé óñé ýóú àĺŕéàđý ĥàṽé. one two three four five six]';
+
+  @override
+  String get firstRunSetUpAgain =>
+      '[Ţĥíš đéṽíçé ĥàđ ĵóíñéđ ýóúŕ íđéñţíţý íñ àñ éàŕĺíéŕ ṽéŕšíóñ óƒ ĐŠÍÞ, àñđ ţĥàţ çóúĺđ ñóţ ƀé çàŕŕíéđ óṽéŕ ţó ţĥíš óñé. Ĵóíñ àĝàíñ ƒŕóɱ ţĥé đéṽíçé ţĥàţ ĥóĺđš ýóúŕ íđéñţíţý, óŕ ŕéšţóŕé íţ ƒŕóɱ ýóúŕ ŕéçóṽéŕý çóđé. Ŵĥàţ ŵàš ĥéŕé ƀéƒóŕé íš ķéþţ íñ à ƒóĺđéŕ ƀéšíđé ţĥé íđéñţíţý ƒóĺđéŕ. one two three four five six seven eight nine ten]';
 
   @override
   String get firstRunNew => '[Ḿàķé àñ íđéñţíţý one]';
