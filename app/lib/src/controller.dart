@@ -153,6 +153,10 @@ class Controller extends ChangeNotifier {
   /// it; null while it starts or runs.
   String? startError;
 
+  /// The first run is shown again, and says why: this device had joined an identity of DSIP 1.0 without its key,
+  /// which the move to 2.0 could not carry over. Cleared once an identity is set up.
+  bool setUpAgain = false;
+
   /// Something the app was told that the user should see once: a grant arrived, this identity was removed from a
   /// conversation (the change's JSON).
   Map<String, dynamic>? notice;
@@ -196,9 +200,36 @@ class Controller extends ChangeNotifier {
     try {
       await _start(settings);
     } catch (e) {
-      startError = '$e';
+      if (await _movedAsideWithNothingMade(settings['identity'] as String?)) {
+        // the settings name an identity that is no longer there, and nothing here can start from them: set up again
+        this.settings = null;
+        configured = false;
+        setUpAgain = true;
+      } else {
+        startError = '$e';
+      }
       notifyListeners();
     }
+  }
+
+  /// Whether the identity folder [dir] is gone and an install from DSIP 1.0 stands beside it, moved aside
+  /// (`<folder>.dsip-1.0`, dsip-app's `keys::upgrade_from_1`): what starting leaves when this device had joined that
+  /// identity without its key, so there was no seed to make the 2.0 identity from.
+  Future<bool> _movedAsideWithNothingMade(String? dir) async {
+    if (dir == null || dir.isEmpty) return false;
+    try {
+      final folder = Directory(dir);
+      if (await File('${folder.path}${Platform.pathSeparator}identity.json').exists()) return false;
+      final name = folder.uri.pathSegments.lastWhere((p) => p.isNotEmpty, orElse: () => '');
+      if (name.isEmpty || !await folder.parent.exists()) return false;
+      await for (final e in folder.parent.list()) {
+        final n = e.uri.pathSegments.lastWhere((p) => p.isNotEmpty, orElse: () => '');
+        if (e is Directory && n.startsWith('$name.dsip-1.0')) return true;
+      }
+    } on FileSystemException {
+      // unreadable: the start's own failure is what is shown
+    }
+    return false;
   }
 
   /// First run: make the identity when [displayName] is given, or restore it from [restore] (a recovery code and its
@@ -221,6 +252,7 @@ class Controller extends ChangeNotifier {
     await store.save(settings);
     this.settings = settings;
     configured = true;
+    setUpAgain = false;
     await _start(settings);
   }
 
