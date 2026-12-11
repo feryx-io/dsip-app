@@ -162,6 +162,31 @@ pub struct Config {
     ///
     /// Spec: §19.4 "An `invite` from an identity holding no grant (and matching no other allow policy) is rejected".
     pub first_contact: bool,
+    /// How long the grants this app issues last, and when it renews them ([`GrantPolicy`]).
+    pub grants: GrantPolicy,
+}
+
+/// The lifetime of the grants the app issues when its user accepts a request, and their renewal.
+///
+/// Spec: §19.4 "Renewing a grant" (spec-gap 213): a grant is renewed by one that follows it and lasts longer, and
+/// nothing is revoked. Impl: when to renew is the grantor's policy. A contact is kept until the user ends it
+/// (`Command::RevokeGrants`), so a grant is renewed for as long as it is live; the renewal is made early enough to
+/// reach, through its mailbox, a grantee that is away for days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrantPolicy {
+    /// A grant, new or renewed, is valid this long (seconds).
+    pub valid_s: i64,
+    /// A grant with less than this left (seconds) is renewed.
+    pub renew_s: i64,
+    /// How often the grants are looked over (seconds); the first time shortly after the app starts.
+    pub check_s: u64,
+}
+
+impl Default for GrantPolicy {
+    /// 30 days, renewed in its last 10, looked over hourly.
+    fn default() -> GrantPolicy {
+        GrantPolicy { valid_s: messaging::GRANT_VALID_S, renew_s: 10 * 86_400, check_s: 3600 }
+    }
 }
 
 impl Config {
@@ -184,6 +209,7 @@ impl Config {
             wake: None,
             ring: cfg!(not(any(target_os = "android", target_os = "ios"))),
             first_contact: false,
+            grants: GrantPolicy::default(),
         }
     }
 }
@@ -203,6 +229,8 @@ struct CallCtl {
 }
 
 pub(crate) struct Inner {
+    /// The lifetime and renewal of the grants issued ([`Config::grants`]).
+    pub(crate) grants: GrantPolicy,
     pub(crate) phone: dsip_phone::Phone,
     pub(crate) state: std::sync::Mutex<State>,
     changes: broadcast::Sender<Change>,
@@ -337,6 +365,7 @@ impl App {
                 placed_video: Default::default(),
                 audio,
                 ring: AtomicBool::new(cfg.ring),
+                grants: cfg.grants,
                 video,
                 messaging: std::sync::OnceLock::new(),
                 stopped: tokio::sync::watch::channel(false).0,
