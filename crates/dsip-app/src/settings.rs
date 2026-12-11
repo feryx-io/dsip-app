@@ -30,6 +30,13 @@ pub struct Settings {
     /// rings ([`Config::ring`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ring: Option<bool>,
+    /// Whether a call from anyone rings. Without it, or `false`: only the identities this one accepted, or that
+    /// accepted it, ring here; any other caller is refused with `policy.first-contact-required` and introduces itself
+    /// first ([`Config::first_contact`]).
+    ///
+    /// Spec: §19.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls_from_anyone: Option<bool>,
     /// STUN servers for the calls' media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stun: Vec<String>,
@@ -80,6 +87,7 @@ impl Settings {
         if let Some(ring) = self.ring {
             cfg.ring = ring;
         }
+        cfg.first_contact = !self.calls_from_anyone.unwrap_or(false);
         cfg.stun = self.stun.clone();
         let pem = match &self.ca {
             Some(p) => Some(std::fs::read(p).map_err(|e| bad(format!("{}: {e}", p.display())))?),

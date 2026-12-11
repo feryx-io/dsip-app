@@ -39,7 +39,7 @@ void main() {
 
   /// The app started from the fixture's settings, on the Settings screen.
   Future<void> open(WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    await tester.binding.setSurfaceSize(const Size(1200, 1100));
     await tester.runAsync(() => SettingsStore(dir).save(saved));
     await tester.pumpWidget(DsipApp(controller: controller));
     await tester.runAsync(controller.load);
@@ -92,6 +92,28 @@ void main() {
     expect(ring().value, isTrue);
     final kept = await tester.runAsync(() => SettingsStore(dir).load());
     expect(kept!['ring'], isTrue);
+  });
+
+  testWidgets('a stranger is refused unless anyone may call: the switch starts the app again with the choice', (tester) async {
+    // no call up: the app starts again to change it, so the switch waits for calls to end
+    state['calls'] = <dynamic>[];
+    await open(tester);
+    SwitchListTile anyone() => tester.widget<SwitchListTile>(find.byKey(const Key('calls-from-anyone')));
+    // settings without the choice: strangers are refused
+    expect(saved.containsKey('calls_from_anyone'), isFalse);
+    expect(anyone().value, isFalse);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('calls-from-anyone')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(client.started!['calls_from_anyone'], isTrue);
+    final kept = await tester.runAsync(() => SettingsStore(dir).load());
+    expect(kept!['calls_from_anyone'], isTrue);
+    expect(kept['relay'], saved['relay'], reason: 'the rest of the settings stay');
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(anyone().value, isTrue);
   });
 
   testWidgets('settings saved before there was a ring switch ring', (tester) async {

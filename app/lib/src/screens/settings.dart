@@ -44,6 +44,18 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(height: 32),
         ],
+        Text(s.settingsCalls, style: heading),
+        // §19.4: off, a caller this identity has not accepted (and that has not accepted it) is refused and asked to
+        // introduce itself; the app starts again to change it, so not while a call is up
+        SwitchListTile(
+          key: const Key('calls-from-anyone'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.settingsCallsFromAnyone),
+          subtitle: Text(s.settingsCallsFromAnyoneHint),
+          value: controller.callsFromAnyone,
+          onChanged: controller.inCall ? null : controller.setCallsFromAnyone,
+        ),
+        const Divider(height: 32),
         Text(s.settingsConnection, style: heading),
         const SizedBox(height: 8),
         ConnectionSettings(controller: controller),

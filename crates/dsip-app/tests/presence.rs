@@ -33,7 +33,13 @@ async fn app(net: &Network, dir: &Path, name: &str, mailbox: (String, String), h
 }
 
 async fn app_as(net: &Network, identity: dsip_phone::Identity, dir: &Path, name: &str, mailbox: (String, String), hints: &str) -> App {
+    app_with(net, identity, dir, name, mailbox, hints, false).await
+}
+
+/// With `first_contact`, as the app's settings have it: a caller this identity granted nothing is refused (§19.4).
+async fn app_with(net: &Network, identity: dsip_phone::Identity, dir: &Path, name: &str, mailbox: (String, String), hints: &str, first_contact: bool) -> App {
     let mut cfg = Config::new(identity, "wss://relay.invalid/dsip");
+    cfg.first_contact = first_contact;
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     cfg.messaging = Some(MessagingConfig {
@@ -293,5 +299,74 @@ async fn on_automatic_a_call_shows_both_busy_until_it_ends() {
     call(alice.command(Command::Hangup { call: None }).await);
     alice.stop().await;
     bob.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// §19.4: a call from an identity this one granted nothing does not ring: it is refused with
+/// `policy.first-contact-required`. Once one side accepts the other's introduction each rings the other, the one who
+/// accepted too (the app introduces it back). An app that lets anyone call rings for a stranger.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_s_call_is_refused_until_one_accepts_the_other() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-strangers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    let alice = app_with(&net, net.identity("Alice"), &dir, "Alice", mailbox(&dir, "mailbox-a", &tls, &hints).await, &hints, true).await;
+    let bob = app_with(&net, net.identity("Bob"), &dir, "Bob", mailbox(&dir, "mailbox-b", &tls, &hints).await, &hints, true).await;
+    // Carol lets anyone call
+    let carol = app(&net, &dir, "Carol", mailbox(&dir, "mailbox-c", &tls, &hints).await, &hints).await;
+    let (alice_did, bob_did, carol_did) = (alice.state().me.identity, bob.state().me.identity, carol.state().me.identity);
+    for (who, a) in [("Alice", &alice), ("Bob", &bob), ("Carol", &carol)] {
+        until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
+    }
+    hints_published(&hints, &[&alice, &bob, &carol]).await;
+
+    let call = |r: Response| match r {
+        Response::Call { call } => call,
+        other => panic!("not a call: {other:?}"),
+    };
+    let ended = |app: &App, id: u64| match app.state().calls.get(&id).map(|c| c.state.clone()) {
+        Some(dsip_app::CallState::Ended { reason }) => Some(reason),
+        _ => None,
+    };
+    let rings = |s: &dsip_app::State| s.calls.values().any(|c| c.state == dsip_app::CallState::Ringing);
+
+    // strangers: refused each way, and nothing rings
+    for (from, to, to_did) in [(&alice, &bob, &bob_did), (&bob, &alice, &alice_did)] {
+        let c = call(from.command(Command::Call { to: to_did.clone(), video: false }).await);
+        until(from, "the stranger's call ends", |_| ended(from, c).is_some()).await;
+        assert_eq!(ended(from, c).as_deref(), Some("policy.first-contact-required"));
+        let (calls, history) = (to.state().calls, to.state().history);
+        assert!(!calls.values().any(|c| c.direction == dsip_app::Direction::Incoming), "a refused stranger is not shown: {calls:?}");
+        assert!(!history.iter().any(|c| c.direction == dsip_app::Direction::Incoming), "nor kept in the history: {history:?}");
+    }
+    // one who lets anyone call rings for a stranger
+    let c = call(alice.command(Command::Call { to: carol_did.clone(), video: false }).await);
+    until(&carol, "Carol's call rings", rings).await;
+    call(alice.command(Command::Hangup { call: Some(c) }).await);
+    until(&carol, "Carol's call ends", |s| !rings(s)).await;
+
+    // Alice introduces herself, Bob accepts: she rings him, and he rings her (his app introduced him back)
+    granted(&alice, &bob).await;
+    until(&bob, "Bob holds Alice's grant", |s| s.messaging.introduced.iter().any(|i| i.to == alice_did && i.accepted)).await;
+    for (from, to, to_did) in [(&alice, &bob, &bob_did), (&bob, &alice, &alice_did)] {
+        let c = call(from.command(Command::Call { to: to_did.clone(), video: false }).await);
+        until(to, "the contact's call rings", rings).await;
+        call(from.command(Command::Hangup { call: Some(c) }).await);
+        until(to, "the contact's call ends", |s| !rings(s)).await;
+    }
+
+    // what admits is the grant: Bob takes back what he shared, and Alice is a stranger to him again
+    assert!(matches!(bob.command(Command::RevokeGrants { identity: alice_did.clone() }).await, Response::Revoked { count } if count > 0));
+    let c = call(alice.command(Command::Call { to: bob_did.clone(), video: false }).await);
+    until(&alice, "the call after the revocation ends", |_| ended(&alice, c).is_some()).await;
+    assert_eq!(ended(&alice, c).as_deref(), Some("policy.first-contact-required"));
+
+    for a in [alice, bob, carol] {
+        a.stop().await;
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
