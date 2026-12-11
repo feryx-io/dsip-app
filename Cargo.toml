@@ -10,22 +10,21 @@ repository = "https://github.com/feryx-io/dsip-app"
 
 [workspace.dependencies]
 # dsip-rs, every crate at one ref (dsip-rs RELEASING.md, "Downstream"): the release tag
-# TEMPORARY: the head of dsip-rs #99 (grant renewal), until a dsip-rs release carries it; then its tag
-dsip-core = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-endpoint = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-media = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-phone = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-transport = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-messenger = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-messaging-device = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5", features = ["sqlite"] }
-dsip-mls = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5", features = ["sqlite"] }
-dsip-mailbox = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-push = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-relay = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-messaging = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-testkit = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-wake = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
-dsip-schema = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
+dsip-core = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-endpoint = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-media = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-phone = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-transport = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-messenger = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-messaging-device = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11", features = ["sqlite"] }
+dsip-mls = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11", features = ["sqlite"] }
+dsip-mailbox = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-push = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-relay = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-messaging = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-testkit = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-wake = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
+dsip-schema = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
 # Anvil's audio and updater (app plan decision 4 (a)): cpal, echo cancellation; the signed manifest, installed the way
 # this copy was. Every Anvil crate at one ref.
 anvil-audio = { git = "https://github.com/thevoiceguy/anvil", tag = "v0.2.96", features = ["tone"] }
@@ -65,4 +64,4 @@ nix = { path = "patches/nix-0.26.4" }
 # openmls 0.8 writes DSIP 2.0's MLS suite as 0x0052 and the Messaging Profile says 0x0020: dsip-rs's copy of
 # openmls_traits 0.6.0 with that one value changed (dsip-rs vendor/README.md). A patch applies to the workspace that
 # declares it, so this one is repeated here, at the ref of the dsip-* crates above.
-openmls_traits = { git = "https://github.com/feryx-io/dsip-rs", rev = "37622528452e266c7470d05992bff444c20030b5" }
+openmls_traits = { git = "https://github.com/feryx-io/dsip-rs", tag = "v2026.12.11" }
