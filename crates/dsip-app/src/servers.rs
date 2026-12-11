@@ -75,7 +75,7 @@ pub fn url(domain: &str) -> Result<String, Error> {
 pub async fn fetch(domain: &str, ca_pem: Option<&[u8]>) -> Result<Servers, Error> {
     let url = url(domain)?;
     let at = |e: String| bad(format!("{url}: {e}"));
-    let mut b = reqwest::Client::builder().use_rustls_tls().timeout(Duration::from_secs(TIMEOUT_S));
+    let mut b = dsip_transport::tls::https().use_rustls_tls().timeout(Duration::from_secs(TIMEOUT_S));
     if let Some(pem) = ca_pem {
         for cert in reqwest::Certificate::from_pem_bundle(pem).map_err(|e| bad(format!("CA: {e}")))? {
             b = b.add_root_certificate(cert);
