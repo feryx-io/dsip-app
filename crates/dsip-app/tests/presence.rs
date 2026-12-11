@@ -14,10 +14,18 @@ use dsip_testkit::Network;
 
 /// A mailbox enrolling identities that bind, on 127.0.0.1 under the shared test certificate.
 async fn mailbox(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> (String, String) {
+    mailbox_taking(dir, name, tls, hints, None).await
+}
+
+/// One that takes `intro_limit` introductions and grants an hour from a sender and for an inbox (§19.4), not its 5.
+async fn mailbox_taking(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str, intro_limit: Option<usize>) -> (String, String) {
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = tcp.local_addr().unwrap().port();
     let mut cfg = MailboxConfig::new(dir.join(name), format!("https://127.0.0.1:{port}/blobs"));
     cfg.serve_any = Some(4);
+    if let Some(n) = intro_limit {
+        cfg.intro_limit = n;
+    }
     cfg.hints_nodes = vec![hints.to_string()];
     cfg.ca = Some(dir.join("cert.pem"));
     let server = MailboxServer::open(cfg).unwrap();
@@ -38,8 +46,16 @@ async fn app_as(net: &Network, identity: dsip_phone::Identity, dir: &Path, name:
 
 /// With `first_contact`, as the app's settings have it: a caller this identity granted nothing is refused (§19.4).
 async fn app_with(net: &Network, identity: dsip_phone::Identity, dir: &Path, name: &str, mailbox: (String, String), hints: &str, first_contact: bool) -> App {
+    app_granting(net, identity, dir, name, mailbox, hints, first_contact, dsip_app::GrantPolicy::default()).await
+}
+
+/// With the grants it issues lasting and renewed as `grants` has it.
+#[allow(clippy::too_many_arguments)]
+async fn app_granting(net: &Network, identity: dsip_phone::Identity, dir: &Path, name: &str, mailbox: (String, String), hints: &str, first_contact: bool,
+                      grants: dsip_app::GrantPolicy) -> App {
     let mut cfg = Config::new(identity, "wss://relay.invalid/dsip");
     cfg.first_contact = first_contact;
+    cfg.grants = grants;
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     cfg.messaging = Some(MessagingConfig {
@@ -364,6 +380,88 @@ async fn a_stranger_s_call_is_refused_until_one_accepts_the_other() {
     let c = call(alice.command(Command::Call { to: bob_did.clone(), video: false }).await);
     until(&alice, "the call after the revocation ends", |_| ended(&alice, c).is_some()).await;
     assert_eq!(ended(&alice, c).as_deref(), Some("policy.first-contact-required"));
+
+    for a in [alice, bob, carol] {
+        a.stop().await;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// §19.4 "Renewing a grant" (spec-gap 213): the app renews the grants it issued before they end, and deposits the
+/// renewals at their grantees' mailboxes, so an accepted contact stays one: past the first grant's end its call
+/// still rings and its watch goes on, with nothing ended in between. A grant that is not renewed ends, and its
+/// grantee is a stranger again.
+#[tokio::test(flavor = "multi_thread")]
+async fn grants_are_renewed_so_a_contact_stays_one() {
+    // RUST_LOG=info shows each renewal and its deposit
+    let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "off".into())).try_init();
+    let dir = std::env::temp_dir().join(format!("dsip-app-renewal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    // grants of 14 s, renewed in their last 9, looked over every 2; Carol's are never renewed. A month in seconds
+    // renews every few seconds, which a mailbox's limit on grants from one sender (5 an hour) would refuse: these
+    // mailboxes take more. (Refused, a renewal waits and is tried again at the next look.)
+    let renewing = dsip_app::GrantPolicy { valid_s: 14, renew_s: 9, check_s: 2 };
+    let lapsing = dsip_app::GrantPolicy { valid_s: 14, renew_s: 0, check_s: 2 };
+    let alice = app_granting(&net, net.identity("Alice"), &dir, "Alice", mailbox_taking(&dir, "mailbox-a", &tls, &hints, Some(1000)).await, &hints, true, renewing).await;
+    let bob = app_granting(&net, net.identity("Bob"), &dir, "Bob", mailbox_taking(&dir, "mailbox-b", &tls, &hints, Some(1000)).await, &hints, true, renewing).await;
+    let carol = app_granting(&net, net.identity("Carol"), &dir, "Carol", mailbox_taking(&dir, "mailbox-c", &tls, &hints, Some(1000)).await, &hints, true, lapsing).await;
+    let (alice_did, bob_did, carol_did) = (alice.state().me.identity, bob.state().me.identity, carol.state().me.identity);
+    for (who, a) in [("Alice", &alice), ("Bob", &bob), ("Carol", &carol)] {
+        until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
+    }
+    hints_published(&hints, &[&alice, &bob, &carol]).await;
+
+    let started = std::time::Instant::now();
+    granted(&alice, &bob).await;
+    until(&bob, "Bob holds Alice's grant", |s| s.messaging.introduced.iter().any(|i| i.to == alice_did && i.accepted)).await;
+    granted(&alice, &carol).await;
+    until(&carol, "Carol holds Alice's grant", |s| s.messaging.introduced.iter().any(|i| i.to == alice_did && i.accepted)).await;
+    let is = |app: &App, who: &str, state: &str| shown(app, who).is_some_and(|p| p.state.as_deref() == Some(state));
+    until(&alice, "Bob there", |_| is(&alice, &bob_did, "available")).await;
+    until(&bob, "Alice there", |_| is(&bob, &alice_did, "available")).await;
+
+    // well past the end of every first grant (14 s)
+    let mut a_changes = alice.subscribe();
+    tokio::time::sleep(Duration::from_secs(20).saturating_sub(started.elapsed())).await;
+
+    let call = |r: Response| match r {
+        Response::Call { call } => call,
+        other => panic!("not a call: {other:?}"),
+    };
+    let ended = |app: &App, id: u64| match app.state().calls.get(&id).map(|c| c.state.clone()) {
+        Some(dsip_app::CallState::Ended { reason }) => Some(reason),
+        _ => None,
+    };
+    let rings = |s: &dsip_app::State| s.calls.values().any(|c| c.state == dsip_app::CallState::Ringing);
+    // each renewed the grant it gave the other: each still rings the other
+    for (from, to, to_did) in [(&alice, &bob, &bob_did), (&bob, &alice, &alice_did)] {
+        let c = call(from.command(Command::Call { to: to_did.clone(), video: false }).await);
+        until(to, "the contact's call rings, past the first grant's end", rings).await;
+        call(from.command(Command::Hangup { call: Some(c) }).await);
+        until(to, "the contact's call ends", |s| !rings(s)).await;
+    }
+    // and each still follows the other: a state set now is seen
+    assert_eq!(bob.command(Command::SetPresence { state: Some("dnd".into()) }).await, Response::Ok);
+    until(&alice, "Bob dnd, past the first grant's end", |_| is(&alice, &bob_did, "dnd")).await;
+    assert_eq!(alice.command(Command::SetPresence { state: Some("away".into()) }).await, Response::Ok);
+    until(&bob, "Alice away, past the first grant's end", |_| is(&bob, &alice_did, "away")).await;
+    // a renewal is no new acceptance: Alice was told of none after the first
+    while let Ok(change) = a_changes.try_recv() {
+        assert!(!matches!(change, Change::Granted { .. }), "a renewal announced as an acceptance: {change:?}");
+    }
+
+    // Carol renewed nothing: Alice is a stranger to her again; Alice renewed hers, so Carol still rings Alice
+    let c = call(alice.command(Command::Call { to: carol_did.clone(), video: false }).await);
+    until(&alice, "the call to Carol ends", |_| ended(&alice, c).is_some()).await;
+    assert_eq!(ended(&alice, c).as_deref(), Some("policy.first-contact-required"));
+    let c = call(carol.command(Command::Call { to: alice_did.clone(), video: false }).await);
+    until(&alice, "Carol's call rings", rings).await;
+    call(carol.command(Command::Hangup { call: Some(c) }).await);
 
     for a in [alice, bob, carol] {
         a.stop().await;

@@ -193,6 +193,18 @@ impl App {
         self.publish_cards(&kept);
     }
 
+    /// The card kept from `identity`'s grant is kept until `until`: the grant that carried it was renewed by one
+    /// without a card (§19.4 "Renewing a grant", spec-gap 213; "Keeping it": a grant without a card leaves the one
+    /// held). A card that came on their introduction has no end and is left so.
+    pub(crate) fn extend_card(&self, identity: &str, until: i64) {
+        let mut kept = self.inner.cards.lock().unwrap_or_else(|e| e.into_inner());
+        match kept.get_mut(identity) {
+            Some(k) if k.until.is_some_and(|u| u < until) => k.until = Some(until),
+            _ => return,
+        }
+        self.publish_cards(&kept);
+    }
+
     /// Forget the card `identity` sent on a grant: that grant was revoked, as far as a grantee can tell (§19.4
     /// "Keeping it", spec-gap 190). A card that came on their introduction is ours to keep with the contact: it rode
     /// no grant of theirs.

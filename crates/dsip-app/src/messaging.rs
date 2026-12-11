@@ -157,8 +157,12 @@ impl Host<SqliteProvider> for AppHost {
             }
             Output::Event(Event::Ui(Ui::Granted { by, profile, .. })) => {
                 // §19.4 "Keeping it": the grantor's card replaces the one held; a grant without one leaves it
-                if let Some(card) = &profile {
-                    self.app.keep_card(&by, card, engine.grant_held(&by).and_then(crate::profile::grant_until));
+                let until = engine.grant_held(&by).and_then(crate::profile::grant_until);
+                match (&profile, until) {
+                    (Some(card), _) => self.app.keep_card(&by, card, until),
+                    // a renewal without a card: the one held stays for as long as the grant now lasts (spec-gap 213)
+                    (None, Some(until)) => self.app.extend_card(&by, until),
+                    (None, None) => {}
                 }
                 // the phone holds it too, to present when following their presence (P§6)
                 if let Some(g) = engine.grant_held(&by) {
@@ -324,6 +328,8 @@ async fn run(app: App, cfg: MessagingConfig, id: dsip_phone::Identity, relay: St
     let mut clock = tokio::time::interval(Duration::from_secs(1));
     let mut last_seq = 0i64;
     let mut hint_due = tokio::time::Instant::now();
+    // the grants are looked over shortly after the start, when the mailbox is bound, then at the policy's pace
+    let mut renew_due = tokio::time::Instant::now() + Duration::from_secs(app.inner.grants.check_s.min(20));
     loop {
         if host.bound {
             host.bound = false;
@@ -380,6 +386,10 @@ async fn run(app: App, cfg: MessagingConfig, id: dsip_phone::Identity, relay: St
             },
             Some(frame) = mx.recv() => mx.received(&mut host, frame).await,
             _ = clock.tick() => {
+                if tokio::time::Instant::now() >= renew_due {
+                    renew_due = tokio::time::Instant::now() + Duration::from_secs(app.inner.grants.check_s.max(1));
+                    renew_grants(&mut mx, &mut host, &cfg.state_dir).await;
+                }
                 mx.tick(&mut host).await;
                 if let Err(e) = mx.check_reconnect(&mut host).await {
                     tracing::warn!("messaging: {e}");
@@ -664,24 +674,14 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
         introduction: id.to_string(),
         requester: requester.clone(),
         scope: GRANT_SCOPE.iter().map(|s| s.to_string()).collect(),
-        valid_until: now + GRANT_VALID_S,
+        valid_until: now + host.app.inner.grants.valid_s,
     };
     // §7.2, §7.3: what the grant seals for the requester (our card, the presence keys) goes to the key agreement key
     // its identity delegated, which each of its devices holds, else to its key record's own, which only the device
     // with its identity key opens. The phone must hold them: a did:dsip's key records and key agreement delegation are
     // in its hint's bundle (DHT Hints Profile §5), where its mailbox is found for the grant's delivery below; a
     // did:web's keys are in its document.
-    if requester.starts_with(dsip_core::did::DID_DSIP) {
-        match host.hints.lookup(&requester, &dsip_core::did::StaticResolver::default(), now).await {
-            Some(hint) => {
-                host.app.inner.phone.hold_key_records(hint.keys.clone());
-                if let Some(credential) = hint.key_agreement.clone() {
-                    host.app.inner.phone.hold_key_agreement(credential);
-                }
-            }
-            None => tracing::info!("no verified hint for {requester}: its grant carries nothing sealed"),
-        }
-    }
+    hold_keys_of(host, &requester, now).await;
     let grant = host.app.inner.phone.grant_request(request).await.map_err(|e| e.to_string())?.ok_or("the phone issued no grant")?;
     let mut conn = mx.peer_connect(&requester).await.map_err(|e| e.to_string())?;
     let did = conn.relay.did.clone();
@@ -787,6 +787,93 @@ async fn commit(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, frame: &
     mx.settle(host).await;
     refresh(&host.app, mx.engine());
     Ok(())
+}
+
+/// Give the phone what a grant's sealed parts for `identity` go to (§7.2, §7.3): the key records and the key
+/// agreement delegation in the credential bundle of its hint (DHT Hints Profile §5). A `did:web`'s keys are in its
+/// document.
+async fn hold_keys_of(host: &AppHost, identity: &str, now: i64) {
+    if !identity.starts_with(dsip_core::did::DID_DSIP) {
+        return;
+    }
+    match host.hints.lookup(identity, &dsip_core::did::StaticResolver::default(), now).await {
+        Some(hint) => {
+            host.app.inner.phone.hold_key_records(hint.keys.clone());
+            if let Some(credential) = hint.key_agreement.clone() {
+                host.app.inner.phone.hold_key_agreement(credential);
+            }
+        }
+        None => tracing::info!("no verified hint for {identity}: its grant carries nothing sealed"),
+    }
+}
+
+/// The renewals not yet deposited at their grantee's mailbox, in the messaging state: `[{"to", "grant"}]`.
+const UNDELIVERED_FILE: &str = "grants-undelivered.json";
+
+/// A renewal waiting to be deposited.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct Undelivered {
+    to: String,
+    grant: String,
+}
+
+/// §19.4 "Renewing a grant" (spec-gap 213): renew each live grant this device issued that ends within
+/// [`GrantPolicy::renew_s`](crate::GrantPolicy), for [`GrantPolicy::valid_s`](crate::GrantPolicy) from now, and
+/// deposit the renewals at their grantees' mailboxes (M§14.1). Nothing is revoked: a contact's calls, messages and
+/// watch go on. The renewal carries this identity's card when the user shares it with the requests they accept and
+/// the grantee takes one, so the card the grantee keeps lasts as long as the grant.
+///
+/// Impl: a renewal is made once and admits here from then on, whether or not its grantee has it (§19.4: an invite
+/// needs no `grant` reference); the grantee needs it to go on watching. One that could not be deposited (its mailbox
+/// away, or its limit met) is kept in `dir` and tried again at each look, until the grant it carries has ended.
+async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, dir: &std::path::Path) {
+    let now = dsip_transport::now_s();
+    let policy = host.app.inner.grants;
+    let file = dir.join(UNDELIVERED_FILE);
+    let mut waiting: Vec<Undelivered> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let had = waiting.len();
+    waiting.retain(|u| crate::profile::grant_until(&u.grant).is_some_and(|until| until > now));
+    match host.app.inner.phone.grants_until().await {
+        Ok(issued) => {
+            for (identity, until) in issued.into_iter().filter(|(_, until)| until - now < policy.renew_s) {
+                hold_keys_of(host, &identity, now).await;
+                let card = if host.app.state().profile.with_grants && takes_cards(mx, &identity).await { host.app.my_card() } else { None };
+                match host.app.inner.phone.renew_grants_to(&identity, now + policy.valid_s, card).await {
+                    Ok(grants) => {
+                        tracing::info!("the grant to {identity}, ending in {} s, is renewed for {} s", until - now, policy.valid_s);
+                        waiting.extend(grants.into_iter().map(|grant| Undelivered { to: identity.clone(), grant }));
+                    }
+                    Err(e) => tracing::warn!("renewing the grant to {identity}: {e}"),
+                }
+            }
+        }
+        Err(e) => tracing::warn!("the grants not looked over: {e}"),
+    }
+    // kept before they go: a renewal is made once
+    if waiting.len() != had || !waiting.is_empty() {
+        crate::save_json(&file, &waiting);
+    }
+    // in the order made: a grantee takes a grant that follows only one it holds (§19.4), so once one for it waits,
+    // those made after it wait behind it
+    let mut left: Vec<Undelivered> = vec![];
+    for u in waiting {
+        if left.iter().any(|l| l.to == u.to) {
+            left.push(u);
+            continue;
+        }
+        match deliver(mx, &u.to, &u.grant).await {
+            Ok(()) => tracing::info!("the renewed grant to {} is at its mailbox", u.to),
+            Err(e) => {
+                tracing::warn!("the renewed grant to {} not deposited at its mailbox yet: {e}", u.to);
+                left.push(u);
+            }
+        }
+    }
+    if left.is_empty() {
+        let _ = std::fs::remove_file(&file);
+    } else {
+        crate::save_json(&file, &left);
+    }
 }
 
 /// Deposit `grant` at `to`'s mailbox (M§14.1), as [`accept_request`] deposits the first.
