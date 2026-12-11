@@ -77,6 +77,20 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('update-banner')), matching: find.text('DSIP 0.2.0 is out.')), findsOneWidget);
   });
 
+  testWidgets('an app that does not start is offered the newer release on that screen', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
+    client.startFails = 'relay closed during hello: transport.hello-rejected: alg-unsupported';
+    client.release = release;
+    final controller = Controller(client, SettingsStore(dir), checkUpdates: true);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(DsipApp(controller: controller));
+    await tester.runAsync(controller.load);
+    await settle(tester);
+    expect(find.text('DSIP did not start'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('update-banner')), matching: find.text('DSIP 0.2.0 is out.')), findsOneWidget);
+  });
+
   testWidgets('update and restart looks again, fetches, stops the app, installs and quits', (tester) async {
     client.release = release;
     await open(tester);

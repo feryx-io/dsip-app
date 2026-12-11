@@ -207,6 +207,9 @@ class Controller extends ChangeNotifier {
         setUpAgain = true;
       } else {
         startError = '$e';
+        // a copy older than its servers stops here (a relay refuses its hello): the release that starts is looked
+        // for now, not at the next timed check, and offered on this screen
+        if (checkUpdates) unawaited(checkForUpdate());
       }
       notifyListeners();
     }
@@ -567,7 +570,7 @@ class Controller extends ChangeNotifier {
       updateError = '$e';
       notifyListeners();
       // the app stopped for an install that did not start: it runs again as it was
-      if (stopped && settings != null) await _start(settings!);
+      if (stopped && settings != null) await _startOrSay(settings!);
       return;
     }
     quit();

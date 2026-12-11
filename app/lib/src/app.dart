@@ -58,23 +58,31 @@ class StartFailed extends StatelessWidget {
     final s = Strings.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(s.startFailedTitle, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  SelectableText(controller.startError ?? '', key: const Key('start-error'), textAlign: TextAlign.center),
-                  const SizedBox(height: 24),
-                  FilledButton(key: const Key('start-retry'), onPressed: controller.retryStart, child: Text(s.startFailedRetry)),
-                ],
+        child: Column(
+          children: [
+            // a newer release may be what starts: a copy too old for its servers is offered it here, where it stops
+            UpdateBanner(controller: controller),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(s.startFailedTitle, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        SelectableText(controller.startError ?? '', key: const Key('start-error'), textAlign: TextAlign.center),
+                        const SizedBox(height: 24),
+                        FilledButton(key: const Key('start-retry'), onPressed: controller.retryStart, child: Text(s.startFailedRetry)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
