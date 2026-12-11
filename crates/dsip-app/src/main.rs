@@ -134,6 +134,10 @@ enum Cmd {
         /// STUN server for the calls' media (repeatable): `stun:stun.example.com:3478`.
         #[arg(long)]
         stun: Vec<String>,
+        /// Let a call from anyone ring. Without it, only the identities this one accepted, or that accepted it, ring;
+        /// any other caller is refused and introduces itself first (§19.4).
+        #[arg(long)]
+        calls_from_anyone: bool,
         /// The identity's mailbox (`wss://host:9443/dsip`), for messages: one that serves it, or enrols identities that
         /// bind. Without it, calls only.
         #[arg(long, requires = "mailbox_did")]
@@ -467,6 +471,7 @@ async fn main() -> Result<ExitCode> {
         }
         Cmd::Run {
             identity,
+            calls_from_anyone,
             relay,
             server,
             ca,
@@ -492,6 +497,7 @@ async fn main() -> Result<ExitCode> {
                 audio_output: output,
                 // the desktop app's switch (Settings, Sound); here a call rings as the platform has it
                 ring: None,
+                calls_from_anyone: calls_from_anyone.then_some(true),
                 stun,
                 mailbox: mailbox.zip(mailbox_did).map(|(uri, did)| Mailbox { uri, did }),
                 hints_nodes,

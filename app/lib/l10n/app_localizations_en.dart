@@ -663,6 +663,16 @@ class StringsEn extends Strings {
       'Play a ring on the speaker while a call comes in';
 
   @override
+  String get settingsCalls => 'Calls';
+
+  @override
+  String get settingsCallsFromAnyone => 'Let anyone call me';
+
+  @override
+  String get settingsCallsFromAnyoneHint =>
+      'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.';
+
+  @override
   String get settingsConnection => 'Connection';
 
   @override
@@ -1965,6 +1975,16 @@ class StringsEnXa extends StringsEn {
   @override
   String get settingsRingHint =>
       '[Þĺàý à ŕíñĝ óñ ţĥé šþéàķéŕ ŵĥíĺé à çàĺĺ çóɱéš íñ one two thr]';
+
+  @override
+  String get settingsCalls => '[Çàĺĺš ]';
+
+  @override
+  String get settingsCallsFromAnyone => '[Ĺéţ àñýóñé çàĺĺ ɱé one ]';
+
+  @override
+  String get settingsCallsFromAnyoneHint =>
+      '[Óƒƒ: óñĺý þéóþĺé ýóú àççéþţéđ, óŕ ŵĥó àççéþţéđ ýóú, çàñ ŕíñĝ ýóú. Àñýóñé éĺšé íš àšķéđ ţó íñţŕóđúçé ţĥéɱšéĺṽéš ƒíŕšţ. one two three four five six se]';
 
   @override
   String get settingsConnection => '[Çóññéçţíóñ on]';

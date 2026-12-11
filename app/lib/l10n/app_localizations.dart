@@ -1195,6 +1195,24 @@ abstract class Strings {
   /// **'Play a ring on the speaker while a call comes in'**
   String get settingsRingHint;
 
+  /// No description provided for @settingsCalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls'**
+  String get settingsCalls;
+
+  /// No description provided for @settingsCallsFromAnyone.
+  ///
+  /// In en, this message translates to:
+  /// **'Let anyone call me'**
+  String get settingsCallsFromAnyone;
+
+  /// No description provided for @settingsCallsFromAnyoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.'**
+  String get settingsCallsFromAnyoneHint;
+
   /// No description provided for @settingsConnection.
   ///
   /// In en, this message translates to:

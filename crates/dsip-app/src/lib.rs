@@ -156,6 +156,12 @@ pub struct Config {
     /// Ring on the speaker for a call ringing here ([`audio::Audio::ring`]). On for a desktop; off for a phone, whose
     /// system rings for its calls (CallKit, Telecom).
     pub ring: bool,
+    /// Refuse a call from an identity this device has issued no live grant to, with `policy.first-contact-required`:
+    /// it does not ring, and its caller is pointed at an introduction. Off here, as `dsip-phone` has it; the app's
+    /// settings turn it on unless the user lets anyone call ([`Settings::calls_from_anyone`]).
+    ///
+    /// Spec: §19.4 "An `invite` from an identity holding no grant (and matching no other allow policy) is rejected".
+    pub first_contact: bool,
 }
 
 impl Config {
@@ -177,6 +183,7 @@ impl Config {
             audio_devices: (None, None),
             wake: None,
             ring: cfg!(not(any(target_os = "android", target_os = "ios"))),
+            first_contact: false,
         }
     }
 }
@@ -284,9 +291,15 @@ impl App {
         if let Some(t) = cfg.turn {
             b = b.turn(t);
         }
-        if let Some(p) = cfg.peer_dialer {
-            b = b.configure(move |c| c.peer_dialer = Some(p));
-        }
+        // one closure: the builder keeps the last `configure` given
+        let (peer_dialer, first_contact) = (cfg.peer_dialer, cfg.first_contact);
+        b = b.configure(move |c| {
+            if let Some(p) = peer_dialer {
+                c.peer_dialer = Some(p);
+            }
+            // §19.4: an invite from an identity holding no grant of ours is rejected, policy.first-contact-required
+            c.first_contact_required = first_contact;
+        });
         if cfg.seal_presence {
             b = b.seal_presence();
         }
@@ -425,6 +438,15 @@ impl App {
         let a = app.clone();
         tokio::spawn(async move {
             while let Some(inc) = a.inner.phone.incoming().await {
+                // §19.4, §12.4 "Policy: auto-reject → send reject → ENDED", no alerting: the phone hands over every
+                // invite, the one its engine refused as a stranger's too, already ended. That one is not a call
+                // here: not shown, not rung for, not kept in the history, or a stranger would fill it at will.
+                // Impl: told apart as the engine tells it, by the live grants this identity issued (the app issues
+                // none without `dsip.invite`, and gives its phone no other allow list).
+                if first_contact && !a.inner.phone.granted().await.unwrap_or_default().contains(&inc.from) {
+                    tracing::info!("a call from {} is refused: no grant of ours admits it (policy.first-contact-required)", inc.from);
+                    continue;
+                }
                 tracing::info!("incoming call from {}", inc.from);
                 a.track(inc.call, Direction::Incoming, inc.from, inc.display_name);
             }

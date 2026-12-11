@@ -318,6 +318,18 @@ class Controller extends ChangeNotifier {
     await store.save(settings!);
   }
 
+  /// Whether a call from anyone rings; off unless turned on: a caller this identity has not accepted, and that has
+  /// not accepted it, is refused and asked to introduce itself first (DSIP §19.4).
+  bool get callsFromAnyone => settings?['calls_from_anyone'] as bool? ?? false;
+
+  /// Let anyone's call ring or not, kept in the settings: the app starts again with it (its phone is told who may
+  /// call when it starts), so this is not for while a call is up.
+  Future<void> setCallsFromAnyone(bool on) async {
+    final s = settings;
+    if (s == null || inCall) return;
+    await restart({...s, 'calls_from_anyone': on});
+  }
+
   Future<void> _start(Map<String, dynamic> settings) async {
     final mobile = this.mobile;
     if (mobile != null) {
