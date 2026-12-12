@@ -305,6 +305,11 @@ class StringsEn extends Strings {
   String get callPqMedia => 'Post-quantum media keys';
 
   @override
+  String callEncryption(String cipher, String exchange) {
+    return 'Encrypted with $cipher. Keys agreed by $exchange.';
+  }
+
+  @override
   String callVia(String relay) {
     return 'Through $relay';
   }
@@ -1617,6 +1622,11 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get callPqMedia => '[Þóšţ-ǫúàñţúɱ ɱéđíà ķéýš one t]';
+
+  @override
+  String callEncryption(String cipher, String exchange) {
+    return '[Éñçŕýþţéđ ŵíţĥ $cipher. Ķéýš àĝŕééđ ƀý $exchange. one two thre]';
+  }
 
   @override
   String callVia(String relay) {

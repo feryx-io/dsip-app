@@ -371,6 +371,27 @@ void main() {
     expect(find.text('Post-quantum media keys'), findsNothing);
   });
 
+  testWidgets('a call says what encrypts it once its keys are in, and only then', (tester) async {
+    await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
+    await open(tester);
+    final state = fixture()['state'] as Map<String, dynamic>;
+    client.push(state);
+    await tester.pumpAndSettle();
+    // the fixture's answered call says the cipher and the key exchange; a call still ringing has neither
+    expect(find.byKey(const Key('call-encryption-2')), findsOneWidget);
+    expect(find.text('Encrypted with AES-256-GCM. Keys agreed by DTLS 1.2 ECDHE-ECDSA-AES256-GCM-SHA384.'), findsOneWidget);
+    final call = (state['calls'] as List).cast<Map<String, dynamic>>().firstWhere((c) => c['id'] == 2);
+    // a profile this app has no short name for is said by its own
+    (call['encryption'] as Map<String, dynamic>)['srtp_profile'] = 'SRTP_NEW_PROFILE';
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Encrypted with SRTP_NEW_PROFILE.'), findsOneWidget);
+    call.remove('encryption');
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Encrypted with'), findsNothing);
+  });
+
   testWidgets("a call's sound shows only when a stage stalls or fails", (tester) async {
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     await open(tester);
@@ -425,10 +446,13 @@ void main() {
     expect(find.descendant(of: answered, matching: find.text('Sound stops at: played')), findsOneWidget);
     await tester.tap(find.descendant(of: answered, matching: find.text('Unmute')));
     await tester.tap(find.descendant(of: answered, matching: find.text('Hang up')));
-    // why it ended in words, the code in the tooltip (§15)
+    // why it ended in words, the code in the tooltip (§15); the history is below the calls, which fill the window
+    await tester.scrollUntilVisible(find.textContaining('Ended · '), 100, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Ended · '), findsOneWidget);
     expect(find.byTooltip('Reason code: user.hangup'), findsOneWidget);
 
+    // and back up to where a call is placed
+    await tester.scrollUntilVisible(find.byKey(const Key('call-to')), -100, scrollable: find.byType(Scrollable).first);
     await tester.enterText(find.byKey(const Key('call-to')), 'did:key:z6MkCarol');
     await tester.tap(find.text('Call'));
     await tester.pump();

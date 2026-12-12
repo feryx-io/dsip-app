@@ -253,6 +253,9 @@ class _LiveCall extends StatelessWidget {
               ],
             ),
             if (call.state.answered && !call.media) Text(s.callNoSound, style: Theme.of(context).textTheme.bodySmall),
+            // what encrypts the call's sound and picture, as the two apps agreed it, once the keys are in
+            if (call.encryption case final e?)
+              Text(s.callEncryption(e.cipher, e.exchange), key: Key('call-encryption-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
             if (call.via != null) Text(s.callVia(call.via!), style: Theme.of(context).textTheme.bodySmall),
             if (call.error != null) Text(call.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             // where the call's sound stops on this device, when a stage stalls or fails

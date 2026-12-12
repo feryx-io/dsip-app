@@ -40,6 +40,7 @@ class CallView {
     required this.muted,
     required this.media,
     this.pqMedia = false,
+    this.encryption,
     this.via,
     this.error,
     this.sound,
@@ -63,6 +64,9 @@ class CallView {
   /// The media keys also take a secret each side sealed to the other (WebRTC Media Binding §7.1): a recording of the
   /// call does not open once the DTLS key exchange falls. False with a peer that sent none.
   final bool pqMedia;
+
+  /// What encrypts the call's media, as the two apps' media stacks negotiated it; null until the keys are in.
+  final CallEncryption? encryption;
   final String? via;
   final String? error;
 
@@ -104,6 +108,7 @@ class CallView {
     muted: j['muted'] as bool,
     media: j['media'] as bool,
     pqMedia: j['pq_media'] as bool? ?? false,
+    encryption: j['encryption'] == null ? null : CallEncryption.fromJson(j['encryption'] as Map<String, dynamic>),
     via: j['via'] as String?,
     video: j['video'] as bool? ?? false,
     camera: j['camera'] as bool? ?? false,
@@ -114,6 +119,33 @@ class CallView {
     error: j['error'] as String?,
     sound: j['sound'] == null ? null : CallSound.fromJson(j['sound'] as Map<String, dynamic>),
     pictures: j['pictures'] == null ? null : CallPictures.fromJson(j['pictures'] as Map<String, dynamic>),
+  );
+}
+
+/// What encrypts a call's media (`dsip-app`'s `CallEncryption`): the SRTP profile that encrypts the packets and the
+/// DTLS handshake that agreed the keys, by the names the media stack gives them (WebRTC Media Binding §7).
+class CallEncryption {
+  const CallEncryption({required this.srtpProfile, required this.dtlsVersion, required this.dtlsCipher});
+  final String srtpProfile;
+  final String dtlsVersion;
+  final String dtlsCipher;
+
+  /// The cipher on the media packets as people write it (`AES-256-GCM`); a profile not known here by its own name.
+  String get cipher => switch (srtpProfile) {
+    'SRTP_AEAD_AES_256_GCM' => 'AES-256-GCM',
+    'SRTP_AEAD_AES_128_GCM' => 'AES-128-GCM',
+    'SRTP_AES128_CM_HMAC_SHA1_80' => 'AES-128-CTR, HMAC-SHA1-80',
+    'SRTP_AES128_CM_HMAC_SHA1_32' => 'AES-128-CTR, HMAC-SHA1-32',
+    _ => srtpProfile,
+  };
+
+  /// The key exchange: the DTLS version (`DTLSv1.2` as `DTLS 1.2`) and its cipher suite.
+  String get exchange => '${dtlsVersion.replaceFirst(RegExp(r'^DTLSv'), 'DTLS ')} $dtlsCipher';
+
+  factory CallEncryption.fromJson(Map<String, dynamic> j) => CallEncryption(
+    srtpProfile: j['srtp_profile'] as String,
+    dtlsVersion: j['dtls_version'] as String,
+    dtlsCipher: j['dtls_cipher'] as String,
   );
 }
 

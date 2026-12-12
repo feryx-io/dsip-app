@@ -176,6 +176,18 @@
   "@callFarCameraOff": {"description": "Said to a screen reader for the dark box a video call shows in place of the other person's picture while none comes."},
   "callPqMedia": "Post-quantum media keys",
   "@callPqMedia": {"description": "Shown on a call whose audio and video keys were made with a post-quantum secret from each side, so a recording of the call cannot be opened later by breaking today's key exchange."},
+  "callEncryption": "Encrypted with {cipher}. Keys agreed by {exchange}.",
+  "@callEncryption": {
+    "description": "Shown on a call once its sound and picture are encrypted: the cipher on the media (AES-256-GCM) and the handshake that agreed its keys (DTLS 1.2 and its cipher suite). Both are technical names and are not translated.",
+    "placeholders": {
+      "cipher": {
+        "type": "String"
+      },
+      "exchange": {
+        "type": "String"
+      }
+    }
+  },
   "callVia": "Through {relay}",
   "@callVia": {
     "placeholders": {

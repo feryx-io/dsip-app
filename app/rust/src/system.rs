@@ -450,6 +450,7 @@ mod tests {
             muted: false,
             media: false,
             pq_media: false,
+            encryption: None,
             via: None,
             error: None,
             sound: None,

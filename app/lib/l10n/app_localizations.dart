@@ -613,6 +613,12 @@ abstract class Strings {
   /// **'Post-quantum media keys'**
   String get callPqMedia;
 
+  /// Shown on a call once its sound and picture are encrypted: the cipher on the media (AES-256-GCM) and the handshake that agreed its keys (DTLS 1.2 and its cipher suite). Both are technical names and are not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted with {cipher}. Keys agreed by {exchange}.'**
+  String callEncryption(String cipher, String exchange);
+
   /// No description provided for @callVia.
   ///
   /// In en, this message translates to:
