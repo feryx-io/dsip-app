@@ -1375,6 +1375,48 @@ abstract class Strings {
   /// **'No backup: {reason}'**
   String backupFailed(String reason);
 
+  /// Heading of the settings section for sending the app's log.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get settingsLog;
+
+  /// No description provided for @settingsLogIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'The app keeps a log of what it did: connections, calls, errors. It names the identities you talk to and your servers. Send it when you are asked to, to find out what went wrong.'**
+  String get settingsLogIntro;
+
+  /// Button on a phone that hands the app's log file to another app (mail, a message).
+  ///
+  /// In en, this message translates to:
+  /// **'Share log'**
+  String get settingsLogShare;
+
+  /// Button that saves the app's log as a text file where the person chooses.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as a file'**
+  String get settingsLogSave;
+
+  /// No description provided for @settingsLogSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved.'**
+  String get settingsLogSaved;
+
+  /// No description provided for @settingsLogEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no log yet.'**
+  String get settingsLogEmpty;
+
+  /// No description provided for @settingsLogNotShared.
+  ///
+  /// In en, this message translates to:
+  /// **'No app here can take the file. Save it as a file instead.'**
+  String get settingsLogNotShared;
+
   /// No description provided for @settingsDevices.
   ///
   /// In en, this message translates to:

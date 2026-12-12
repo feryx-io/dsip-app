@@ -113,6 +113,66 @@ async fn hints_published(hints: &str, apps: &[&App]) {
     }
 }
 
+/// Settings kept from DSIP 1.0 name the mailbox by its `did:key`, which no 2.0 mailbox has: the app takes the DID the
+/// mailbox at that address proves, binds, and says which it is (the app's screen saves it). A mailbox named by a 2.0
+/// DID that is not the one at its address is refused as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mailbox_named_by_its_1_0_did_is_bound_by_the_did_it_has_now() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-messages-upgrade-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    let (did, url) = mailbox(&dir, "mailbox-a", &tls, &hints).await;
+    let (other, _) = mailbox(&dir, "mailbox-b", &tls, &hints).await;
+
+    let alice = app(&net, &dir, "Alice", ("did:key:z6MkmDofjNWY2jwMsssxw3pkEUgHQqEQEX3ZPAm3eM7ghLKk".into(), url.clone()), &hints).await;
+    until(&alice, "Alice bound to the mailbox", |s| s.messaging.connected).await;
+    assert_eq!(alice.state().messaging.mailbox.as_deref(), Some(did.as_str()));
+    hints_published(&hints, &[&alice]).await;
+
+    // a 2.0 DID that is another mailbox's: not this one's, and not replaced
+    let bob = app(&net, &dir, "Bob", (other.clone(), url), &hints).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!bob.state().messaging.connected);
+    assert_eq!(bob.state().messaging.mailbox.as_deref(), Some(other.as_str()));
+}
+
+/// A setting that takes a restart (a server changed, strangers let through) stops the app and starts it at once from
+/// the same folders: the start finds them free, whatever the one stopped was doing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_stopped_starts_again_at_once() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-messages-restart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    let mb = mailbox(&dir, "mailbox-a", &tls, &hints).await;
+    let id_dir = net.identity("Alice").dir;
+    let start = || {
+        let id = dsip_phone::Identity::load(&id_dir).expect("the identity made");
+        let mut cfg = Config::new(id, "wss://relay.invalid/dsip");
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = None;
+        cfg.messaging = Some(MessagingConfig { mailbox: mb.clone(), hints_nodes: vec![hints.clone()], ca: Some(dir.join("cert.pem")),
+                                               state_dir: dir.join("Alice-messaging"), fetch_did_web: false });
+        App::start(cfg)
+    };
+    let mut alice = start().await.expect("the app starts");
+    for round in 0..5 {
+        if round % 2 == 0 {
+            until(&alice, "Alice bound to the mailbox", |s| s.messaging.connected).await;
+        }
+        alice.stop().await;
+        alice = start().await.unwrap_or_else(|e| panic!("start {round} after a stop: {e}"));
+    }
+    until(&alice, "Alice bound to the mailbox", |s| s.messaging.connected).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hints() {
     let dir = std::env::temp_dir().join(format!("dsip-app-messages-{}", std::process::id()));
