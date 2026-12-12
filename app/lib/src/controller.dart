@@ -330,6 +330,18 @@ class Controller extends ChangeNotifier {
     await restart({...s, 'calls_from_anyone': on});
   }
 
+  /// Settings kept from DSIP 1.0 name the mailbox by a `did:key`, which no 2.0 mailbox has: the app binds by the DID
+  /// the mailbox at that address has [now] (dsip-app's `mailbox_now`), and it is saved here in the old one's place, so
+  /// the next start asks nothing. A mailbox named by any other DID is left as the user wrote it.
+  void _keepMailbox(String? now) {
+    final s = settings;
+    final mailbox = s?['mailbox'];
+    if (s == null || now == null || mailbox is! Map || now.startsWith('did:key:')) return;
+    if (!(mailbox['did'] as String? ?? '').startsWith('did:key:')) return;
+    settings = {...s, 'mailbox': {...mailbox, 'did': now}};
+    unawaited(store.save(settings!));
+  }
+
   Future<void> _start(Map<String, dynamic> settings) async {
     final mobile = this.mobile;
     if (mobile != null) {
@@ -347,6 +359,7 @@ class Controller extends ChangeNotifier {
       state = u.state;
       _alertFor(u, before);
       _system?.sync(u.state.calls, u.state);
+      _keepMailbox(u.state.messaging.mailbox);
       switch (u.kind) {
         case 'message':
           final m = MessageView.fromJson(u.change!['message'] as Map<String, dynamic>);
