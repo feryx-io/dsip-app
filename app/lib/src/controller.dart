@@ -189,9 +189,32 @@ class Controller extends ChangeNotifier {
   Future<void> retryStart() async {
     final s = settings;
     if (s == null) return;
+    _startRetry?.cancel();
     startError = null;
     notifyListeners();
     await _startOrSay(s);
+  }
+
+  /// How long after a start that failed the next is tried, for as long as [startError] shows.
+  static Duration startRetryEvery = const Duration(seconds: 5);
+  Timer? _startRetry;
+
+  /// A start failed: try again shortly without being asked, the reason left on the screen meanwhile. Most failures
+  /// pass by themselves: no network for a moment as a phone wakes or changes networks, a relay starting again.
+  void _retryStartLater() {
+    _startRetry?.cancel();
+    _startRetry = Timer(startRetryEvery, () async {
+      final s = settings;
+      if (s == null || startError == null || state != null || restarting) return;
+      try {
+        await _start(s);
+        startError = null;
+      } catch (e) {
+        startError = '$e';
+        _retryStartLater();
+      }
+      notifyListeners();
+    });
   }
 
   /// [_start], its failure kept as [startError]: settings the app cannot start from (an identity whose key this
@@ -210,6 +233,7 @@ class Controller extends ChangeNotifier {
         // a copy older than its servers stops here (a relay refuses its hello): the release that starts is looked
         // for now, not at the next timed check, and offered on this screen
         if (checkUpdates) unawaited(checkForUpdate());
+        _retryStartLater();
       }
       notifyListeners();
     }
@@ -264,25 +288,37 @@ class Controller extends ChangeNotifier {
   /// [between] runs while the app is stopped (moving the identity, A6d); its failure is [error], and the app starts
   /// again as it was.
   Future<void> restart(Map<String, dynamic> settings, {Future<void> Function()? between}) async {
-    await _updates?.cancel();
-    _updates = null;
-    await client.stop();
-    state = null;
-    startError = null;
-    _system?.sync(const []);
-    threads.clear();
-    notifyListeners();
-    if (between != null) {
-      try {
-        await between();
-      } catch (e) {
-        error = '$e';
+    // one at a time: a second asked for while the app is stopped would stop the one starting
+    if (restarting) return;
+    restarting = true;
+    try {
+      await _updates?.cancel();
+      _updates = null;
+      await client.stop();
+      state = null;
+      startError = null;
+      _system?.sync(const []);
+      threads.clear();
+      notifyListeners();
+      if (between != null) {
+        try {
+          await between();
+        } catch (e) {
+          error = '$e';
+        }
       }
+      await store.save(settings);
+      this.settings = settings;
+      await _startOrSay(settings);
+    } finally {
+      restarting = false;
+      notifyListeners();
     }
-    await store.save(settings);
-    this.settings = settings;
-    await _startOrSay(settings);
   }
+
+  /// Whether the app is stopped to start again with changed settings ([restart]): a few seconds, in which what
+  /// would restart it again waits.
+  bool restarting = false;
 
   /// Move the identity onto a domain of its own: the `did:web` of [plan] ([Client.webPrepare], checked by
   /// [Client.webCheck]), with the app stopped while it moves, and started again as it (A6d).
@@ -326,8 +362,23 @@ class Controller extends ChangeNotifier {
   /// call when it starts), so this is not for while a call is up.
   Future<void> setCallsFromAnyone(bool on) async {
     final s = settings;
-    if (s == null || inCall) return;
-    await restart({...s, 'calls_from_anyone': on});
+    if (s == null || inCall || restarting) return;
+    // the switch stays where it was put while the app starts again, which takes a few seconds
+    final chosen = settings = {...s, 'calls_from_anyone': on};
+    notifyListeners();
+    await restart(chosen);
+  }
+
+  /// Settings kept from DSIP 1.0 name the mailbox by a `did:key`, which no 2.0 mailbox has: the app binds by the DID
+  /// the mailbox at that address has [now] (dsip-app's `mailbox_now`), and it is saved here in the old one's place, so
+  /// the next start asks nothing. A mailbox named by any other DID is left as the user wrote it.
+  void _keepMailbox(String? now) {
+    final s = settings;
+    final mailbox = s?['mailbox'];
+    if (s == null || now == null || mailbox is! Map || now.startsWith('did:key:')) return;
+    if (!(mailbox['did'] as String? ?? '').startsWith('did:key:')) return;
+    settings = {...s, 'mailbox': {...mailbox, 'did': now}};
+    unawaited(store.save(settings!));
   }
 
   Future<void> _start(Map<String, dynamic> settings) async {
@@ -347,6 +398,7 @@ class Controller extends ChangeNotifier {
       state = u.state;
       _alertFor(u, before);
       _system?.sync(u.state.calls, u.state);
+      _keepMailbox(u.state.messaging.mailbox);
       switch (u.kind) {
         case 'message':
           final m = MessageView.fromJson(u.change!['message'] as Map<String, dynamic>);
@@ -605,6 +657,7 @@ class Controller extends ChangeNotifier {
   @override
   void dispose() {
     _updateTimer?.cancel();
+    _startRetry?.cancel();
     _updates?.cancel();
     _system?.dispose();
     _opened?.cancel();

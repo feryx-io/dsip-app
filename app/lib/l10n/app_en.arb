@@ -435,6 +435,16 @@
       }
     }
   },
+  "settingsLog": "Diagnostics",
+  "@settingsLog": {"description": "Heading of the settings section for sending the app's log."},
+  "settingsLogIntro": "The app keeps a log of what it did: connections, calls, errors. It names the identities you talk to and your servers. Send it when you are asked to, to find out what went wrong.",
+  "settingsLogShare": "Share log",
+  "@settingsLogShare": {"description": "Button on a phone that hands the app's log file to another app (mail, a message)."},
+  "settingsLogSave": "Save as a file",
+  "@settingsLogSave": {"description": "Button that saves the app's log as a text file where the person chooses."},
+  "settingsLogSaved": "Saved.",
+  "settingsLogEmpty": "There is no log yet.",
+  "settingsLogNotShared": "No app here can take the file. Save it as a file instead.",
   "settingsDevices": "Your devices",
   "settingsDevicesIntro": "Add another phone or computer to your identity. It gets its own key, and never your identity's key.",
   "settingsAddDevice": "Add a device",

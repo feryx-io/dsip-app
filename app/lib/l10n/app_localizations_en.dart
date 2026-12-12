@@ -763,6 +763,29 @@ class StringsEn extends Strings {
   }
 
   @override
+  String get settingsLog => 'Diagnostics';
+
+  @override
+  String get settingsLogIntro =>
+      'The app keeps a log of what it did: connections, calls, errors. It names the identities you talk to and your servers. Send it when you are asked to, to find out what went wrong.';
+
+  @override
+  String get settingsLogShare => 'Share log';
+
+  @override
+  String get settingsLogSave => 'Save as a file';
+
+  @override
+  String get settingsLogSaved => 'Saved.';
+
+  @override
+  String get settingsLogEmpty => 'There is no log yet.';
+
+  @override
+  String get settingsLogNotShared =>
+      'No app here can take the file. Save it as a file instead.';
+
+  @override
   String get settingsDevices => 'Your devices';
 
   @override
@@ -2083,6 +2106,29 @@ class StringsEnXa extends StringsEn {
   String backupFailed(String reason) {
     return '[Ñó ƀàçķúþ: $reason one]';
   }
+
+  @override
+  String get settingsLog => '[Đíàĝñóšţíçš on]';
+
+  @override
+  String get settingsLogIntro =>
+      '[Ţĥé àþþ ķééþš à ĺóĝ óƒ ŵĥàţ íţ đíđ: çóññéçţíóñš, çàĺĺš, éŕŕóŕš. Íţ ñàɱéš ţĥé íđéñţíţíéš ýóú ţàĺķ ţó àñđ ýóúŕ šéŕṽéŕš. Šéñđ íţ ŵĥéñ ýóú àŕé àšķéđ ţó, ţó ƒíñđ óúţ ŵĥàţ ŵéñţ ŵŕóñĝ. one two three four five six seven eight nine]';
+
+  @override
+  String get settingsLogShare => '[Šĥàŕé ĺóĝ o]';
+
+  @override
+  String get settingsLogSave => '[Šàṽé àš à ƒíĺé on]';
+
+  @override
+  String get settingsLogSaved => '[Šàṽéđ. ]';
+
+  @override
+  String get settingsLogEmpty => '[Ţĥéŕé íš ñó ĺóĝ ýéţ. one ]';
+
+  @override
+  String get settingsLogNotShared =>
+      '[Ñó àþþ ĥéŕé çàñ ţàķé ţĥé ƒíĺé. Šàṽé íţ àš à ƒíĺé íñšţéàđ. one two three]';
 
   @override
   String get settingsDevices => '[Ýóúŕ đéṽíçéš on]';

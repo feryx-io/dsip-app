@@ -13,4 +13,5 @@ mod android_video;
 mod frb_generated;
 #[cfg(any(target_os = "ios", test))]
 mod ios;
+mod logfile;
 mod system;

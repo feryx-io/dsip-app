@@ -371,6 +371,24 @@ void main() {
     expect(find.text('Post-quantum media keys'), findsNothing);
   });
 
+  testWidgets("a mailbox named by its DSIP 1.0 DID is saved under the DID the app bound it by", (tester) async {
+    final store = SettingsStore(dir);
+    final saved = {'identity': '/x', 'relay': 'wss://r/dsip', 'mailbox': {'uri': 'wss://m/dsip', 'did': 'did:key:z6MkOldMailbox'}};
+    await tester.runAsync(() => store.save(saved));
+    await open(tester);
+    final state = fixture()['state'] as Map<String, dynamic>;
+    // bound by a did:key still (a 1.0 pair): nothing to change
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(store.load))!['mailbox'], saved['mailbox']);
+    // the 2.0 mailbox at the same address: its DID is kept, its address as it was
+    (state['messaging'] as Map<String, dynamic>)['mailbox'] = 'did:dsip:pdw2ule6imf7afquq7hs4b5bvt5dqpi7nphphbyifah6gbjdvbea';
+    client.push(state);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    expect((await tester.runAsync(store.load))!['mailbox'], {'uri': 'wss://m/dsip', 'did': 'did:dsip:pdw2ule6imf7afquq7hs4b5bvt5dqpi7nphphbyifah6gbjdvbea'});
+  });
+
   testWidgets('a call says what encrypts it once its keys are in, and only then', (tester) async {
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     await open(tester);
@@ -509,6 +527,30 @@ void main() {
     await tester.pump();
     expect(find.text('DSIP did not start'), findsOneWidget);
     expect(find.byKey(const Key('set-up-again')), findsNothing);
+  });
+
+  testWidgets('a start that failed is tried again without being asked, its reason shown meanwhile', (tester) async {
+    final every = Controller.startRetryEvery;
+    Controller.startRetryEvery = const Duration(milliseconds: 50);
+    addTearDown(() => Controller.startRetryEvery = every);
+    await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
+    // no network for a moment, as when a phone's app starts again while its connection changes
+    client.startFails = 'connecting to wss://r/dsip: failed to lookup address information';
+    await open(tester);
+    expect(find.text('DSIP did not start'), findsOneWidget);
+    // still failing: tried again, the reason still there, no spinner in between
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump();
+    expect(find.text('DSIP did not start'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    // the network is back: it starts by itself
+    client.startFails = null;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump();
+    expect(client.started, {'identity': '/x', 'relay': 'wss://r/dsip'});
+    client.push(fixture()['state'] as Map<String, dynamic>);
+    await tester.pumpAndSettle();
+    expect(find.text('DSIP did not start'), findsNothing);
   });
 
   testWidgets('settings the app cannot start from say why, not a spinner, and it starts again when asked', (tester) async {

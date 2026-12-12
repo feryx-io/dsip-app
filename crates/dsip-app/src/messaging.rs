@@ -282,9 +282,46 @@ pub(crate) fn spawn(app: App, cfg: MessagingConfig, identity_dir: PathBuf, relay
     Ok(tx)
 }
 
-async fn run(app: App, cfg: MessagingConfig, id: dsip_phone::Identity, relay: String, store: SqliteProvider,
+/// Seconds between tries at learning a mailbox's DID ([`mailbox_now`]).
+const MAILBOX_ASK_S: u64 = 5;
+
+/// The DID the mailbox at `cfg`'s address has now, from the `hello` it answers this device's with (M§4.3): asked
+/// until it answers.
+///
+/// Spec: none (infrastructure). Impl: for settings kept from DSIP 1.0 only, whose mailbox is named by a `did:key`.
+/// DSIP 2.0 has no such DID (§7.2), so the name cannot be any 2.0 mailbox's and the binding would be refused for good
+/// (`WrongMailbox`), with no hint published. The mailbox at the same address is taken for the one the user chose, by
+/// the DID it proves in its `hello` over TLS to that address, as the relay's is. A mailbox named by any other DID is
+/// never renamed: a different DID at its address stays a refusal.
+async fn mailbox_now(cfg: &MessagingConfig, id: &dsip_phone::Identity) -> Result<String, String> {
+    let tls = dsip_transport::tls::client_config(cfg.ca.as_deref()).map_err(|e| e.to_string())?;
+    loop {
+        let params = dsip_transport::conn::ConnectParams {
+            url: cfg.mailbox.1.clone(),
+            tls: tls.clone(),
+            device: &id.device,
+            on_behalf_of: Some(id.meta.identity.clone()),
+            delegations: vec![id.delegation.clone()],
+            supported: dsip_core::version::Supported::all_known(),
+        };
+        let asked = dsip_transport::conn::Connection::connect(&params, &dsip_core::did::StaticResolver::default(), &mut Default::default()).await;
+        match asked {
+            Ok(conn) => return Ok(conn.relay.did.clone()),
+            Err(e) => tracing::warn!("messaging: mailbox {} does not say who it is: {e}; asking again", cfg.mailbox.1),
+        }
+        tokio::time::sleep(Duration::from_secs(MAILBOX_ASK_S)).await;
+    }
+}
+
+async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay: String, store: SqliteProvider,
              mut rx: mpsc::UnboundedReceiver<Req>) -> Result<(), String> {
     let identity = id.meta.identity.clone();
+    if cfg.mailbox.0.starts_with("did:key:") {
+        // settings from DSIP 1.0: the mailbox at this address has a 2.0 DID now (see `mailbox_now`)
+        let now = mailbox_now(&cfg, &id).await?;
+        tracing::info!("messaging: the mailbox at {} was {} in DSIP 1.0 and is {now}", cfg.mailbox.1, cfg.mailbox.0);
+        cfg.mailbox.0 = now;
+    }
     let now = dsip_transport::now_s();
     let err = |e: &dyn std::fmt::Display| e.to_string();
     let mut saved = dsip_messaging_device::Store::get(&store, "messenger").map_err(|e| format!("{e:?}"))?.unwrap_or(Value::Null);

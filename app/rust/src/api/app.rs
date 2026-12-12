@@ -261,7 +261,15 @@ pub fn system_audio() -> anyhow::Result<String> {
 /// (`system.rs`).
 pub async fn start(settings: String) -> anyhow::Result<()> {
     let settings: Settings = serde_json::from_str(&settings)?;
-    crate::system::start(settings).await
+    // the log says when a start began, and how it ended: what is asked for when the app "did not start"
+    tracing::info!("starting");
+    let began = std::time::Instant::now();
+    let started = crate::system::start(settings).await;
+    match &started {
+        Ok(()) => tracing::info!("started in {} ms", began.elapsed().as_millis()),
+        Err(e) => tracing::warn!("did not start after {} ms: {e:#}", began.elapsed().as_millis()),
+    }
+    started
 }
 
 /// Do `command` ([`dsip_app::Command`] as JSON); the [`dsip_app::Response`] as JSON.
@@ -317,6 +325,9 @@ pub async fn stop() {
     crate::system::stopped();
     let app = running().lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(app) = app {
+        tracing::info!("stopping");
+        let began = std::time::Instant::now();
         let _ = runtime().spawn(async move { app.stop().await }).await;
+        tracing::info!("stopped in {} ms", began.elapsed().as_millis());
     }
 }

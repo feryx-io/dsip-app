@@ -21,6 +21,7 @@ pub extern "system" fn Java_com_feryx_dsip_DsipNative_init(
     // a push may start the app without Dart, so without `init_app`
     crate::api::app::init_logging();
     let dir = text(&mut env, &dir);
+    crate::logfile::open(std::path::Path::new(&dir));
     let gateway = Some(text(&mut env, &gateway)).filter(|g| !g.is_empty());
     crate::system::install(dir.into(), gateway);
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -122,6 +123,10 @@ impl Drop for Logcat {
             return;
         }
         self.0.retain(|b| *b != 0);
+        // the app's own file too, which the person can send from the settings (`logfile.rs`)
+        if let Ok(text) = std::str::from_utf8(&self.0) {
+            crate::logfile::line(text);
+        }
         let Ok(text) = std::ffi::CString::new(std::mem::take(&mut self.0)) else { return };
         // ANDROID_LOG_INFO; the line carries tracing's own level
         // SAFETY: both strings are NUL-terminated and outlive the call.

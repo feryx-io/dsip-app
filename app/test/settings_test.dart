@@ -114,6 +114,18 @@ void main() {
     client.push(state);
     await tester.pumpAndSettle();
     expect(anyone().value, isTrue);
+    expect(client.stops, 1, reason: 'started again once');
+    // and off again, the same way
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('calls-from-anyone')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(client.started!['calls_from_anyone'], isFalse);
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(anyone().value, isFalse);
+    expect(client.stops, 2);
   });
 
   testWidgets('settings saved before there was a ring switch ring', (tester) async {
