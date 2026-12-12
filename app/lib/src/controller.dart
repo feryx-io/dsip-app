@@ -264,25 +264,37 @@ class Controller extends ChangeNotifier {
   /// [between] runs while the app is stopped (moving the identity, A6d); its failure is [error], and the app starts
   /// again as it was.
   Future<void> restart(Map<String, dynamic> settings, {Future<void> Function()? between}) async {
-    await _updates?.cancel();
-    _updates = null;
-    await client.stop();
-    state = null;
-    startError = null;
-    _system?.sync(const []);
-    threads.clear();
-    notifyListeners();
-    if (between != null) {
-      try {
-        await between();
-      } catch (e) {
-        error = '$e';
+    // one at a time: a second asked for while the app is stopped would stop the one starting
+    if (restarting) return;
+    restarting = true;
+    try {
+      await _updates?.cancel();
+      _updates = null;
+      await client.stop();
+      state = null;
+      startError = null;
+      _system?.sync(const []);
+      threads.clear();
+      notifyListeners();
+      if (between != null) {
+        try {
+          await between();
+        } catch (e) {
+          error = '$e';
+        }
       }
+      await store.save(settings);
+      this.settings = settings;
+      await _startOrSay(settings);
+    } finally {
+      restarting = false;
+      notifyListeners();
     }
-    await store.save(settings);
-    this.settings = settings;
-    await _startOrSay(settings);
   }
+
+  /// Whether the app is stopped to start again with changed settings ([restart]): a few seconds, in which what
+  /// would restart it again waits.
+  bool restarting = false;
 
   /// Move the identity onto a domain of its own: the `did:web` of [plan] ([Client.webPrepare], checked by
   /// [Client.webCheck]), with the app stopped while it moves, and started again as it (A6d).
@@ -326,8 +338,11 @@ class Controller extends ChangeNotifier {
   /// call when it starts), so this is not for while a call is up.
   Future<void> setCallsFromAnyone(bool on) async {
     final s = settings;
-    if (s == null || inCall) return;
-    await restart({...s, 'calls_from_anyone': on});
+    if (s == null || inCall || restarting) return;
+    // the switch stays where it was put while the app starts again, which takes a few seconds
+    final chosen = settings = {...s, 'calls_from_anyone': on};
+    notifyListeners();
+    await restart(chosen);
   }
 
   /// Settings kept from DSIP 1.0 name the mailbox by a `did:key`, which no 2.0 mailbox has: the app binds by the DID

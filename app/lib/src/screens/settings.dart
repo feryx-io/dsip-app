@@ -53,7 +53,7 @@ class SettingsScreen extends StatelessWidget {
           title: Text(s.settingsCallsFromAnyone),
           subtitle: Text(s.settingsCallsFromAnyoneHint),
           value: controller.callsFromAnyone,
-          onChanged: controller.inCall ? null : controller.setCallsFromAnyone,
+          onChanged: controller.inCall || controller.restarting ? null : controller.setCallsFromAnyone,
         ),
         const Divider(height: 32),
         Text(s.settingsConnection, style: heading),
