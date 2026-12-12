@@ -4,7 +4,7 @@
 //! again.
 
 use dsip_app::{
-    AudioDevice, AudioState, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, Introduced, Me, MessageView,
+    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, Introduced, Me, MessageView,
     PresenceView, Profile, RequestView, Mailbox, Response, Settings, State,
 };
 
@@ -30,6 +30,11 @@ fn state() -> State {
         muted: id == 2,
         media: id == 2,
         pq_media: id == 2,
+        encryption: (id == 2).then(|| CallEncryption {
+            srtp_profile: "SRTP_AEAD_AES_256_GCM".into(),
+            dtls_version: "DTLSv1.2".into(),
+            dtls_cipher: "ECDHE-ECDSA-AES256-GCM-SHA384".into(),
+        }),
         via: (id == 2).then(|| "wss://relay.bob.example:8443/dsip".into()),
         error: None,
         sound: (id == 2).then(|| CallSound {

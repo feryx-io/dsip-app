@@ -370,6 +370,20 @@ pub struct Me {
     pub display_name: String,
 }
 
+/// What encrypts a call's media, as its media stack negotiated it with the other side's ([`CallView::encryption`]).
+///
+/// Spec: B§7 — media is DTLS-SRTP. Whether the keys also take both sides' sealed secrets (B§7.1) is
+/// [`CallView::pq_media`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallEncryption {
+    /// The SRTP protection profile, by its registered name (`SRTP_AEAD_AES_256_GCM`): what encrypts the packets.
+    pub srtp_profile: String,
+    /// The DTLS version, as the media stack names it (`DTLSv1.2`).
+    pub dtls_version: String,
+    /// The DTLS cipher suite, as the media stack names it (`ECDHE-ECDSA-AES256-GCM-SHA384`): how the keys were agreed.
+    pub dtls_cipher: String,
+}
+
 /// One call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CallView {
@@ -394,6 +408,10 @@ pub struct CallView {
     /// not open once the DTLS key exchange falls. `false` with a peer that sent none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pq_media: bool,
+    /// What encrypts the call's media, as the two media stacks negotiated it (B§7); `None` until the media path's
+    /// keys are installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<CallEncryption>,
     /// The relay the call goes through when it is not this app's own: the one the callee's hint named (§8.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
@@ -777,6 +795,7 @@ mod tests {
             muted: false,
             media: true,
             pq_media: false,
+            encryption: None,
             via: None,
             error: None,
             sound: None,

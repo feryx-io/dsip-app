@@ -52,7 +52,7 @@ pub use messaging::MessagingConfig;
 pub use settings::{init_identity, Mailbox, Settings};
 pub use wake::WakeConfig;
 pub use state::{
-    Audio as AudioState, AudioDevice, CallPictures, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, Introduced, Me,
+    Audio as AudioState, AudioDevice, CallEncryption, CallPictures, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, Introduced, Me,
     MessageView, Messaging, PresenceState, PresenceView, Profile, Push, RecordingView, Registration, RequestView, State, Voice,
 };
 
@@ -1033,6 +1033,7 @@ impl App {
             muted: false,
             media: false,
             pq_media: false,
+            encryption: None,
             via: call.via().map(String::from),
             error: None,
             sound: None,
@@ -1135,6 +1136,12 @@ impl App {
                     _ = poll.tick() => {
                         let (media, err) = (call.media_received(), call.error());
                         let pq_media = call.post_quantum_media();
+                        // B§7: what the media stacks negotiated, once the path's keys are in
+                        let encryption = call.media_security().map(|s| CallEncryption {
+                            srtp_profile: s.srtp_profile,
+                            dtls_version: s.dtls_version,
+                            dtls_cipher: s.dtls_cipher,
+                        });
                         // a video call's camera and picture, once it has the devices (what the answer accepted is known
                         // only then, B§2.1)
                         let video = call.video();
@@ -1211,7 +1218,7 @@ impl App {
                             _ => None,
                         };
                         let differs = app.inner.state.lock().unwrap_or_else(|e| e.into_inner()).calls.get(&id)
-                            .is_some_and(|v| v.media != media || v.pq_media != pq_media || v.error != err || v.video != video || v.camera != camera || v.far_video != far_video
+                            .is_some_and(|v| v.media != media || v.pq_media != pq_media || v.encryption != encryption || v.error != err || v.video != video || v.camera != camera || v.far_video != far_video
                                 || v.camera_wanted != camera_wanted || v.video_asked != video_asked || v.video_refused != video_refused
                                 || sound.as_ref().is_some_and(|s| v.sound.as_ref() != Some(s))
                                 || pictures.as_ref().is_some_and(|p| v.pictures.as_ref() != Some(p)));
@@ -1219,6 +1226,7 @@ impl App {
                             app.update(id, |v| {
                                 v.media = media;
                                 v.pq_media = pq_media;
+                                v.encryption = encryption;
                                 v.video = video;
                                 v.camera = camera;
                                 v.far_video = far_video;

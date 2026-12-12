@@ -85,6 +85,7 @@
   "callVideoRefused": "[Ţĥéý đíđ ñóţ ţàķé ṽíđéó. Ţĥé çàĺĺ ĝóéš óñ. one two t]",
   "callFarCameraOff": "[Ţĥéíŕ çàɱéŕà íš óƒƒ one ]",
   "callPqMedia": "[Þóšţ-ǫúàñţúɱ ɱéđíà ķéýš one t]",
+  "callEncryption": "[Éñçŕýþţéđ ŵíţĥ {cipher}. Ķéýš àĝŕééđ ƀý {exchange}. one two thre]",
   "callVia": "[Ţĥŕóúĝĥ {relay} one]",
   "callsNone": "[Ñó çàĺĺš. Éñţéŕ àñ íđéñţíţý àƀóṽé ţó çàĺĺ íţ. one two th]",
   "callsRecent": "[Ŕéçéñţ o]",

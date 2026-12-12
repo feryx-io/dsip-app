@@ -32,6 +32,11 @@
         "muted": true,
         "media": true,
         "pq_media": true,
+        "encryption": {
+          "srtp_profile": "SRTP_AEAD_AES_256_GCM",
+          "dtls_version": "DTLSv1.2",
+          "dtls_cipher": "ECDHE-ECDSA-AES256-GCM-SHA384"
+        },
         "via": "wss://relay.bob.example:8443/dsip",
         "sound": {
           "mic": 250,
