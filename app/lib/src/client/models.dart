@@ -39,6 +39,7 @@ class CallView {
     required this.state,
     required this.muted,
     required this.media,
+    this.pqMedia = false,
     this.via,
     this.error,
     this.sound,
@@ -58,6 +59,10 @@ class CallView {
   final CallState state;
   final bool muted;
   final bool media;
+
+  /// The media keys also take a secret each side sealed to the other (WebRTC Media Binding §7.1): a recording of the
+  /// call does not open once the DTLS key exchange falls. False with a peer that sent none.
+  final bool pqMedia;
   final String? via;
   final String? error;
 
@@ -98,6 +103,7 @@ class CallView {
     state: CallState.fromJson(j['state'] as Map<String, dynamic>),
     muted: j['muted'] as bool,
     media: j['media'] as bool,
+    pqMedia: j['pq_media'] as bool? ?? false,
     via: j['via'] as String?,
     video: j['video'] as bool? ?? false,
     camera: j['camera'] as bool? ?? false,

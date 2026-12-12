@@ -174,6 +174,8 @@
   "@callVideoRefused": {"description": "Shown in an audio call after this side asked to add video and the other person's app did not accept it."},
   "callFarCameraOff": "Their camera is off",
   "@callFarCameraOff": {"description": "Said to a screen reader for the dark box a video call shows in place of the other person's picture while none comes."},
+  "callPqMedia": "Post-quantum media keys",
+  "@callPqMedia": {"description": "Shown on a call whose audio and video keys were made with a post-quantum secret from each side, so a recording of the call cannot be opened later by breaking today's key exchange."},
   "callVia": "Through {relay}",
   "@callVia": {
     "placeholders": {

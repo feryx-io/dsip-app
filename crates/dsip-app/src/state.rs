@@ -390,6 +390,10 @@ pub struct CallView {
     pub muted: bool,
     /// Audio from the other side has arrived.
     pub media: bool,
+    /// The call's media keys also take a secret each side sealed to the other (B§7.1): a recording of the call does
+    /// not open once the DTLS key exchange falls. `false` with a peer that sent none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pq_media: bool,
     /// The relay the call goes through when it is not this app's own: the one the callee's hint named (§8.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
@@ -772,6 +776,7 @@ mod tests {
             state: CallState::Answered { answered_by: "user".into() },
             muted: false,
             media: true,
+            pq_media: false,
             via: None,
             error: None,
             sound: None,

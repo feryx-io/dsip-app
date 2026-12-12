@@ -449,6 +449,7 @@ mod tests {
             state,
             muted: false,
             media: false,
+            pq_media: false,
             via: None,
             error: None,
             sound: None,

@@ -311,7 +311,10 @@ impl App {
         if let Some(a) = &audio {
             let mut media = a.media(cfg.stun);
             media.video = video.as_ref().map(video::Video::media);
-            b = b.media(dsip_phone::Media::Native(media));
+            // B§7.1: with a peer that does the same, a call's media keys also take a secret each side sealed to the
+            // other (X-Wing), so a recorded call does not open once the DTLS key exchange falls; with any other peer
+            // the call is keyed by DTLS alone, as before
+            b = b.media(dsip_phone::Media::Native(media)).post_quantum_media();
         }
         if let Some(h) = &cfg.hints {
             b = b.hints(h.clone());
@@ -1029,6 +1032,7 @@ impl App {
             state: view_state(call.state()),
             muted: false,
             media: false,
+            pq_media: false,
             via: call.via().map(String::from),
             error: None,
             sound: None,
@@ -1130,6 +1134,7 @@ impl App {
                     },
                     _ = poll.tick() => {
                         let (media, err) = (call.media_received(), call.error());
+                        let pq_media = call.post_quantum_media();
                         // a video call's camera and picture, once it has the devices (what the answer accepted is known
                         // only then, B§2.1)
                         let video = call.video();
@@ -1206,13 +1211,14 @@ impl App {
                             _ => None,
                         };
                         let differs = app.inner.state.lock().unwrap_or_else(|e| e.into_inner()).calls.get(&id)
-                            .is_some_and(|v| v.media != media || v.error != err || v.video != video || v.camera != camera || v.far_video != far_video
+                            .is_some_and(|v| v.media != media || v.pq_media != pq_media || v.error != err || v.video != video || v.camera != camera || v.far_video != far_video
                                 || v.camera_wanted != camera_wanted || v.video_asked != video_asked || v.video_refused != video_refused
                                 || sound.as_ref().is_some_and(|s| v.sound.as_ref() != Some(s))
                                 || pictures.as_ref().is_some_and(|p| v.pictures.as_ref() != Some(p)));
                         if differs {
                             app.update(id, |v| {
                                 v.media = media;
+                                v.pq_media = pq_media;
                                 v.video = video;
                                 v.camera = camera;
                                 v.far_video = far_video;

@@ -234,7 +234,24 @@ class _LiveCall extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             // a screen reader says a call ringing in, and each change of state, without the user moving there (A7)
-            Announced('${_status(s)}: $name', child: Text(_status(s))),
+            // beside it, when the media keys hold against a recording opened later (B§7.1): said only when they do
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Announced('${_status(s)}: $name', child: Text(_status(s))),
+                if (call.pqMedia)
+                  Row(
+                    key: Key('call-pq-${call.id}'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ExcludeSemantics(child: Icon(Icons.enhanced_encryption_outlined, size: 14, color: Theme.of(context).colorScheme.primary)),
+                      const SizedBox(width: 4),
+                      Flexible(child: Text(s.callPqMedia, style: Theme.of(context).textTheme.bodySmall)),
+                    ],
+                  ),
+              ],
+            ),
             if (call.state.answered && !call.media) Text(s.callNoSound, style: Theme.of(context).textTheme.bodySmall),
             if (call.via != null) Text(s.callVia(call.via!), style: Theme.of(context).textTheme.bodySmall),
             if (call.error != null) Text(call.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

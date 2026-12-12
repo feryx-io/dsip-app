@@ -29,6 +29,7 @@ fn state() -> State {
         state,
         muted: id == 2,
         media: id == 2,
+        pq_media: id == 2,
         via: (id == 2).then(|| "wss://relay.bob.example:8443/dsip".into()),
         error: None,
         sound: (id == 2).then(|| CallSound {

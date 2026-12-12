@@ -302,6 +302,9 @@ class StringsEn extends Strings {
   String get callFarCameraOff => 'Their camera is off';
 
   @override
+  String get callPqMedia => 'Post-quantum media keys';
+
+  @override
   String callVia(String relay) {
     return 'Through $relay';
   }
@@ -1611,6 +1614,9 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get callFarCameraOff => '[Ţĥéíŕ çàɱéŕà íš óƒƒ one ]';
+
+  @override
+  String get callPqMedia => '[Þóšţ-ǫúàñţúɱ ɱéđíà ķéýš one t]';
 
   @override
   String callVia(String relay) {

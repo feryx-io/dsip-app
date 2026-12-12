@@ -607,6 +607,12 @@ abstract class Strings {
   /// **'Their camera is off'**
   String get callFarCameraOff;
 
+  /// Shown on a call whose audio and video keys were made with a post-quantum secret from each side, so a recording of the call cannot be opened later by breaking today's key exchange.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum media keys'**
+  String get callPqMedia;
+
   /// No description provided for @callVia.
   ///
   /// In en, this message translates to:
