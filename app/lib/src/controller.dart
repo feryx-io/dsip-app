@@ -189,9 +189,32 @@ class Controller extends ChangeNotifier {
   Future<void> retryStart() async {
     final s = settings;
     if (s == null) return;
+    _startRetry?.cancel();
     startError = null;
     notifyListeners();
     await _startOrSay(s);
+  }
+
+  /// How long after a start that failed the next is tried, for as long as [startError] shows.
+  static Duration startRetryEvery = const Duration(seconds: 5);
+  Timer? _startRetry;
+
+  /// A start failed: try again shortly without being asked, the reason left on the screen meanwhile. Most failures
+  /// pass by themselves: no network for a moment as a phone wakes or changes networks, a relay starting again.
+  void _retryStartLater() {
+    _startRetry?.cancel();
+    _startRetry = Timer(startRetryEvery, () async {
+      final s = settings;
+      if (s == null || startError == null || state != null || restarting) return;
+      try {
+        await _start(s);
+        startError = null;
+      } catch (e) {
+        startError = '$e';
+        _retryStartLater();
+      }
+      notifyListeners();
+    });
   }
 
   /// [_start], its failure kept as [startError]: settings the app cannot start from (an identity whose key this
@@ -210,6 +233,7 @@ class Controller extends ChangeNotifier {
         // a copy older than its servers stops here (a relay refuses its hello): the release that starts is looked
         // for now, not at the next timed check, and offered on this screen
         if (checkUpdates) unawaited(checkForUpdate());
+        _retryStartLater();
       }
       notifyListeners();
     }
@@ -633,6 +657,7 @@ class Controller extends ChangeNotifier {
   @override
   void dispose() {
     _updateTimer?.cancel();
+    _startRetry?.cancel();
     _updates?.cancel();
     _system?.dispose();
     _opened?.cancel();

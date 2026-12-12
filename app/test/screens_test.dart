@@ -529,6 +529,30 @@ void main() {
     expect(find.byKey(const Key('set-up-again')), findsNothing);
   });
 
+  testWidgets('a start that failed is tried again without being asked, its reason shown meanwhile', (tester) async {
+    final every = Controller.startRetryEvery;
+    Controller.startRetryEvery = const Duration(milliseconds: 50);
+    addTearDown(() => Controller.startRetryEvery = every);
+    await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
+    // no network for a moment, as when a phone's app starts again while its connection changes
+    client.startFails = 'connecting to wss://r/dsip: failed to lookup address information';
+    await open(tester);
+    expect(find.text('DSIP did not start'), findsOneWidget);
+    // still failing: tried again, the reason still there, no spinner in between
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump();
+    expect(find.text('DSIP did not start'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    // the network is back: it starts by itself
+    client.startFails = null;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump();
+    expect(client.started, {'identity': '/x', 'relay': 'wss://r/dsip'});
+    client.push(fixture()['state'] as Map<String, dynamic>);
+    await tester.pumpAndSettle();
+    expect(find.text('DSIP did not start'), findsNothing);
+  });
+
   testWidgets('settings the app cannot start from say why, not a spinner, and it starts again when asked', (tester) async {
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     client.startFails = 'no key for the identity in this device\'s store';
