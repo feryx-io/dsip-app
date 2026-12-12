@@ -214,6 +214,8 @@ void main() {
     // on the call answered (2), not the one ringing in (3)
     expect(speaker, findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('call-2')), matching: speaker), findsOneWidget);
+    await tester.ensureVisible(speaker); // a call's controls can be below a phone's screen
+    await tester.pumpAndSettle();
     await tester.tap(speaker);
     await tester.pumpAndSettle();
     expect(mobile.routeSets, [AudioRoute.speaker]);
@@ -230,6 +232,8 @@ void main() {
     expect(find.byKey(const Key('speaker-route')), findsNothing);
     final route = find.byKey(const Key('audio-route'));
     expect(find.descendant(of: route, matching: find.text('Car kit')), findsOneWidget);
+    await tester.ensureVisible(route); // a call's controls can be below a phone's screen
+    await tester.pumpAndSettle();
     await tester.tap(route);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('route-earpiece')), findsOneWidget);
@@ -316,6 +320,8 @@ void main() {
       ..routes = phoneOnly
       ..routeFails = PlatformExceptionLike('no speaker here');
     await open(tester, mobile);
+    await tester.ensureVisible(find.byKey(const Key('speaker-route'))); // a call's controls can be below a phone's screen
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('speaker-route')));
     await tester.pumpAndSettle();
     expect(find.textContaining('no speaker here'), findsOneWidget);

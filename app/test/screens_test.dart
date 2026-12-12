@@ -355,6 +355,22 @@ void main() {
     expect(find.textContaining('Copied.'), findsOneWidget);
   });
 
+  testWidgets('a call says when its media keys are post-quantum, and only then', (tester) async {
+    await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
+    await open(tester);
+    final state = fixture()['state'] as Map<String, dynamic>;
+    client.push(state);
+    await tester.pumpAndSettle();
+    // the fixture's answered call has them; no other call says so
+    expect(find.byKey(const Key('call-pq-2')), findsOneWidget);
+    expect(find.text('Post-quantum media keys'), findsOneWidget);
+    final call = (state['calls'] as List).cast<Map<String, dynamic>>().firstWhere((c) => c['id'] == 2);
+    call.remove('pq_media');
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(find.text('Post-quantum media keys'), findsNothing);
+  });
+
   testWidgets("a call's sound shows only when a stage stalls or fails", (tester) async {
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     await open(tester);

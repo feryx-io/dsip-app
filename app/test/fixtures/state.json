@@ -31,6 +31,7 @@
         },
         "muted": true,
         "media": true,
+        "pq_media": true,
         "via": "wss://relay.bob.example:8443/dsip",
         "sound": {
           "mic": 250,

@@ -333,6 +333,9 @@ async fn a_call_to_someone_on_another_relay_goes_through_theirs_and_carries_soun
         .await
         .unwrap_or_else(|_| panic!("{who} heard nothing: {:?}", a.tone_heard()));
     }
+    // B§7.1: Bob's hint gave Alice the key to seal to, so both sealed a secret and the media keys take both
+    until(&alice, "Alice's keys take both secrets", |s| s.calls[&id].pq_media).await;
+    until(&bob, "Bob's keys take both secrets", |s| s.calls.values().any(|c| c.pq_media)).await;
     call_of(alice.command(Command::Hangup { call: Some(id) }).await);
     until(&bob, "ended at Bob", |s| s.calls.values().all(|c| c.state.ended())).await;
 }
