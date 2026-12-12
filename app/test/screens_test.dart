@@ -451,6 +451,8 @@ void main() {
     expect(find.textContaining('Ended · '), findsOneWidget);
     expect(find.byTooltip('Reason code: user.hangup'), findsOneWidget);
 
+    // and back up to where a call is placed
+    await tester.scrollUntilVisible(find.byKey(const Key('call-to')), -100, scrollable: find.byType(Scrollable).first);
     await tester.enterText(find.byKey(const Key('call-to')), 'did:key:z6MkCarol');
     await tester.tap(find.text('Call'));
     await tester.pump();
