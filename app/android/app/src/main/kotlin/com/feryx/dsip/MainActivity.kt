@@ -99,6 +99,7 @@ class MainActivity : FlutterActivity() {
                 "startAudio" -> result.success(null)
                 "audioRoutes" -> result.success(CallSystem.audioRoutes())
                 "openFile" -> result.success(openFile(call.text("path"), call.argument<String>("type")))
+                "shareFile" -> result.success(shareFile(call.text("path"), call.argument<String>("type")))
                 "setAudioRoute" -> {
                     CallSystem.setAudioRoute(call.text("route"))
                     result.success(null)
@@ -174,6 +175,30 @@ class MainActivity : FlutterActivity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return try {
             startActivity(view)
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Offer the file at [path] (one under the app's files or cache: the app's log, from its settings) to the system's
+     * share sheet, as a content: URI the app chosen may read. Whether the sheet opened.
+     */
+    private fun shareFile(path: String, type: String?): Boolean {
+        val uri = try {
+            FileProvider.getUriForFile(this, "$packageName.files", File(path))
+        } catch (e: IllegalArgumentException) {
+            return false // not under the app's files or cache
+        }
+        val send = Intent(Intent.ACTION_SEND)
+            .setType(type?.takeIf { it.isNotBlank() } ?: "text/plain")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // the chooser reads the grant from the clip data
+        send.clipData = android.content.ClipData.newRawUri(null, uri)
+        return try {
+            startActivity(Intent.createChooser(send, null))
             true
         } catch (e: ActivityNotFoundException) {
             false

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../alerts.dart';
 import '../client/models.dart';
 import '../controller.dart';
+import '../log_file.dart';
 import 'backup_file.dart';
 import 'first_run.dart' show hintsCheck;
 import 'update.dart';
@@ -74,6 +76,13 @@ class SettingsScreen extends StatelessWidget {
         const Divider(height: 32),
         Text(s.settingsAlerts, style: heading),
         AlertsSettings(controller: controller),
+        // the app's own log, to send when something goes wrong; only where the app keeps one
+        if (keepsLog(controller.store.dir)) ...[
+          const Divider(height: 32),
+          Text(s.settingsLog, style: heading),
+          const SizedBox(height: 8),
+          LogSettings(controller: controller),
+        ],
         const Divider(height: 32),
         Text(s.settingsAbout, style: heading),
         const SizedBox(height: 8),
@@ -643,6 +652,78 @@ class _WebDialogState extends State<WebDialog> {
 
 /// Another device of this identity (A6): the new device's join code in, the welcome code out, and the check code
 /// both show.
+/// The app's log, shared or saved as a file ([readLog]): for the person to send when asked what went wrong.
+class LogSettings extends StatefulWidget {
+  const LogSettings({super.key, required this.controller});
+  final Controller controller;
+
+  @override
+  State<LogSettings> createState() => _LogSettingsState();
+}
+
+class _LogSettingsState extends State<LogSettings> {
+  /// What the last press came to, said under the buttons.
+  String? _said;
+
+  Future<void> _send({required bool share}) async {
+    final s = Strings.of(context);
+    final dir = widget.controller.store.dir;
+    String said;
+    try {
+      final text = await readLog(dir);
+      if (text == null) {
+        said = s.settingsLogEmpty;
+      } else if (share) {
+        // one file for the sheet, in the app's folder, written over each time
+        final file = File('${dir.path}${Platform.pathSeparator}dsip-log.txt');
+        await file.writeAsString(text);
+        said = await shareFile(file.path) ? '' : s.settingsLogNotShared;
+      } else {
+        said = await saveBackupFile(logFileName(DateTime.now()), text) ? s.settingsLogSaved : '';
+      }
+    } catch (e) {
+      said = '$e';
+    }
+    if (mounted) setState(() => _said = said.isEmpty ? null : said);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(s.settingsLogIntro),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            // a phone hands it to another app (mail, a message); a desktop saves it where the person chooses
+            if (widget.controller.mobile != null)
+              FilledButton.tonalIcon(
+                key: const Key('log-share'),
+                icon: const Icon(Icons.share),
+                label: Text(s.settingsLogShare),
+                onPressed: () => _send(share: true),
+              ),
+            OutlinedButton.icon(
+              key: const Key('log-save'),
+              icon: const Icon(Icons.save_alt),
+              label: Text(s.settingsLogSave),
+              onPressed: () => _send(share: false),
+            ),
+          ],
+        ),
+        if (_said != null) ...[
+          const SizedBox(height: 8),
+          Text(_said!, key: const Key('log-said'), style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ],
+    );
+  }
+}
+
 class DevicesSettings extends StatelessWidget {
   const DevicesSettings({super.key, required this.controller});
   final Controller controller;
