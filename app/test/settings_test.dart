@@ -133,6 +133,24 @@ void main() {
     expect(client.stops, 2);
   });
 
+  testWidgets('in front again, the app dials at once what it lost in the background', (tester) async {
+    await open(tester);
+    client.commands.clear();
+    // a phone's system takes the network from an app in the background: nothing is asked of the app then
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(client.commands, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(client.commands, [
+      {'command': 'reconnect'},
+    ]);
+  });
+
   testWidgets('settings saved before there was a ring switch ring', (tester) async {
     saved.remove('ring');
     await open(tester);

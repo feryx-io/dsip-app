@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
 
 import '../l10n/app_localizations.dart';
 import 'alerts.dart';
@@ -174,7 +174,10 @@ class Controller extends ChangeNotifier {
   AppLifecycleListener? _lifecycle;
 
   Future<void> load() async {
-    _lifecycle ??= AppLifecycleListener(onStateChange: (s) => client.log('app is ${s.name}'));
+    _lifecycle ??= AppLifecycleListener(onStateChange: (s) {
+      client.log('app is ${s.name}');
+      if (s == AppLifecycleState.resumed) _networkIsBack();
+    });
     alertSettings = await AlertSettings.load(store.dir);
     await pictures.load();
     await alerter?.init(openAlert);
@@ -189,6 +192,14 @@ class Controller extends ChangeNotifier {
     }
     if (settings != null) await _startOrSay(settings);
     await _takeOpened();
+  }
+
+  /// The app is in front again. A phone's system takes the network from an app in the background, so its
+  /// connections may be lost and their redialling waiting out a backoff of up to a minute: they are dialled now.
+  /// Nothing happens to a connection that is up, or while the app is stopped.
+  void _networkIsBack() {
+    if (state == null || restarting) return;
+    unawaited(client.command({'command': 'reconnect'}).then((_) {}, onError: (_) {}));
   }
 
   /// Start the saved settings again after [startError].

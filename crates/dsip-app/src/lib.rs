@@ -713,6 +713,13 @@ impl App {
                     Err(e) => Response::error(e),
                 }
             }
+            Command::Reconnect => {
+                self.inner.phone.reconnect_now();
+                if let Some(m) = self.inner.messaging.get() {
+                    let _ = m.send(messaging::Req::Reconnect);
+                }
+                Response::Ok
+            }
             Command::Ring { on } => {
                 self.inner.ring.store(on, Ordering::Relaxed);
                 // a call ringing now goes quiet with it; turned on, the next call rings
