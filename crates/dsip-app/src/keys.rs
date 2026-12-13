@@ -138,18 +138,67 @@ fn entry_in(service: &str, device: &str) -> keyring_core::Result<keyring_core::E
     keyring_core::Entry::new(service, device)
 }
 
+/// The most one item of the store is given. Windows' Credential Manager takes 2,560 bytes in a credential
+/// (`CRED_MAX_CREDENTIAL_BLOB_SIZE`), and an identity's keys with its key agreement key and the delegation naming it
+/// are longer than that, their signatures being post-quantum.
+const PART: usize = 2048;
+
+/// What an item says when its secret is kept in parts: this, then how many.
+const IN_PARTS: &[u8] = b"dsip-parts:";
+
+/// The item holding part `i` of `device`'s secret.
+fn part(device: &str, i: usize) -> keyring_core::Result<keyring_core::Entry> {
+    entry(&format!("{device}/{i}"))
+}
+
+/// Keep `secret` as `device`'s: in its item when it fits one ([`PART`]), and otherwise in as many items as it takes,
+/// the device's own saying how many. The parts are written first, so the item names nothing that is not there; parts
+/// left from a longer secret go.
+fn put(device: &str, secret: &[u8]) -> keyring_core::Result<()> {
+    let parts: Vec<&[u8]> = if secret.len() <= PART { vec![] } else { secret.chunks(PART).collect() };
+    for (i, bytes) in parts.iter().enumerate() {
+        part(device, i)?.set_secret(bytes)?;
+    }
+    match parts.len() {
+        0 => entry(device)?.set_secret(secret)?,
+        n => entry(device)?.set_secret(&[IN_PARTS, n.to_string().as_bytes()].concat())?,
+    }
+    forget_parts(device, parts.len());
+    Ok(())
+}
+
+/// `device`'s secret as [`put`] kept it.
+fn get(device: &str) -> keyring_core::Result<Vec<u8>> {
+    let item = entry(device)?.get_secret()?;
+    let Some(n) = item.strip_prefix(IN_PARTS) else { return Ok(item) };
+    let n: usize = std::str::from_utf8(n).ok().and_then(|n| n.parse().ok()).ok_or_else(|| keyring_core::Error::BadEncoding(item.clone()))?;
+    let mut secret = Vec::new();
+    for i in 0..n {
+        secret.extend(part(device, i)?.get_secret()?);
+    }
+    Ok(secret)
+}
+
+/// The parts of `device`'s secret from `from` on go, as far as there are any.
+fn forget_parts(device: &str, from: usize) {
+    for i in from.. {
+        if !matches!(part(device, i).and_then(|p| p.delete_credential()), Ok(())) {
+            break;
+        }
+    }
+}
+
 /// The secret of `device`'s item; one kept under the old name ([`OLD_SERVICE`]) is moved to [`SERVICE`] first:
 /// written, read back, then the old one deleted.
 fn secret_of(device: &str) -> keyring_core::Result<Vec<u8>> {
-    match entry(device)?.get_secret() {
+    match get(device) {
         Err(keyring_core::Error::NoEntry) => {}
         found => return found,
     }
     let old = entry_in(OLD_SERVICE, device)?;
     let secret = old.get_secret()?;
-    let new = entry(device)?;
-    new.set_secret(&secret)?;
-    if new.get_secret()? == secret {
+    put(device, &secret)?;
+    if get(device)? == secret {
         let _ = old.delete_credential();
         tracing::info!("keys: {device} moved from {OLD_SERVICE} to {SERVICE}");
     }
@@ -343,9 +392,8 @@ pub fn secure_identity(dir: &Path) -> Result<bool, Error> {
 /// them back.
 fn store(dir: &Path, id: &dsip_phone::Identity) -> Result<(), Error> {
     let seeds = Seeds::of(id, kept_seed(dir, &id.meta.device));
-    let item = entry(&id.meta.device).map_err(store_error)?;
-    item.set_secret(&serde_json::to_vec(&seeds).expect("JSON")).map_err(store_error)?;
-    let back: Seeds = item.get_secret().ok().and_then(|s| serde_json::from_slice(&s).ok()).ok_or_else(|| Error::Keys("the store did not give the keys back".into()))?;
+    put(&id.meta.device, &serde_json::to_vec(&seeds).expect("JSON")).map_err(store_error)?;
+    let back: Seeds = get(&id.meta.device).ok().and_then(|s| serde_json::from_slice(&s).ok()).ok_or_else(|| Error::Keys("the store did not give the keys back".into()))?;
     if back != seeds {
         return Err(Error::Keys("the store gave other keys back".into()));
     }
@@ -415,6 +463,7 @@ pub fn forget_keys(device: &str) -> Result<(), Error> {
     if keyring_core::get_default_store().is_none() {
         return Ok(());
     }
+    forget_parts(device, 0);
     match entry(device).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
         Err(e) => Err(store_error(e)),
@@ -460,17 +509,59 @@ mod tests {
 
         // an item kept under the app's old id: found there, moved to the new name, the old one gone
         let device = made.device.did();
-        let secret = entry(&device).unwrap().get_secret().unwrap();
-        entry(&device).unwrap().delete_credential().unwrap();
+        let secret = get(&device).unwrap();
+        // with its key agreement key and the delegation naming it, more than Windows takes in one credential: in parts
+        assert!(secret.len() > 2560, "{} bytes", secret.len());
+        assert!(entry(&device).unwrap().get_secret().unwrap().starts_with(IN_PARTS));
+        assert!((0..secret.len().div_ceil(PART)).all(|i| part(&device, i).unwrap().get_secret().unwrap().len() <= PART));
+        forget_keys(&device).unwrap();
+        assert!(matches!(part(&device, 0).unwrap().get_secret(), Err(keyring_core::Error::NoEntry)), "the parts go with the item");
         entry_in(OLD_SERVICE, &device).unwrap().set_secret(&secret).unwrap();
         assert_eq!(load_identity(&dir).unwrap().device.did(), device);
-        assert_eq!(entry(&device).unwrap().get_secret().unwrap(), secret);
+        assert_eq!(get(&device).unwrap(), secret);
         assert!(matches!(entry_in(OLD_SERVICE, &device).unwrap().get_secret(), Err(keyring_core::Error::NoEntry)));
 
         forget_keys(&made.device.did()).unwrap();
         assert!(matches!(load_identity(&dir), Err(Error::Keys(m)) if m.contains("not in this device's store")));
         keyring_core::unset_default_store();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_secret_longer_than_one_item_is_kept_in_parts_and_a_shorter_one_after_it_leaves_none() {
+        let _one = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
+        let (device, long) = ("did:dsip:parts", (0..PART * 2 + 7).map(|i| i as u8).collect::<Vec<u8>>());
+        put(device, &long).unwrap();
+        assert_eq!(entry(device).unwrap().get_secret().unwrap(), b"dsip-parts:3");
+        assert_eq!(get(device).unwrap(), long);
+        // one that fits: the item itself, as before there were parts, and the parts gone
+        put(device, b"{}").unwrap();
+        assert_eq!(entry(device).unwrap().get_secret().unwrap(), b"{}");
+        assert_eq!(get(device).unwrap(), b"{}");
+        assert!(matches!(part(device, 0).unwrap().get_secret(), Err(keyring_core::Error::NoEntry)));
+        // a part that is not there is an error, not half a secret
+        put(device, &long).unwrap();
+        part(device, 1).unwrap().delete_credential().unwrap();
+        assert!(get(device).is_err());
+        forget_keys(device).unwrap();
+        keyring_core::unset_default_store();
+    }
+
+    /// Windows' own store takes what the app keeps: the limit this is for (2,560 bytes a credential) is its.
+    #[cfg(windows)]
+    #[test]
+    fn the_credential_manager_keeps_a_secret_longer_than_one_credential() {
+        let _one = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        keyring_core::set_default_store(system_store().unwrap());
+        let device = format!("did:dsip:test-{}", std::process::id());
+        let long: Vec<u8> = (0..6000).map(|i| b'a' + (i % 26) as u8).collect();
+        assert!(entry(&device).unwrap().set_secret(&long).is_err(), "one credential does not take it");
+        put(&device, &long).unwrap();
+        assert_eq!(get(&device).unwrap(), long);
+        forget_keys(&device).unwrap();
+        assert!(matches!(get(&device), Err(keyring_core::Error::NoEntry)));
+        keyring_core::unset_default_store();
     }
 
     #[test]
