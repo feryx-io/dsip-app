@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fake_client.dart';
 import 'package:dsip_app/src/screens/scan.dart';
 import 'package:dsip_app/src/screens/backup_file.dart';
+import 'eventually.dart';
 
 /// The settings fixture, from `dsip-app`'s `wire_fixture` test: an `audio` change with microphones and speakers (a
 /// speaker chosen), and `Settings` with every field the screen edits, which `dsip-app` reads back.
@@ -104,11 +105,10 @@ void main() {
     // settings without the choice: strangers are refused
     expect(saved.containsKey('calls_from_anyone'), isFalse);
     expect(anyone().value, isFalse);
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('calls-from-anyone')));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
+    // the restart writes the settings to a file: waited for, not given a fixed time
+    int restarts() => client.logged.where((l) => l.startsWith('restart: started')).length;
+    await tester.tap(find.byKey(const Key('calls-from-anyone')));
+    await eventually(tester, () => restarts() == 1, what: 'started again with the choice');
     expect(client.started!['calls_from_anyone'], isTrue);
     final kept = await tester.runAsync(() => SettingsStore(dir).load());
     expect(kept!['calls_from_anyone'], isTrue);
@@ -121,11 +121,8 @@ void main() {
     expect(client.logged.first, 'setting: calls from anyone on');
     expect(client.logged.map((l) => l.replaceAll(RegExp(r' at \d+ ms$'), '')), containsAllInOrder(['restart: begun', 'restart: stopped', 'restart: settings saved', 'restart: started']));
     // and off again, the same way
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('calls-from-anyone')));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
+    await tester.tap(find.byKey(const Key('calls-from-anyone')));
+    await eventually(tester, () => restarts() == 2, what: 'started again without it');
     expect(client.started!['calls_from_anyone'], isFalse);
     client.push(state);
     await tester.pumpAndSettle();
