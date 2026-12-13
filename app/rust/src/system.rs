@@ -161,10 +161,13 @@ pub(crate) fn stopped() {
     }
 }
 
-/// Native code's way to the app, woken by a push: start it from the settings saved, unless it runs (its binding
-/// comes back by itself, W§5.4).
+/// Native code's way to the app, woken by a push: start it from the settings saved, unless it runs. One that runs
+/// may have lost its connections while the system kept the network from it, and be waiting out a backoff: it dials
+/// now (its binding then comes back by itself, W§5.4).
 pub(crate) async fn wake() -> anyhow::Result<()> {
-    if current().is_some() {
+    if let Some(app) = current() {
+        tracing::info!("woken while running: connections that were lost are dialled now");
+        let _ = runtime().spawn(async move { app.command(Command::Reconnect).await }).await;
         return Ok(());
     }
     let install = INSTALL.get().ok_or_else(|| anyhow::anyhow!("not installed"))?;

@@ -103,6 +103,8 @@ pub struct MessagingConfig {
 
 /// A request to the messaging thread.
 pub(crate) enum Req {
+    /// The network is back: a redial that is waiting dials now.
+    Reconnect,
     Introduce { to: String, purpose: String, reply: oneshot::Sender<Response> },
     AcceptRequest { id: String, reply: oneshot::Sender<Response> },
     DeclineRequest { id: String, reply: oneshot::Sender<Response> },
@@ -514,6 +516,12 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 Err(e) => Err(e.0),
             };
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
+        }
+        Req::Reconnect => {
+            mx.reconnect_now();
+            if let Err(e) = mx.check_reconnect(host).await {
+                tracing::warn!("messaging: {e}");
+            }
         }
         Req::Leave { conversation, reply } => {
             let now = dsip_transport::now_s() as f64;

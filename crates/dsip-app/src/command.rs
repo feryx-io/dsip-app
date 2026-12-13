@@ -247,6 +247,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
+    /// The network is back (a phone in front again, or woken by a push, after its system took the network from it):
+    /// a lost connection to the relay or the mailbox is dialled now, not after what is left of its backoff. Nothing
+    /// happens to a connection that is up.
+    Reconnect,
     /// Ring on the speaker for a call ringing here, or do not, from now on ([`Config::ring`](crate::Config)); turned
     /// off, a call ringing now goes quiet.
     Ring {

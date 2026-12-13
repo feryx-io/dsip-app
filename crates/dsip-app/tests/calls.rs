@@ -189,6 +189,9 @@ async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(bob.tone_heard().unwrap().0 > stopped, "it rings again once turned on");
     assert_eq!(serde_json::to_string(&Command::Ring { on: false }).unwrap(), r#"{"command":"ring","on":false}"#);
+    // the network is back, said to an app whose connections are up: nothing to do, and it says so
+    assert!(matches!(bob.command(Command::Reconnect).await, Response::Ok));
+    assert_eq!(serde_json::to_string(&Command::Reconnect).unwrap(), r#"{"command":"reconnect"}"#);
 }
 
 #[tokio::test(flavor = "multi_thread")]
