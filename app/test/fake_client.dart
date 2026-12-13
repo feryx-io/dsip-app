@@ -205,7 +205,17 @@ class FakeClient implements Client {
   }
 
   @override
-  Stream<Update> updates() => _updates.stream;
+  Stream<Update> updates() => cancelWaits ? _asTheBridge() : _updates.stream;
+
+  /// Whether a cancelled [updates] answers only at its next update, as the bridge's stream does (a generator over
+  /// a port).
+  bool cancelWaits = false;
+
+  Stream<Update> _asTheBridge() async* {
+    await for (final u in _updates.stream) {
+      yield u;
+    }
+  }
 
   @override
   Future<void> stop() async {

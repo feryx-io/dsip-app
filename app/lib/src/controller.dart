@@ -301,9 +301,7 @@ class Controller extends ChangeNotifier {
     final took = Stopwatch()..start();
     client.log('restart: begun');
     try {
-      await _updates?.cancel();
-      _updates = null;
-      client.log('restart: updates cancelled at ${took.elapsedMilliseconds} ms');
+      _dropUpdates();
       await client.stop();
       client.log('restart: stopped at ${took.elapsedMilliseconds} ms');
       state = null;
@@ -327,6 +325,14 @@ class Controller extends ChangeNotifier {
       restarting = false;
       notifyListeners();
     }
+  }
+
+  /// Stop listening to the app's updates, without waiting for it. The bridge's stream answers a cancel only when
+  /// its next update arrives, which on a quiet phone is minutes away (a restart waited 78 s for it): the stop that
+  /// follows sends that update.
+  void _dropUpdates() {
+    unawaited(_updates?.cancel());
+    _updates = null;
   }
 
   /// Whether the app is stopped to start again with changed settings ([restart]): a few seconds, in which what
@@ -634,8 +640,7 @@ class Controller extends ChangeNotifier {
       // the install: it is given a few seconds and left.
       try {
         await (() async {
-          await _updates?.cancel();
-          _updates = null;
+          _dropUpdates();
           await client.stop();
         })().timeout(stopForInstall);
       } on TimeoutException {

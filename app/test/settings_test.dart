@@ -97,6 +97,8 @@ void main() {
   testWidgets('a stranger is refused unless anyone may call: the switch starts the app again with the choice', (tester) async {
     // no call up: the app starts again to change it, so the switch waits for calls to end
     state['calls'] = <dynamic>[];
+    // as on a quiet phone: a cancelled stream of updates answers only at the next update, and none comes
+    client.cancelWaits = true;
     await open(tester);
     SwitchListTile anyone() => tester.widget<SwitchListTile>(find.byKey(const Key('calls-from-anyone')));
     // settings without the choice: strangers are refused
@@ -117,7 +119,7 @@ void main() {
     expect(client.stops, 1, reason: 'started again once');
     // the app's log says what was asked and each step of the restart, with the time it took
     expect(client.logged.first, 'setting: calls from anyone on');
-    expect(client.logged.map((l) => l.replaceAll(RegExp(r' at \d+ ms$'), '')), containsAllInOrder(['restart: begun', 'restart: updates cancelled', 'restart: stopped', 'restart: settings saved', 'restart: started']));
+    expect(client.logged.map((l) => l.replaceAll(RegExp(r' at \d+ ms$'), '')), containsAllInOrder(['restart: begun', 'restart: stopped', 'restart: settings saved', 'restart: started']));
     // and off again, the same way
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('calls-from-anyone')));
@@ -365,8 +367,11 @@ void main() {
       await tester.tap(find.byKey(const Key('web-move-sure')));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    // the confirmation's answer goes on in the test's zone: let it, then the move's real work run
-    await tester.pumpAndSettle();
+    // the confirmation's answer goes on in the test's zone: let it, then the move's real work run (the restart
+    // begins at once and its spinner turns, so nothing settles)
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pump(); // a spinner turns until the restarted app's first update: no settling
     expect(client.moves, [('did:web:ann.example.com', true)], reason: 'moved while the app was stopped');
