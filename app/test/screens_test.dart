@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fake_client.dart';
 import 'package:dsip_app/src/screens/scan.dart';
 import 'package:dsip_app/src/screens/backup_file.dart';
+import 'eventually.dart';
 
 void main() {
   late Directory dir;
@@ -385,8 +386,10 @@ void main() {
     (state['messaging'] as Map<String, dynamic>)['mailbox'] = 'did:dsip:pdw2ule6imf7afquq7hs4b5bvt5dqpi7nphphbyifah6gbjdvbea';
     client.push(state);
     await tester.pumpAndSettle();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    expect((await tester.runAsync(store.load))!['mailbox'], {'uri': 'wss://m/dsip', 'did': 'did:dsip:pdw2ule6imf7afquq7hs4b5bvt5dqpi7nphphbyifah6gbjdvbea'});
+    // the settings are written to a file: waited for, not given a fixed time
+    const now = 'did:dsip:pdw2ule6imf7afquq7hs4b5bvt5dqpi7nphphbyifah6gbjdvbea';
+    await eventually(tester, () async => ((await store.load())!['mailbox'] as Map)['did'] == now, what: 'the mailbox saved under its DID of today');
+    expect((await tester.runAsync(store.load))!['mailbox'], {'uri': 'wss://m/dsip', 'did': now});
   });
 
   testWidgets('a call says what encrypts it once its keys are in, and only then', (tester) async {
