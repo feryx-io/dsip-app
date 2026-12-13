@@ -193,6 +193,7 @@ class FakeClient implements Client {
 
   @override
   Future<void> start(Map<String, dynamic> settings) async {
+    starts++;
     _running = true;
     if (startFails != null) throw startFails!;
     started = settings;
@@ -223,6 +224,9 @@ class FakeClient implements Client {
     stops++;
     if (stopHangs) await Completer<void>().future;
   }
+
+  /// How many times [start] was asked, whether it started or not.
+  int starts = 0;
 
   /// A [stop] that never comes back.
   bool stopHangs = false;

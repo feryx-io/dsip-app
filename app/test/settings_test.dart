@@ -61,10 +61,8 @@ void main() {
     await tester.tap(find.byKey(const Key('audio-input')));
     await tester.pumpAndSettle();
     expect(find.text("Built-in microphone (the system's default)").last, findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(find.widgetWithText(MenuItemButton, 'USB headset').hitTestable().first);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.widgetWithText(MenuItemButton, 'USB headset').hitTestable().first));
+    await eventually(tester, () => client.commands.isNotEmpty, what: 'the device chosen');
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Look for devices again'));
     await tester.pump();
@@ -82,10 +80,8 @@ void main() {
     // the fixture's settings have it off
     SwitchListTile ring() => tester.widget<SwitchListTile>(find.byKey(const Key('sound-ring')));
     expect(ring().value, isFalse);
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('sound-ring')));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('sound-ring'))));
+    await eventually(tester, () async => (await SettingsStore(dir).load())?['ring'] == true, what: 'the ring kept in the settings');
     await tester.pumpAndSettle();
     expect(client.commands, [
       {'command': 'ring', 'on': true},
@@ -107,7 +103,7 @@ void main() {
     expect(anyone().value, isFalse);
     // the restart writes the settings to a file: waited for, not given a fixed time
     int restarts() => client.logged.where((l) => l.startsWith('restart: started')).length;
-    await tester.tap(find.byKey(const Key('calls-from-anyone')));
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('calls-from-anyone'))));
     await eventually(tester, () => restarts() == 1, what: 'started again with the choice');
     expect(client.started!['calls_from_anyone'], isTrue);
     final kept = await tester.runAsync(() => SettingsStore(dir).load());
@@ -121,7 +117,7 @@ void main() {
     expect(client.logged.first, 'setting: calls from anyone on');
     expect(client.logged.map((l) => l.replaceAll(RegExp(r' at \d+ ms$'), '')), containsAllInOrder(['restart: begun', 'restart: stopped', 'restart: settings saved', 'restart: started']));
     // and off again, the same way
-    await tester.tap(find.byKey(const Key('calls-from-anyone')));
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('calls-from-anyone'))));
     await eventually(tester, () => restarts() == 2, what: 'started again without it');
     expect(client.started!['calls_from_anyone'], isFalse);
     client.push(state);
@@ -159,10 +155,8 @@ void main() {
     client.answer = (_) => {'response': 'error', 'message': 'no output device "spk-2"'};
     await tester.tap(find.byKey(const Key('audio-output')));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.widgetWithText(MenuItemButton, "The system's default").hitTestable().first);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.widgetWithText(MenuItemButton, "The system's default").hitTestable().first));
+    await eventually(tester, () => shows(find.textContaining('no output device')), what: 'the choice made and refused');
     await tester.pumpAndSettle();
     expect(client.commands, [
       {'command': 'choose_audio'},
@@ -193,10 +187,7 @@ void main() {
     expect(find.textContaining('Calls in progress end'), findsOneWidget, reason: 'the fixture has a call up');
     await tester.tap(find.text('Restart'));
     // the dialog closes, then the settings file is written (real IO) and the app started
-    for (var i = 0; i < 50 && client.started?['relay'] != 'wss://relay.other.example:8443/dsip'; i++) {
-      await tester.pump();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-    }
+    await eventually(tester, () => client.started?['relay'] == 'wss://relay.other.example:8443/dsip', what: 'started again at the other relay');
 
     final want = {...saved, 'relay': 'wss://relay.other.example:8443/dsip'}..remove('stun');
     expect(client.stops, 1);
@@ -248,10 +239,8 @@ void main() {
     expect(client.exported, isEmpty);
 
     await tester.enterText(find.byKey(const Key('again')), 'a long passphrase');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Make the code'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Make the code')));
+    await eventually(tester, () => shows(find.text('Your recovery code')), what: 'the recovery code made');
     await tester.pumpAndSettle();
     expect(client.exported, [(saved['identity'] as String, 'a long passphrase')]);
     expect(client.exportedSettings, [saved], reason: 'the file keeps the servers too');
@@ -269,10 +258,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('passphrase')), 'a long passphrase');
     await tester.enterText(find.byKey(const Key('again')), 'a long passphrase');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Make the code'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Make the code')));
+    await eventually(tester, () => shows(find.text('Your recovery code')), what: 'the recovery code made');
     await tester.pumpAndSettle();
   }
 
@@ -348,46 +335,32 @@ void main() {
     expect(find.text('Enter a DID that starts with did:web:'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('web-did')), 'did:web:ann.example.com');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Make the document'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Make the document')));
+    await eventually(tester, () => shows(find.textContaining('Serve this at https://ann.example.com')), what: 'the document made');
     await tester.pumpAndSettle();
     expect(find.text('Serve this at https://ann.example.com/.well-known/did.json, then check.'), findsOneWidget);
     expect(find.text('Move to it'), findsNothing, reason: 'not before the check');
 
     // the domain does not serve it yet
     client.webDiffers = ['its #key-1 is not this identity\'s key'];
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Check'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Check')));
+    await eventually(tester, () => shows(find.textContaining('Not yet: its #key-1')), what: 'the check answered');
     await tester.pumpAndSettle();
     expect(find.textContaining('Not yet: its #key-1'), findsOneWidget);
     expect(find.text('Move to it'), findsNothing);
 
     // it does: moved with the app stopped, then started again
     client.webDiffers = const [];
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Check'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Check')));
+    await eventually(tester, () => shows(find.text('Your domain serves the document.')), what: 'the check answered');
     await tester.pumpAndSettle();
     expect(find.text('Your domain serves the document.'), findsOneWidget);
     await tester.tap(find.text('Move to it'));
     await tester.pumpAndSettle();
     expect(find.text('Move your identity?'), findsOneWidget);
     final stops = client.stops;
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('web-move-sure')));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    // the confirmation's answer goes on in the test's zone: let it, then the move's real work run (the restart
-    // begins at once and its spinner turns, so nothing settles)
-    for (var i = 0; i < 5; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('web-move-sure'))));
+    await eventually(tester, () => client.logged.where((l) => l.startsWith('restart: started')).isNotEmpty, what: 'moved and started again');
     await tester.pump(); // a spinner turns until the restarted app's first update: no settling
     expect(client.moves, [('did:web:ann.example.com', true)], reason: 'moved while the app was stopped');
     expect(client.stops, stops + 1);
@@ -406,10 +379,8 @@ void main() {
     expect(find.text('Scan the join code the new device shows, or paste what it copies.'), findsOneWidget);
     // pasted whole: the code, and the new device's keys after it
     await tester.enterText(find.byKey(const Key('join')), 'DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Make the welcome code'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Make the welcome code')));
+    await eventually(tester, () => client.welcomed.isNotEmpty, what: 'the welcome code made');
     await tester.pumpAndSettle();
     expect(client.welcomed, ['DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD']);
     expect(find.byKey(const Key('welcome-code')), findsOneWidget);
@@ -432,10 +403,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('scan-DSIPJ2-')));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Make the welcome code'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Make the welcome code')));
+    await eventually(tester, () => client.welcomed.isNotEmpty, what: 'the welcome code made');
     await tester.pumpAndSettle();
     expect(client.welcomed, ['DSIPJ2-SCANNED']);
   });
@@ -479,10 +448,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('scan-DSIPJ2-')));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Make the welcome code'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Make the welcome code')));
+    await eventually(tester, () => client.welcomed.isNotEmpty, what: 'the welcome code made');
     await tester.pumpAndSettle();
   }
 

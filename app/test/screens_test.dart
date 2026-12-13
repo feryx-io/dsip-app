@@ -54,20 +54,16 @@ void main() {
 
     // a server listing none: said, and nothing started
     await tester.enterText(find.byKey(const Key('server')), 'example.org');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => shows(find.textContaining('Could not get the servers from example.org')), what: 'the servers could not be had');
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not get the servers from example.org'), findsOneWidget);
     expect(client.started, isNull);
     expect(client.identities, isEmpty);
 
     await tester.enterText(find.byKey(const Key('server')), ' feryx.io ');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.started != null, what: 'started');
     await tester.pump();
     final identity = SettingsStore(dir).defaultIdentity;
     expect(client.discovered, ['example.org', 'feryx.io']);
@@ -104,10 +100,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('starting with https:// or http://'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('hints')), 'https://hints.example.com');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.started != null, what: 'started');
     await tester.pump();
 
     final identity = SettingsStore(dir).defaultIdentity;
@@ -133,10 +127,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('folder')), '/home/alice/.dsip/alice');
     await byHand(tester);
     await tester.enterText(find.byKey(const Key('relay')), 'wss://relay.example.com:8443/dsip');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.started != null, what: 'started');
     expect(client.identities, isEmpty);
     expect(client.started?['identity'], '/home/alice/.dsip/alice');
   });
@@ -156,10 +148,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('code')), ' DSIP1-AAAAA-BBBBB ');
     await tester.enterText(find.byKey(const Key('passphrase')), 'a long passphrase');
     await tester.enterText(find.byKey(const Key('name')), 'Ann');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.started != null, what: 'started');
     final identity = SettingsStore(dir).defaultIdentity;
     expect(client.restored, [(identity, 'DSIP1-AAAAA-BBBBB', 'a long passphrase', 'Ann')]);
     expect(client.identities, isEmpty, reason: 'restored, not made');
@@ -173,20 +163,16 @@ void main() {
     await open(tester);
     await tester.tap(find.text('Restore from a backup'));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('open-file')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('open-file'))));
+    await eventually(tester, () => shows(find.textContaining('DSIP1-AAAAA-BBBBB')), what: 'the file read into the field');
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('passphrase')), 'a long passphrase');
     await tester.enterText(find.byKey(const Key('name')), 'Ann');
     await byHand(tester);
     await tester.enterText(find.byKey(const Key('relay')), 'wss://relay.example.com:8443/dsip');
     await tester.ensureVisible(find.text('Start'));
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.restored.isNotEmpty, what: 'restored');
     final identity = SettingsStore(dir).defaultIdentity;
     expect(client.restored, [(identity, file.trim(), 'a long passphrase', 'Ann')]);
   });
@@ -205,20 +191,16 @@ void main() {
     await tester.tap(find.text('Restore from a backup'));
     await tester.pumpAndSettle();
     expect(find.textContaining('also brings back the servers'), findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('open-file')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('open-file'))));
+    await eventually(tester, () => shows(find.textContaining('DSIP1-AAAAA-BBBBB')), what: 'the file read into the field');
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('name')), 'Ann');
 
     // the wrong passphrase: said, and nothing restored
     await tester.enterText(find.byKey(const Key('passphrase')), 'not the passphrase');
     await tester.ensureVisible(find.text('Start'));
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => shows(find.textContaining('does not open')), what: 'the wrong passphrase said');
     await tester.pump();
     expect(find.textContaining('does not open'), findsOneWidget);
     expect(client.restored, isEmpty);
@@ -226,10 +208,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('passphrase')), 'a long passphrase');
     await tester.ensureVisible(find.text('Start'));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.started != null, what: 'started');
     final identity = SettingsStore(dir).defaultIdentity;
     expect(client.restored, [(identity, file.trim(), 'a long passphrase', 'Ann')]);
     expect(client.started, {...kept, 'identity': identity});
@@ -242,10 +222,8 @@ void main() {
     await open(tester);
     await tester.tap(find.text('Restore from a backup'));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('open-file')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('open-file'))));
+    await eventually(tester, () => shows(find.textContaining('could not be read as a backup')), what: 'the file refused');
     await tester.pumpAndSettle();
     expect(find.textContaining('could not be read as a backup'), findsOneWidget);
     expect(client.restored, isEmpty);
@@ -253,10 +231,8 @@ void main() {
 
   testWidgets('another device joins by the codes, without making an identity (A6)', (tester) async {
     await open(tester);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Join another device'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Join another device')));
+    await eventually(tester, () => shows(find.text('DSIPJ2-AAAAA-BBBBB')), what: 'the join code shown');
     await tester.pump();
     expect(find.text('DSIP1-AAAAA-BBBBB'), findsNothing);
     expect(find.text('DSIPJ2-AAAAA-BBBBB'), findsOneWidget);
@@ -271,10 +247,8 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('welcome')), ' DSIPW3-abc ');
     await tester.ensureVisible(find.text('Start'));
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.started != null, what: 'started');
     final identity = SettingsStore(dir).defaultIdentity;
     expect(client.finished, [(identity, 'DSIPW3-abc')]);
     expect(client.identities, isEmpty, reason: 'joined, not made');
@@ -285,10 +259,8 @@ void main() {
     client.listenQr = 'DSIPJ2-AAAAA-BBBBB/192.168.1.20:40123';
     client.toReceive = const WelcomeReceived(welcome: 'DSIPW3-SENT', identity: 'did:dsip:ann', name: 'Ann');
     await open(tester);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Join another device'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Join another device')));
+    await eventually(tester, () => shows(find.textContaining('Received from Ann (did:dsip:ann)')), what: 'the welcome code received');
     await tester.pump();
     expect(find.text('DSIPJ2-AAAAA-BBBBB'), findsOneWidget, reason: 'the code as text, without the addresses');
     expect(find.textContaining('Received from Ann (did:dsip:ann)'), findsOneWidget);
@@ -297,10 +269,8 @@ void main() {
     await byHand(tester);
     await tester.enterText(find.byKey(const Key('relay')), 'wss://relay.example.com:8443/dsip');
     await tester.ensureVisible(find.text('Start'));
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Start'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => client.finished.isNotEmpty, what: 'joined');
     expect(client.finished, [(SettingsStore(dir).defaultIdentity, 'DSIPW3-SENT')]);
   });
 
@@ -313,16 +283,12 @@ void main() {
     });
     client.askGives = const WelcomeReceived(welcome: 'DSIPW3-ASKED', identity: 'did:dsip:ann', name: 'Ann');
     await open(tester);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Join another device'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Join another device')));
+    await eventually(tester, () => shows(find.byKey(const Key('scan-DSIPH1-'))), what: 'the join screen');
     await tester.pump();
     await tester.ensureVisible(find.byKey(const Key('scan-DSIPH1-')));
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('scan-DSIPH1-')));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('scan-DSIPH1-'))));
+    await eventually(tester, () => shows(find.textContaining('Received from Ann (did:dsip:ann)')), what: 'the welcome code received');
     await tester.pump();
     expect(client.asked, [(SettingsStore(dir).defaultIdentity, 'DSIPH1-TOKEN/192.168.1.5:40124')]);
     expect(find.textContaining('Received from Ann (did:dsip:ann)'), findsOneWidget, reason: 'whose it is, before Start');
@@ -340,17 +306,13 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await open(tester);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Join another device'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.text('Join another device')));
+    await eventually(tester, () => shows(find.byKey(const Key('join-copy'))), what: 'the join screen');
     await tester.pump();
     expect(find.byKey(const Key('scan-DSIPW')), findsNothing, reason: 'a welcome code is too long for a QR code: nothing to scan');
     await tester.ensureVisible(find.byKey(const Key('join-copy')));
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('join-copy')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('join-copy'))));
+    await eventually(tester, () => copied.isNotEmpty, what: 'copied');
     await tester.pump();
     expect(copied, ['DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD']);
     expect(find.textContaining('Copied.'), findsOneWidget);
@@ -542,14 +504,13 @@ void main() {
     await open(tester);
     expect(find.text('DSIP did not start'), findsOneWidget);
     // still failing: tried again, the reason still there, no spinner in between
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
-    await tester.pump();
+    final tried = client.starts;
+    await eventually(tester, () => client.starts > tried, what: 'tried again');
     expect(find.text('DSIP did not start'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     // the network is back: it starts by itself
     client.startFails = null;
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
-    await tester.pump();
+    await eventually(tester, () => client.started != null, what: 'started by itself');
     expect(client.started, {'identity': '/x', 'relay': 'wss://r/dsip'});
     client.push(fixture()['state'] as Map<String, dynamic>);
     await tester.pumpAndSettle();

@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
 import 'fake_mobile.dart';
+import 'eventually.dart';
 
 void main() {
   late Directory dir;
@@ -41,15 +42,12 @@ void main() {
     return controller;
   }
 
-  Future<void> press(WidgetTester tester, String key) async {
+  Future<void> press(WidgetTester tester, String key, bool Function() done, String what) async {
     await tester.ensureVisible(find.byKey(Key(key)));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key(key)));
     // each file read ends outside the test's clock, and what follows it runs at the next pump
-    for (var i = 0; i < 30; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+    await eventually(tester, done, what: what);
   }
 
   test('the log is the file before and then the one being written; none written is no log', () async {
@@ -88,12 +86,12 @@ void main() {
     await open(tester);
     expect(find.byKey(const Key('log-share')), findsNothing, reason: 'sharing is a phone\'s');
 
-    await press(tester, 'log-save');
+    await press(tester, 'log-save', () => shows(find.text('There is no log yet.')), 'no log said');
     expect(find.text('There is no log yet.'), findsOneWidget);
     expect(saved, isEmpty);
 
     await tester.runAsync(() => File('${dir.path}/dsip.log').writeAsString('INFO bound\n'));
-    await press(tester, 'log-save');
+    await press(tester, 'log-save', () => saved.isNotEmpty, 'the log saved');
     expect(saved.values.single, 'INFO bound\n');
     expect(saved.keys.single, matches(RegExp(r'^dsip-log-\d{4}-\d\d-\d\d-\d{4}\.txt$')));
     expect(find.text('Saved.'), findsOneWidget);
@@ -114,13 +112,13 @@ void main() {
     });
     await open(tester, phone: true);
 
-    await press(tester, 'log-share');
+    await press(tester, 'log-share', () => shared.isNotEmpty, 'the log shared');
     final said = find.byKey(const Key('log-said'));
     expect(shared, ['INFO one\nINFO two\n'], reason: said.evaluate().isEmpty ? 'nothing said' : tester.widget<Text>(said).data);
     expect(find.byKey(const Key('log-said')), findsNothing);
 
     takes = false;
-    await press(tester, 'log-share');
+    await press(tester, 'log-share', () => shows(find.text('No app here can take the file. Save it as a file instead.')), 'no app to share with said');
     expect(find.text('No app here can take the file. Save it as a file instead.'), findsOneWidget);
   });
 }

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
+import 'eventually.dart';
 
 const release = UpdateInfo(
   version: '0.2.0',
@@ -48,14 +49,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Frames, and turns of the real event loop: stopping the app cancels its update stream, which completes there.
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.pump();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-    }
-  }
-
   testWidgets('a check by hand finds nothing newer, then a release', (tester) async {
     await open(tester);
     await tester.tap(find.text('Settings'));
@@ -86,7 +79,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(DsipApp(controller: controller));
     await tester.runAsync(controller.load);
-    await settle(tester);
+    await eventually(tester, () => shows(find.text('DSIP did not start')) && shows(find.text('DSIP 0.2.0 is out.')), what: 'the release offered where the app did not start');
     expect(find.text('DSIP did not start'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('update-banner')), matching: find.text('DSIP 0.2.0 is out.')), findsOneWidget);
   });
@@ -97,7 +90,7 @@ void main() {
     await controller.checkForUpdate();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Update and restart'));
-    await settle(tester);
+    await eventually(tester, () => quits == 1, what: 'installed and quit');
     expect(client.checks, 2, reason: 'looked again before installing');
     expect(client.updating, ['download', 'install']);
     expect(client.stops, 1);
@@ -111,7 +104,7 @@ void main() {
     await controller.checkForUpdate();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Update and restart'));
-    await settle(tester);
+    await eventually(tester, () => shows(find.textContaining('the setup is missing')), what: 'the failed install said');
     expect(quits, 0);
     expect(client.started, isNotNull);
     expect(client.stops, 1);

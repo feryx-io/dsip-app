@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
 import 'fake_client.dart';
+import 'eventually.dart';
 
 const carol = 'did:key:z6MkCarol';
 const request = '01M6EKRTVG3C55DFMQ401G3MB0';
@@ -57,14 +58,6 @@ void main() {
     client.push(state);
     await tester.pumpAndSettle();
     await tester.tap(find.text(tab).last);
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> settleFiles(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
-      await tester.pumpAndSettle();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-    }
     await tester.pumpAndSettle();
   }
 
@@ -146,7 +139,8 @@ void main() {
       return {'response': 'ok'};
     };
     await tester.tap(find.byKey(const Key('card-picture-choose')));
-    await settleFiles(tester);
+    await eventually(tester, () => given != null, what: 'the picture given to the app');
+    await tester.pumpAndSettle();
     expect(given, isNotNull, reason: 'the app was given a file');
     expect(given!.length, lessThanOrEqualTo(cardPictureMaxBytes));
     expect(given!.sublist(0, 3), [0xff, 0xd8, 0xff]);
@@ -155,7 +149,8 @@ void main() {
     final asked = client.commands.length;
     pickPicture = () async => Uint8List.fromList('not an image'.codeUnits);
     await tester.tap(find.byKey(const Key('card-picture-choose')));
-    await settleFiles(tester);
+    await eventually(tester, () => shows(find.text('That file is not a picture this app can read.')), what: 'the file refused');
+    await tester.pumpAndSettle();
     expect(find.text('That file is not a picture this app can read.'), findsOneWidget);
     expect(client.commands.length, asked);
 
