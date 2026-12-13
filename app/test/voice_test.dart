@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'alerts_test.dart' show FakeAlerter;
 import 'fake_client.dart';
+import 'eventually.dart';
 
 const group = 'MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk';
 const voicePath = '/home/alice/.local/share/dsip/media/01M6EKRTVG3C55DFMQ401G3MC2.ogg';
@@ -128,7 +129,7 @@ void main() {
     declined['history'] = [...declined['history'] as List, call];
     client.push(declined, {'change': 'history', 'history': declined['history']});
     // the core's answer comes after the change, on the real event loop the updates are listened on
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await eventually(tester, () => shows(find.byKey(const Key('voicemail-offer'))), what: 'the voicemail offered');
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'voicemail_offer', 'to': 'did:key:z6MkBob', 'reason': 'user.declined'});
     expect(find.byKey(const Key('voicemail-offer')), findsOneWidget);
@@ -186,7 +187,7 @@ void main() {
     ];
     client.push(s, {'change': 'history', 'history': s['history']});
     await tester.pumpAndSettle();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await eventually(tester, () => client.commands.isNotEmpty && client.commands.last['command'] == 'voicemail_offer', what: 'the core asked');
     await tester.pumpAndSettle();
     expect(client.commands.last['command'], 'voicemail_offer');
     expect(find.byKey(const Key('voicemail-offer')), findsNothing);

@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
+import 'eventually.dart';
 
 const group = 'MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk';
 const carol = 'did:key:z6MkCarol';
@@ -155,16 +156,6 @@ void main() {
     expect(client.commands.last, {'command': 'call', 'to': carol, 'video': true});
   });
 
-  /// Let the app's file work, started by what was tapped, come to its end: each step ends in real time, and the
-  /// next starts when the frame is pumped.
-  Future<void> settleFiles(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
-      await tester.pumpAndSettle();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-    }
-    await tester.pumpAndSettle();
-  }
-
   testWidgets('a contact shows its initials, or the picture the user chose for it, in the contacts and the calls', (tester) async {
     expect([initialsOf('Carol Jones'), initialsOf(' bob '), initialsOf('Ana María de la Cruz'), initialsOf(null)], ['CJ', 'B', 'AC', '']);
     await open(tester, 'Contacts', size: const Size(1200, 1400));
@@ -179,7 +170,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('contact-no-picture-$carol')), findsNothing, reason: 'none to remove yet');
     await tester.tap(find.byKey(const Key('contact-picture-$carol')));
-    await settleFiles(tester);
+    await eventually(tester, () => controller.pictures.has(carol) && dir.listSync(recursive: true).whereType<File>().any((f) => f.path.contains('pictures')), what: 'the picture kept');
+    await tester.pumpAndSettle();
     expect(controller.pictures.has(carol), isTrue);
     expect(dir.listSync(recursive: true).whereType<File>().where((f) => f.path.contains('pictures')).single.readAsBytesSync(), png);
     expect(find.byKey(const Key('avatar-picture-$carol')), findsOneWidget);
@@ -199,7 +191,8 @@ void main() {
     await tester.tap(find.byKey(const Key('contact-menu-$carol')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('contact-no-picture-$carol')));
-    await settleFiles(tester);
+    await eventually(tester, () => !controller.pictures.has(carol) && shows(find.descendant(of: tile, matching: find.text('CJ'))), what: 'the picture gone, her initials back');
+    await tester.pumpAndSettle();
     expect(controller.pictures.has(carol), isFalse);
     expect(find.descendant(of: tile, matching: find.text('CJ')), findsOneWidget);
   });
