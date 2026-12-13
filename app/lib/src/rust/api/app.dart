@@ -156,6 +156,12 @@ Future<void> start({required String settings}) =>
 Future<String> command({required String command}) =>
     RustLib.instance.api.crateApiAppCommand(command: command);
 
+/// One line from Dart for the app's log: what the screens did (a setting changed, the app asked to stop), which the
+/// core cannot know, beside what the core did. Synchronous, so the line is written at the moment Dart says it,
+/// whatever the core is doing.
+void logLine({required String line}) =>
+    RustLib.instance.api.crateApiAppLogLine(line: line);
+
 /// Every change, until the app stops: one JSON object per change, `{"state": …, "change": …}`, the whole
 /// [`dsip_app::State`] after the [`dsip_app::Change`] (so Dart never applies a change itself), the first with no
 /// change.

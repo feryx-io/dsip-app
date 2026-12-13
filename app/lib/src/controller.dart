@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../l10n/app_localizations.dart';
 import 'alerts.dart';
@@ -168,7 +169,12 @@ class Controller extends ChangeNotifier {
   StreamSubscription<Update>? _updates;
 
   /// Read the settings; start the app when there are some.
+  /// Says in the app's log when the app comes to the front and leaves it: a system that holds a hidden app back
+  /// explains a step that took minutes.
+  AppLifecycleListener? _lifecycle;
+
   Future<void> load() async {
+    _lifecycle ??= AppLifecycleListener(onStateChange: (s) => client.log('app is ${s.name}'));
     alertSettings = await AlertSettings.load(store.dir);
     await pictures.load();
     await alerter?.init(openAlert);
@@ -291,10 +297,15 @@ class Controller extends ChangeNotifier {
     // one at a time: a second asked for while the app is stopped would stop the one starting
     if (restarting) return;
     restarting = true;
+    // each step with the time it took, in the app's log: where a slow restart spends its time
+    final took = Stopwatch()..start();
+    client.log('restart: begun');
     try {
       await _updates?.cancel();
       _updates = null;
+      client.log('restart: updates cancelled at ${took.elapsedMilliseconds} ms');
       await client.stop();
+      client.log('restart: stopped at ${took.elapsedMilliseconds} ms');
       state = null;
       startError = null;
       _system?.sync(const []);
@@ -309,7 +320,9 @@ class Controller extends ChangeNotifier {
       }
       await store.save(settings);
       this.settings = settings;
+      client.log('restart: settings saved at ${took.elapsedMilliseconds} ms');
       await _startOrSay(settings);
+      client.log('restart: ${startError == null ? 'started' : 'did not start'} at ${took.elapsedMilliseconds} ms');
     } finally {
       restarting = false;
       notifyListeners();
@@ -365,6 +378,7 @@ class Controller extends ChangeNotifier {
     if (s == null || inCall || restarting) return;
     // the switch stays where it was put while the app starts again, which takes a few seconds
     final chosen = settings = {...s, 'calls_from_anyone': on};
+    client.log('setting: calls from anyone ${on ? 'on' : 'off'}');
     notifyListeners();
     await restart(chosen);
   }
@@ -658,6 +672,7 @@ class Controller extends ChangeNotifier {
   void dispose() {
     _updateTimer?.cancel();
     _startRetry?.cancel();
+    _lifecycle?.dispose();
     _updates?.cancel();
     _system?.dispose();
     _opened?.cancel();

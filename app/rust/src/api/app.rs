@@ -267,7 +267,12 @@ pub async fn start(settings: String) -> anyhow::Result<()> {
     let started = crate::system::start(settings).await;
     match &started {
         Ok(()) => tracing::info!("started in {} ms", began.elapsed().as_millis()),
-        Err(e) => tracing::warn!("did not start after {} ms: {e:#}", began.elapsed().as_millis()),
+        // the files open say whether a start failed for want of one (a name lookup needs a socket)
+        Err(e) => tracing::warn!(
+            "did not start after {} ms ({} files open): {e:#}",
+            began.elapsed().as_millis(),
+            std::fs::read_dir("/proc/self/fd").map(|d| d.count()).unwrap_or(0)
+        ),
     }
     started
 }
@@ -283,6 +288,14 @@ pub async fn command(command: String) -> String {
         },
     };
     serde_json::to_string(&response).unwrap_or_default()
+}
+
+/// One line from Dart for the app's log: what the screens did (a setting changed, the app asked to stop), which the
+/// core cannot know, beside what the core did. Synchronous, so the line is written at the moment Dart says it,
+/// whatever the core is doing.
+#[flutter_rust_bridge::frb(sync)]
+pub fn log_line(line: String) {
+    tracing::info!("app: {line}");
 }
 
 /// Every change, until the app stops: one JSON object per change, `{"state": …, "change": …}`, the whole

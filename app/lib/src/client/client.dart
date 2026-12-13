@@ -89,6 +89,9 @@ abstract class Client {
 
   Future<void> stop();
 
+  /// One line for the app's log ([readLog]): what the screens did, beside what the core did.
+  void log(String line);
+
   /// This copy's version.
   String appVersion();
 

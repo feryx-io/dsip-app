@@ -101,6 +101,9 @@ class RustClient implements Client {
   Future<void> stop() => bridge.stop();
 
   @override
+  void log(String line) => bridge.logLine(line: line);
+
+  @override
   String appVersion() => update.appVersion();
 
   @override

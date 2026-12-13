@@ -115,6 +115,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(anyone().value, isTrue);
     expect(client.stops, 1, reason: 'started again once');
+    // the app's log says what was asked and each step of the restart, with the time it took
+    expect(client.logged.first, 'setting: calls from anyone on');
+    expect(client.logged.map((l) => l.replaceAll(RegExp(r' at \d+ ms$'), '')), containsAllInOrder(['restart: begun', 'restart: updates cancelled', 'restart: stopped', 'restart: settings saved', 'restart: started']));
     // and off again, the same way
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('calls-from-anyone')));
