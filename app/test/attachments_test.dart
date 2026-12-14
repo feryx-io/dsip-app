@@ -91,6 +91,17 @@ void main() {
     expect(find.byKey(const Key('open-$fileId')), findsOneWidget);
   });
 
+  testWidgets('a message of ours says how far it has got: delivered, then read', (tester) async {
+    await open(tester);
+    const mine = '01M6EKRTVG3C55DFMQ401G3MC1';
+    Icon status() => tester.widget<Icon>(find.byKey(const Key('status-$mine')));
+    expect((status().icon, status().semanticLabel), (Icons.done_all, 'Delivered'));
+    expect(find.byKey(const Key('status-$fileId')), findsNothing, reason: 'one that came in says nothing of it');
+    client.push(fixture()['state'] as Map<String, dynamic>, m['message_status'] as Map<String, dynamic>);
+    await tester.pumpAndSettle();
+    expect(status().semanticLabel, 'Read');
+  });
+
   testWidgets('a file picked is sent to the conversation open', (tester) async {
     pickToSend = () async => ('/tmp/photo.jpg', 'photo.jpg');
     await open(tester);

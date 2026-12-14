@@ -9,7 +9,8 @@
         "mine": true,
         "kind": "text",
         "text": "hello Bob",
-        "sent_at": 1793600000
+        "sent_at": 1793600000,
+        "status": "delivered"
       },
       {
         "conversation": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
@@ -76,6 +77,13 @@
     "conversation": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
     "id": "01M6EKRTVG3C55DFMQ401G3MC4",
     "path": "/home/alice/.local/share/dsip/media/01M6EKRTVG3C55DFMQ401G3MC4-plan.pdf"
+  },
+  "message_status": {
+    "change": "message_status",
+    "conversation": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
+    "statuses": {
+      "01M6EKRTVG3C55DFMQ401G3MC1": "read"
+    }
   },
   "removed": {
     "change": "removed",

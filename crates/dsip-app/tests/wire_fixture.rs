@@ -136,6 +136,7 @@ fn the_messages_the_desktop_app_reads() {
         purpose: None,
         duration_ms: None,
         session: None,
+        status: mine.then(|| "delivered".to_string()),
     };
     let file = MessageView {
         name: Some("plan.pdf".into()),
@@ -174,6 +175,8 @@ fn the_messages_the_desktop_app_reads() {
         "granted": Change::Granted { by: "did:key:z6MkBob".into() },
         "message_file": Change::MessageFile { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(), id: "01M6EKRTVG3C55DFMQ401G3MC4".into(),
                                               path: "/home/alice/.local/share/dsip/media/01M6EKRTVG3C55DFMQ401G3MC4-plan.pdf".into() },
+        "message_status": Change::MessageStatus { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(),
+                                                  statuses: [("01M6EKRTVG3C55DFMQ401G3MC1".to_string(), "read".to_string())].into() },
         "removed": Change::Removed { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(), by: "did:key:z6MkCarol".into() },
     }));
 }

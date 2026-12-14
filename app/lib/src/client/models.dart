@@ -611,6 +611,7 @@ class MessageView {
     this.purpose,
     this.durationMs,
     this.session,
+    this.status,
   });
 
   /// The conversation's group id.
@@ -643,6 +644,10 @@ class MessageView {
   /// A voicemail's call.
   final String? session;
 
+  /// How far a message sent from here has got: `pending`, `sent` (its hub took it), `delivered` (a device of theirs
+  /// has it), `read` (they said so). Null for a message that came in.
+  final String? status;
+
   /// A voice message or a voicemail: played where it is shown.
   bool get audio => kind == 'audio';
 
@@ -652,7 +657,11 @@ class MessageView {
   /// Whether it carries a file (an `image`, a `file`, or a kind with a media type).
   bool get attachment => contentType != null || kind == 'image' || kind == 'file';
 
-  MessageView withPath(String path) => MessageView(
+  MessageView withPath(String path) => _with(path: path);
+
+  MessageView withStatus(String status) => _with(status: status);
+
+  MessageView _with({String? path, String? status}) => MessageView(
     conversation: conversation,
     id: id,
     from: from,
@@ -663,10 +672,11 @@ class MessageView {
     name: name,
     contentType: contentType,
     size: size,
-    path: path,
+    path: path ?? this.path,
     purpose: purpose,
     durationMs: durationMs,
     session: session,
+    status: status ?? this.status,
   );
 
   factory MessageView.fromJson(Map<String, dynamic> j) => MessageView(
@@ -684,6 +694,7 @@ class MessageView {
     purpose: j['purpose'] as String?,
     durationMs: j['duration_ms'] as int?,
     session: j['session'] as String?,
+    status: j['status'] as String?,
   );
 }
 

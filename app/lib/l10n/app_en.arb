@@ -993,5 +993,13 @@
   "signalEncrypted": "End-to-end encrypted",
   "@signalEncrypted": {"description": "A small mark on a conversation or a call: only the people in it can read or hear it."},
   "signalRelay": "Via their relay",
-  "@signalRelay": {"description": "A small mark on a call: it was set up through the other person's relay, not this app's own. The relay's address is in its tooltip."}
+  "@signalRelay": {"description": "A small mark on a call: it was set up through the other person's relay, not this app's own. The relay's address is in its tooltip."},
+  "messagePending": "Sending",
+  "@messagePending": {"description": "Said for the clock on a message of the user's own that their mailbox service has not taken yet."},
+  "messageSent": "Sent",
+  "@messageSent": {"description": "Said for the single tick on a message of the user's own: the service has it, the other person's device may not."},
+  "messageDelivered": "Delivered",
+  "@messageDelivered": {"description": "Said for the double tick on a message of the user's own: a device of the other person has it."},
+  "messageRead": "Read",
+  "@messageRead": {"description": "Said for the lit double tick on a message of the user's own: the other person has read it, and chose to say so."}
 }

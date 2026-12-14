@@ -2400,6 +2400,30 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Via their relay'**
   String get signalRelay;
+
+  /// Said for the clock on a message of the user's own that their mailbox service has not taken yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending'**
+  String get messagePending;
+
+  /// Said for the single tick on a message of the user's own: the service has it, the other person's device may not.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get messageSent;
+
+  /// Said for the double tick on a message of the user's own: a device of the other person has it.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered'**
+  String get messageDelivered;
+
+  /// Said for the lit double tick on a message of the user's own: the other person has read it, and chose to say so.
+  ///
+  /// In en, this message translates to:
+  /// **'Read'**
+  String get messageRead;
 }
 
 class _StringsDelegate extends LocalizationsDelegate<Strings> {

@@ -314,6 +314,12 @@ pub struct MessageView {
     /// A voicemail's call: the invite's id (M§13.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// How far a message sent from this identity has got (M§9.2): `pending` (its hub has not accepted it yet), `sent`
+    /// (accepted: the service's claim, M§10.1), `delivered` (a device of another member has it, M§10.2), `read`
+    /// (another member's read watermark is at or past it, M§10.3: only from one who discloses it). None for a message
+    /// that came in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 impl MessageView {
@@ -341,6 +347,7 @@ impl MessageView {
             purpose: o["purpose"].as_str().map(String::from),
             duration_ms: o["duration_ms"].as_u64(),
             session: o["session"].as_str().map(String::from),
+            status: None,
         }
     }
 }
@@ -655,6 +662,13 @@ pub enum Change {
         /// The file.
         path: String,
     },
+    /// Messages sent from this identity got further (M§9.2): accepted by the hub, delivered, read.
+    MessageStatus {
+        /// The conversation's group id.
+        conversation: String,
+        /// Each message of ours in it that is still shown, by its id: [`MessageView::status`].
+        statuses: std::collections::BTreeMap<String, String>,
+    },
     /// The introductions waiting for an answer changed.
     Requests {
         /// All of them, as they are now.
@@ -759,7 +773,7 @@ impl State {
             Change::Voice { voice } => self.voice = voice.clone(),
             Change::Profile { profile } => self.profile = profile.clone(),
             Change::Cards { cards } => self.cards = cards.clone(),
-            Change::Message { .. } | Change::MessageFile { .. } | Change::Granted { .. } | Change::Removed { .. } | Change::Stopped => {}
+            Change::Message { .. } | Change::MessageFile { .. } | Change::MessageStatus { .. } | Change::Granted { .. } | Change::Removed { .. } | Change::Stopped => {}
         }
     }
 }

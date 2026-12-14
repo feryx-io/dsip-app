@@ -887,10 +887,36 @@ class _Bubble extends StatelessWidget {
             else
               Text(message.text ?? s.threadNotText(message.kind), style: TextStyle(color: onBubble)),
             const SizedBox(height: 2),
-            Text(
-              time,
-              key: Key('sent-${message.id}'),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: message.mine ? colors.onOutgoingMuted : scheme.onSurfaceVariant),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  time,
+                  key: Key('sent-${message.id}'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: message.mine ? colors.onOutgoingMuted : scheme.onSurfaceVariant),
+                ),
+                // how far one of ours has got (M§9.2): a clock until its hub has it, one tick sent, two delivered,
+                // two lit read
+                if (message.status case final status?) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    switch (status) {
+                      'pending' => Icons.schedule_outlined,
+                      'sent' => Icons.check,
+                      _ => Icons.done_all,
+                    },
+                    key: Key('status-${message.id}'),
+                    size: 14,
+                    color: status == 'read' ? scheme.primary : colors.onOutgoingMuted,
+                    semanticLabel: switch (status) {
+                      'pending' => s.messagePending,
+                      'sent' => s.messageSent,
+                      'delivered' => s.messageDelivered,
+                      _ => s.messageRead,
+                    },
+                  ),
+                ],
+              ],
             ),
           ],
         ),

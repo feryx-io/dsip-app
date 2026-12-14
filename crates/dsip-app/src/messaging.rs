@@ -152,7 +152,8 @@ impl Host<SqliteProvider> for AppHost {
     async fn output(&mut self, engine: &Engine<SqliteProvider>, out: Output) {
         match out {
             Output::Event(Event::Ui(Ui::Message { group, object, .. })) => {
-                let message = MessageView::of(&group, &object, &self.me, &self.media);
+                let mut message = MessageView::of(&group, &object, &self.me, &self.media);
+                message.status = statuses(engine, &group, &self.me).remove(&message.id);
                 // a deleted direct conversation is listed again when a message comes in it
                 self.app.hide(&message.conversation, false);
                 self.app.publish(Change::Message { message });
@@ -183,6 +184,13 @@ impl Host<SqliteProvider> for AppHost {
                 self.app.introduction_accepted(&by);
                 if !known {
                     self.app.publish(Change::Granted { by });
+                }
+            }
+            // M§9.2: the hub accepted one of ours, or a receipt came: how far each of ours has got
+            Output::Event(Event::Ui(Ui::Sent { group, .. } | Ui::Receipt { group, .. })) => {
+                let statuses = statuses(engine, &group, &self.me);
+                if !statuses.is_empty() {
+                    self.app.publish(Change::MessageStatus { conversation: group, statuses });
                 }
             }
             Output::Event(Event::Ui(Ui::Card { by, card, .. })) => {
@@ -223,6 +231,39 @@ impl Host<SqliteProvider> for AppHost {
 }
 
 /// Publish the conversations and requests if they changed.
+/// How far each message this identity (`me`) sent in `group` has got, by its id ([`MessageView::status`]).
+///
+/// Spec: M§9.2 (the sender's states), M§10.1 (`accepted` is the service's claim: `sent`, never delivery), M§10.2
+/// (`delivered`: a receipt from another identity; one of our own devices' says nothing of the others), M§10.3 (`read`:
+/// another identity's watermark at or past the message).
+fn statuses(engine: &Engine<SqliteProvider>, group: &str, me: &str) -> std::collections::BTreeMap<String, String> {
+    let thread = engine.thread(group);
+    let marks = engine.read_marks(group);
+    // the furthest place in the thread another member has said they read through
+    let read_through = marks
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(who, _)| who.as_str() != me)
+        .filter_map(|(_, id)| thread.iter().position(|m| m["object"]["id"] == *id))
+        .max();
+    thread
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m["mine"] == true)
+        .filter_map(|(i, m)| {
+            let delivered = m["delivered"].as_object().is_some_and(|by| by.keys().any(|who| who != me));
+            let status = match () {
+                () if m["seq"].is_null() => "pending",
+                () if read_through.is_some_and(|r| i <= r) => "read",
+                () if delivered => "delivered",
+                () => "sent",
+            };
+            Some((m["object"]["id"].as_str()?.to_string(), status.to_string()))
+        })
+        .collect()
+}
+
 fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
     let now = dsip_transport::now_s() as f64;
     let conversations: Vec<ConversationView> = engine
@@ -495,11 +536,16 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             let _ = reply.send(voicemail_offer(mx, host, &to, &reason).await);
         }
         Req::Thread { conversation, reply } => {
+            let mut statuses = statuses(mx.engine(), &conversation, &host.me);
             let messages = mx
                 .engine()
                 .thread(&conversation)
                 .iter()
-                .map(|m| MessageView::of(&conversation, &m["object"], &host.me, &host.media))
+                .map(|m| {
+                    let mut m = MessageView::of(&conversation, &m["object"], &host.me, &host.media);
+                    m.status = statuses.remove(&m.id);
+                    m
+                })
                 .collect();
             let _ = reply.send(Response::Thread { messages });
         }

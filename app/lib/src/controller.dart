@@ -440,6 +440,13 @@ class Controller extends ChangeNotifier {
           final thread = threads[c['conversation'] as String];
           final i = thread?.indexWhere((t) => t.id == c['id']) ?? -1;
           if (i >= 0) thread![i] = thread[i].withPath(c['path'] as String);
+        case 'message_status':
+          final c = u.change!;
+          final thread = threads[c['conversation'] as String];
+          final statuses = c['statuses'] as Map<String, dynamic>;
+          for (var i = 0; i < (thread?.length ?? 0); i++) {
+            if (statuses[thread![i].id] case final String status) thread[i] = thread[i].withStatus(status);
+          }
         case 'granted' || 'removed':
           notice = u.change;
         case 'history':
