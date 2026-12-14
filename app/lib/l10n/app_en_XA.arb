@@ -376,5 +376,11 @@
   "voicemailOfferTitle": "[{name} đíđñ'ţ àñšŵéŕ one ]",
   "voicemailOfferBody": "[Ĺéàṽé à ṽóíçéɱàíĺ? Úþ ţó {time}. one tw]",
   "voicemailRecord": "[Ŕéçóŕđ o]",
-  "voicemailSent": "[Ṽóíçéɱàíĺ šéñţ. one]"
+  "voicemailSent": "[Ṽóíçéɱàíĺ šéñţ. one]",
+  "dayToday": "[Ţóđàý ]",
+  "dayYesterday": "[Ýéšţéŕđàý on]",
+  "callOutgoing": "[Óúţĝóíñĝ o]",
+  "callIncoming": "[Íñçóɱíñĝ o]",
+  "signalEncrypted": "[Éñđ-ţó-éñđ éñçŕýþţéđ one ]",
+  "signalRelay": "[Ṽíà ţĥéíŕ ŕéĺàý one]"
 }

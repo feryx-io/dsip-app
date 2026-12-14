@@ -2364,6 +2364,42 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Voicemail sent.'**
   String get voicemailSent;
+
+  /// Heading over the calls made today in the call history.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get dayToday;
+
+  /// Heading over the calls made yesterday in the call history.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get dayYesterday;
+
+  /// Under a name in the call history: a call placed from this device.
+  ///
+  /// In en, this message translates to:
+  /// **'Outgoing'**
+  String get callOutgoing;
+
+  /// Under a name in the call history: a call that came in and was answered.
+  ///
+  /// In en, this message translates to:
+  /// **'Incoming'**
+  String get callIncoming;
+
+  /// A small mark on a conversation or a call: only the people in it can read or hear it.
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-end encrypted'**
+  String get signalEncrypted;
+
+  /// A small mark on a call: it was set up through the other person's relay, not this app's own. The relay's address is in its tooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Via their relay'**
+  String get signalRelay;
 }
 
 class _StringsDelegate extends LocalizationsDelegate<Strings> {

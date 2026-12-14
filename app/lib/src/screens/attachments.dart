@@ -82,27 +82,44 @@ class AttachmentView extends StatelessWidget {
     final path = m.path;
     final style = TextStyle(color: color);
     final image = m.kind == 'image' || (m.contentType?.startsWith('image/') ?? false);
-    final card = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(image ? Icons.image_outlined : Icons.insert_drive_file_outlined, color: color),
-            const SizedBox(width: 8),
-            Flexible(child: Text(name, style: style, overflow: TextOverflow.ellipsis, maxLines: 2)),
-          ],
-        ),
-        Text(path == null ? s.attachmentFetching : (m.size == null ? '' : sizeText(m.size!)), style: style.copyWith(fontSize: 12)),
-        if (path != null)
-          Wrap(
-            spacing: 4,
-            children: [
-              TextButton(key: Key('open-${m.id}'), onPressed: () => _open(context, path), child: Text(s.attachmentOpen)),
-              TextButton(key: Key('save-${m.id}'), onPressed: () => _save(context, name, path), child: Text(s.attachmentSave)),
-            ],
+    // low: the name over its size, then what can be done with it, on a surface a shade off the bubble's
+    final button = TextButton.styleFrom(
+      foregroundColor: color,
+      backgroundColor: color.withValues(alpha: 0.14),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      minimumSize: const Size(48, 36),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0),
+    );
+    final card = Container(
+      padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(image ? Icons.image_outlined : Icons.insert_drive_file_outlined, color: color, size: 20),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(name, style: style.copyWith(fontSize: 14, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis, maxLines: 1),
+                Text(
+                  path == null ? s.attachmentFetching : (m.size == null ? '' : sizeText(m.size!)),
+                  style: style.copyWith(fontSize: 12, color: color.withValues(alpha: 0.75)),
+                ),
+              ],
+            ),
           ),
-      ],
+          if (path != null) ...[
+            const SizedBox(width: 8),
+            TextButton(key: Key('open-${m.id}'), style: button, onPressed: () => _open(context, path), child: Text(s.attachmentOpen)),
+            const SizedBox(width: 4),
+            TextButton(key: Key('save-${m.id}'), style: button, onPressed: () => _save(context, name, path), child: Text(s.attachmentSave)),
+          ],
+        ],
+      ),
     );
     if (!image || path == null) return card;
     return Column(
@@ -124,6 +141,7 @@ class AttachmentView extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 4),
         card,
       ],
     );

@@ -175,8 +175,9 @@ class _HomeState extends State<Home> {
       (const Icon(Icons.contacts_outlined), s.navContacts),
       (PresenceDot(state.presence.mine ?? 'available'), s.navPresence),
       (const Icon(Icons.person_outline), s.navMe),
-      (const Icon(Icons.settings_outlined), s.navSettings),
     ];
+    // Settings is under Me: its tab is the one lit while they show
+    final lit = _tab == Tabs.settings ? Tabs.me : _tab;
     void select(int i) => setState(() => widget.controller.tab = i);
     // a call ringing here is answered from any tab: its own row, with the rest of it, is on the calls tab
     final ringing = _tab == Tabs.calls ? null : state.live.where((c) => c.ringingHere).firstOrNull;
@@ -218,7 +219,17 @@ class _HomeState extends State<Home> {
             Tabs.contacts => ContactsScreen(controller: widget.controller, state: state),
             Tabs.presence => PresenceScreen(controller: widget.controller, state: state),
             Tabs.me => MeScreen(controller: widget.controller, state: state),
-            _ => SettingsScreen(controller: widget.controller, state: state),
+            _ => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  contentPadding: const EdgeInsetsDirectional.only(start: 8, end: 16),
+                  leading: BackButton(key: const Key('settings-back'), onPressed: () => select(Tabs.me)),
+                  title: Semantics(header: true, child: Text(s.navSettings, style: Theme.of(context).textTheme.headlineSmall)),
+                ),
+                Expanded(child: SettingsScreen(controller: widget.controller, state: state)),
+              ],
+            ),
           },
         ),
       ],
@@ -228,7 +239,7 @@ class _HomeState extends State<Home> {
       return CallKeys(controller: widget.controller, state: state, child: Scaffold(
         body: SafeArea(bottom: false, child: body),
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
+          selectedIndex: lit,
           onDestinationSelected: select,
           destinations: [for (final (icon, label) in destinations) NavigationDestination(icon: icon, label: label)],
         ),
@@ -238,7 +249,7 @@ class _HomeState extends State<Home> {
       body: Row(
         children: [
           NavigationRail(
-            selectedIndex: _tab,
+            selectedIndex: lit,
             onDestinationSelected: select,
             labelType: NavigationRailLabelType.all,
             destinations: [

@@ -46,6 +46,8 @@ void main() {
     await tester.runAsync(controller.load);
     client.push(state);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
   }
@@ -224,6 +226,7 @@ void main() {
   testWidgets('a backup asks for the passphrase twice, then shows the recovery code (A6b)', (tester) async {
     await open(tester);
     await tester.ensureVisible(find.byKey(const Key('backup')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('backup')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('passphrase')), 'short');
@@ -254,6 +257,7 @@ void main() {
   /// Make a backup with [passphrase] from the settings, up to the code shown.
   Future<void> backUp(WidgetTester tester) async {
     await tester.ensureVisible(find.byKey(const Key('backup')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('backup')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('passphrase')), 'a long passphrase');

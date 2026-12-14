@@ -51,6 +51,8 @@ void main() {
 
   testWidgets('a check by hand finds nothing newer, then a release', (tester) async {
     await open(tester);
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('DSIP 0.1.0'), 300, scrollable: settingsList());
@@ -161,6 +163,8 @@ void main() {
   testWidgets('a check that fails says why', (tester) async {
     client.checkFails = Exception('no network');
     await open(tester);
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('check-updates')), 300, scrollable: settingsList());

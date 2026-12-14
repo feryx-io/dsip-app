@@ -36,6 +36,8 @@ void main() {
     await tester.runAsync(controller.load);
     client.push(fixture()['state'] as Map<String, dynamic>);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('log-save')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
@@ -69,6 +71,8 @@ void main() {
     await tester.pumpWidget(DsipApp(controller: controller));
     await tester.runAsync(controller.load);
     client.push(fixture()['state'] as Map<String, dynamic>);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Me'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();

@@ -186,6 +186,8 @@ void main() {
 
   testWidgets('alerts are on by default, turned off by kind or all at once, and kept', (tester) async {
     await open(tester);
+    await tester.tap(find.text('Me').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings').last);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('alerts-calls')), 300, scrollable: find.byType(Scrollable).first);

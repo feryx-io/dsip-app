@@ -981,5 +981,17 @@
     }
   },
   "voicemailRecord": "Record",
-  "voicemailSent": "Voicemail sent."
+  "voicemailSent": "Voicemail sent.",
+  "dayToday": "Today",
+  "@dayToday": {"description": "Heading over the calls made today in the call history."},
+  "dayYesterday": "Yesterday",
+  "@dayYesterday": {"description": "Heading over the calls made yesterday in the call history."},
+  "callOutgoing": "Outgoing",
+  "@callOutgoing": {"description": "Under a name in the call history: a call placed from this device."},
+  "callIncoming": "Incoming",
+  "@callIncoming": {"description": "Under a name in the call history: a call that came in and was answered."},
+  "signalEncrypted": "End-to-end encrypted",
+  "@signalEncrypted": {"description": "A small mark on a conversation or a call: only the people in it can read or hear it."},
+  "signalRelay": "Via their relay",
+  "@signalRelay": {"description": "A small mark on a call: it was set up through the other person's relay, not this app's own. The relay's address is in its tooltip."}
 }
