@@ -244,6 +244,8 @@ pub(crate) struct Inner {
     /// The calls' video, where there is one ([`Config::video`]).
     video: Option<video::Video>,
     messaging: std::sync::OnceLock<mpsc::UnboundedSender<messaging::Req>>,
+    /// Whether the app was started with a mailbox ([`Config::messaging`]): [`Inner::messaging`] is set once it is up.
+    messaging_wanted: bool,
     stopped: tokio::sync::watch::Sender<bool>,
     /// The identities followed, kept across restarts ([`FOLLOWING_FILE`] in the identity directory); held while
     /// writing it.
@@ -371,6 +373,7 @@ impl App {
                 grants: cfg.grants,
                 video,
                 messaging: std::sync::OnceLock::new(),
+                messaging_wanted: cfg.messaging.is_some(),
                 stopped: tokio::sync::watch::channel(false).0,
                 following_file: std::sync::Mutex::new(identity_dir.join(FOLLOWING_FILE)),
                 names_file: std::sync::Mutex::new(identity_dir.join(NAMES_FILE)),
@@ -447,8 +450,18 @@ impl App {
         let a = app.clone();
         tokio::spawn(async move {
             while let Some(g) = a.inner.phone.issued_grant().await {
-                if let Some(m) = a.inner.messaging.get() {
-                    let _ = m.send(messaging::Req::Deliver { to: g.to, grant: g.grant });
+                // one issued as the app starts (keys that rotated while it was closed) comes before messaging is up:
+                // it waits for it, since it is made once
+                let mut waited = 0;
+                while a.inner.messaging.get().is_none() && a.inner.messaging_wanted && waited < 120 {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    waited += 1;
+                }
+                match a.inner.messaging.get() {
+                    Some(m) => {
+                        let _ = m.send(messaging::Req::Deliver { to: g.to, grant: g.grant });
+                    }
+                    None => tracing::warn!("the grant with new presence keys for {} is not delivered: no mailbox to deposit it through", g.to),
                 }
             }
         });
