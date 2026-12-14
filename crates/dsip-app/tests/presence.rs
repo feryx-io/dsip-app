@@ -312,7 +312,18 @@ async fn on_automatic_a_call_shows_both_busy_until_it_ends() {
     until(&bob, "Alice on a call", |_| is(&bob, &alice_did, "busy")).await;
     tokio::time::sleep(Duration::from_secs(7)).await;
     assert!(is(&alice, &bob_did, "dnd"), "Bob's own choice stands");
+
+    // found on devices: back to automatic, the state chosen went on showing. On a call it is busy at once, and
+    // available once the call is over
+    assert_eq!(bob.command(Command::SetPresence { state: None }).await, Response::Ok);
+    until(&alice, "Bob automatic again, on a call", |_| is(&alice, &bob_did, "busy")).await;
     call(alice.command(Command::Hangup { call: None }).await);
+    until(&alice, "Bob automatic, off the call", |_| is(&alice, &bob_did, "available")).await;
+    assert_eq!(bob.command(Command::SetPresence { state: Some("offline".into()) }).await, Response::Ok);
+    until(&alice, "Bob invisible", |_| is(&alice, &bob_did, "offline")).await;
+    assert_eq!(bob.command(Command::SetPresence { state: None }).await, Response::Ok);
+    until(&alice, "Bob automatic again", |_| is(&alice, &bob_did, "available")).await;
+    assert_eq!(bob.state().presence.mine, None);
     alice.stop().await;
     bob.stop().await;
     let _ = std::fs::remove_dir_all(&dir);

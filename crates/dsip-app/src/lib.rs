@@ -658,11 +658,15 @@ impl App {
                 if let Some(s) = state.as_deref().filter(|s| !PRESENCE_STATES.contains(s)) {
                     return Response::error(format!("{s}: one of {}", PRESENCE_STATES.join(", ")));
                 }
-                self.inner.phone.set_presence(state.as_deref());
+                let automatic = state.is_none();
+                if let Some(s) = state.as_deref() {
+                    self.inner.phone.set_presence(Some(s));
+                }
                 self.publish(Change::MyPresence { state });
-                // back to automatic during a call: busy again
                 self.inner.auto_busy.store(false, Ordering::SeqCst);
-                self.auto_presence();
+                if automatic {
+                    self.say_automatic();
+                }
                 Response::Ok
             }
             Command::WatchPresence { identity } => {
@@ -908,6 +912,21 @@ impl App {
             (true, false) => self.inner.phone.set_presence(Some("available")),
             _ => {}
         }
+    }
+
+    /// Back to automatic from a state the user chose: say what automatic shows now, `busy` on a call and `available`
+    /// otherwise.
+    ///
+    /// Spec: P§3, P§8. Impl: found on devices: publishing nothing left the record of the state chosen standing for its
+    /// lifetime, so a watcher went on seeing it (invisible, most plainly). As after a call ([`Self::auto_presence`]),
+    /// automatic is said by a record.
+    fn say_automatic(&self) {
+        let on_call = {
+            let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.calls.values().any(|c| matches!(c.state, CallState::Answered { .. }))
+        };
+        self.inner.auto_busy.store(on_call, Ordering::SeqCst);
+        self.inner.phone.set_presence(Some(if on_call { "busy" } else { "available" }));
     }
 
     /// Start recording to a new file in [`RECORDINGS_DIR`]; a recording not taken before is dropped.
