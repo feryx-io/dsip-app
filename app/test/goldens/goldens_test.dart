@@ -48,6 +48,8 @@ void main() {
   setUpAll(() async {
     await loadFonts();
     useTolerantGoldens();
+    // the same picture in every time zone
+    timesInUtc = true;
     // light and dark are both drawn: the app follows the test's brightness here
     DsipApp.themeMode = ThemeMode.system;
   });

@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
 import '../theme.dart';
+import '../when.dart';
 import 'address.dart';
 import 'attachments.dart';
 import 'avatar.dart';
@@ -797,7 +798,7 @@ class _Bubble extends StatelessWidget {
     final onBubble = message.mine ? colors.onOutgoing : scheme.onSurface;
     // when it was sent, small, under it
     final l = MaterialLocalizations.of(context);
-    final sent = DateTime.fromMillisecondsSinceEpoch(message.sentAt * 1000);
+    final sent = shownTime(message.sentAt);
     final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(sent), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
     // one node per bubble, its bounds the bubble's: a screen reader reads each message on its own
     final bubble = Semantics(
