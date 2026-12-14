@@ -94,7 +94,7 @@ class _CallsScreenState extends State<CallsScreen> {
         IconButton(
           key: Key('call-back-${c.session}'),
           tooltip: s.callBack,
-          icon: const Icon(Icons.call),
+          icon: const Icon(Icons.call_outlined),
           onPressed: () => placeCall(widget.controller, c.peer),
         ),
         // audio or video, whichever the call was; on a phone's width the video one is in the menu
@@ -102,7 +102,7 @@ class _CallsScreenState extends State<CallsScreen> {
           IconButton(
             key: Key('call-back-video-${c.session}'),
             tooltip: s.callBackVideo,
-            icon: const Icon(Icons.videocam),
+            icon: const Icon(Icons.videocam_outlined),
             onPressed: () => placeCall(widget.controller, c.peer, video: true),
           ),
         PopupMenuButton<String>(
@@ -144,7 +144,7 @@ class _CallsScreenState extends State<CallsScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            FilledButton.icon(onPressed: _call, icon: const Icon(Icons.call), label: Text(s.callButton)),
+            FilledButton.icon(onPressed: _call, icon: const Icon(Icons.call_outlined), label: Text(s.callButton)),
             if (widget.state.video) ...[
               const SizedBox(width: 8),
               // on a phone's width the address keeps its room: the camera alone says what it is
@@ -153,13 +153,13 @@ class _CallsScreenState extends State<CallsScreen> {
                   key: const Key('video-call'),
                   tooltip: s.callVideoButton,
                   onPressed: () => _call(video: true),
-                  icon: const Icon(Icons.videocam),
+                  icon: const Icon(Icons.videocam_outlined),
                 )
               else
                 OutlinedButton.icon(
                   key: const Key('video-call'),
                   onPressed: () => _call(video: true),
-                  icon: const Icon(Icons.videocam),
+                  icon: const Icon(Icons.videocam_outlined),
                   label: Text(s.callVideoButton),
                 ),
             ],
@@ -340,7 +340,7 @@ class _LiveCall extends StatelessWidget {
               runSpacing: 8,
               children: call.ringingHere
                   ? [
-                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call), label: Text(s.callAnswer))),
+                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(s.callAnswer))),
                       keyed('Backspace', OutlinedButton.icon(onPressed: () => act('decline'), icon: const Icon(Icons.call_end), label: Text(s.callDecline))),
                     ]
                   : [
@@ -356,7 +356,7 @@ class _LiveCall extends StatelessWidget {
                       if (call.state.answered)
                         keyed('M', OutlinedButton.icon(
                           onPressed: () => act(call.muted ? 'unmute' : 'mute'),
-                          icon: Icon(call.muted ? Icons.mic : Icons.mic_off),
+                          icon: Icon(call.muted ? Icons.mic_none : Icons.mic_off),
                           label: Text(call.muted ? s.callUnmute : s.callMute),
                         )),
                       // an audio call, where the app has video: ask the far end to add it (asking for the camera
@@ -370,14 +370,14 @@ class _LiveCall extends StatelessWidget {
                                   await controller.mobile?.requestCamera();
                                   controller.run({'command': 'add_video', 'call': call.id});
                                 },
-                          icon: const Icon(Icons.videocam),
+                          icon: const Icon(Icons.videocam_outlined),
                           label: Text(call.videoAsked ? s.callVideoAsked : s.callAddVideo),
                         ),
                       if (call.video && call.state.answered)
                         OutlinedButton.icon(
                           key: Key('camera-${call.id}'),
                           onPressed: () => controller.run({'command': 'camera', 'call': call.id, 'on': !call.camera}),
-                          icon: Icon(call.camera ? Icons.videocam_off : Icons.videocam),
+                          icon: Icon(call.camera ? Icons.videocam_off_outlined : Icons.videocam_outlined),
                           label: Text(call.camera ? s.callCameraOff : s.callCameraOn),
                         ),
                       if (controller.system case final system?) AudioRouteButton(system: system),

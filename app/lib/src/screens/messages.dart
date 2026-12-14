@@ -4,6 +4,8 @@ import 'package:flutter/semantics.dart';
 import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
+import '../theme.dart';
+import '../when.dart';
 import 'address.dart';
 import 'attachments.dart';
 import 'avatar.dart';
@@ -165,9 +167,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton.tonalIcon(onPressed: _introduce, icon: const Icon(Icons.waving_hand), label: Text(s.actionIntroduce)),
-                    OutlinedButton.icon(onPressed: _newMessage, icon: const Icon(Icons.edit), label: Text(s.actionNewMessage)),
-                    OutlinedButton.icon(onPressed: _newGroup, icon: const Icon(Icons.group_add), label: Text(s.actionNewGroup)),
+                    FilledButton.tonalIcon(onPressed: _introduce, icon: const Icon(Icons.waving_hand_outlined), label: Text(s.actionIntroduce)),
+                    OutlinedButton.icon(onPressed: _newMessage, icon: const Icon(Icons.edit_outlined), label: Text(s.actionNewMessage)),
+                    OutlinedButton.icon(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined), label: Text(s.actionNewGroup)),
                   ],
                 ),
               ),
@@ -231,7 +233,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       name: widget.state.names[peer],
                       cardPicture: widget.state.cards[peer]?.picture,
                     ),
-                    null => Icon(x.kind == 'group' ? Icons.group : Icons.person),
+                    null => Icon(x.kind == 'group' ? Icons.group_outlined : Icons.person_outline),
                   },
                   title: Text(_title(s, x, widget.state)),
                   subtitle: x.pending > 0 ? Text(s.conversationPending(x.pending)) : null,
@@ -456,14 +458,14 @@ class _ThreadState extends State<_Thread> {
                       IconButton(
                         key: const Key('call-thread'),
                         tooltip: s.contactCall,
-                        icon: const Icon(Icons.call),
+                        icon: const Icon(Icons.call_outlined),
                         onPressed: () => _call(peer),
                       ),
                     if (peer != null && widget.state.video)
                       IconButton(
                         key: const Key('video-thread'),
                         tooltip: s.callVideoButton,
-                        icon: const Icon(Icons.videocam),
+                        icon: const Icon(Icons.videocam_outlined),
                         onPressed: () => _call(peer, video: true),
                       ),
                     // on a phone's width the rest is in a menu: the name keeps its room
@@ -479,7 +481,7 @@ class _ThreadState extends State<_Thread> {
                         IconButton(
                           key: const Key('copy-thread'),
                           tooltip: s.copyAddress,
-                          icon: const Icon(Icons.copy),
+                          icon: const Icon(Icons.copy_outlined),
                           onPressed: () => copyAddress(context, peer),
                         ),
                       IconButton(
@@ -507,11 +509,11 @@ class _ThreadState extends State<_Thread> {
               : Wrap(
                   spacing: 4,
                   children: [
-                    IconButton(tooltip: s.threadAddMember, icon: const Icon(Icons.person_add), onPressed: _add),
+                    IconButton(tooltip: s.threadAddMember, icon: const Icon(Icons.person_add_outlined), onPressed: _add),
                     PopupMenuButton<String>(
                       key: const Key('members'),
                       tooltip: s.threadMembers,
-                      icon: const Icon(Icons.group),
+                      icon: const Icon(Icons.group_outlined),
                       itemBuilder: (_) => [
                         for (final m in x.members.where((m) => m != me))
                           PopupMenuItem(value: m, child: Text('${s.threadRemove} ${widget.state.nameOf(m)}')),
@@ -608,18 +610,18 @@ class _ThreadState extends State<_Thread> {
               IconButton(
                 key: const Key('record'),
                 tooltip: s.voiceRecord,
-                icon: const Icon(Icons.mic),
+                icon: const Icon(Icons.mic_none),
                 onPressed: _sending == null && recording == null && !widget.controller.inCall ? _record : null,
               ),
               Expanded(
                 child: TextField(
                   key: const Key('compose'),
                   controller: _text,
-                  decoration: InputDecoration(hintText: s.messageHint),
+                  decoration: composeDecoration(s.messageHint),
                   onSubmitted: (_) => _send(),
                 ),
               ),
-              IconButton(tooltip: s.send, icon: const Icon(Icons.send), onPressed: _send),
+              IconButton(tooltip: s.send, icon: const Icon(Icons.send_outlined), onPressed: _send),
             ],
           ),
         ),
@@ -718,14 +720,14 @@ class _DraftState extends State<_Draft> {
               IconButton(
                 key: const Key('call-thread'),
                 tooltip: s.contactCall,
-                icon: const Icon(Icons.call),
+                icon: const Icon(Icons.call_outlined),
                 onPressed: () => _call(),
               ),
               if (widget.state.video)
                 IconButton(
                   key: const Key('video-thread'),
                   tooltip: s.callVideoButton,
-                  icon: const Icon(Icons.videocam),
+                  icon: const Icon(Icons.videocam_outlined),
                   onPressed: () => _call(video: true),
                 ),
             ],
@@ -748,11 +750,11 @@ class _DraftState extends State<_Draft> {
                   key: const Key('compose'),
                   controller: _text,
                   autofocus: true,
-                  decoration: InputDecoration(hintText: s.messageHint),
+                  decoration: composeDecoration(s.messageHint),
                   onSubmitted: (_) => _send(),
                 ),
               ),
-              IconButton(tooltip: s.send, icon: const Icon(Icons.send), onPressed: _send),
+              IconButton(tooltip: s.send, icon: const Icon(Icons.send_outlined), onPressed: _send),
             ],
           ),
         ),
@@ -792,7 +794,12 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final onBubble = message.mine ? scheme.onPrimaryContainer : scheme.onSurface;
+    final colors = FeryxColors.of(context);
+    final onBubble = message.mine ? colors.onOutgoing : scheme.onSurface;
+    // when it was sent, small, under it
+    final l = MaterialLocalizations.of(context);
+    final sent = shownTime(message.sentAt);
+    final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(sent), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
     // one node per bubble, its bounds the bubble's: a screen reader reads each message on its own
     final bubble = Semantics(
         container: true,
@@ -801,13 +808,13 @@ class _Bubble extends StatelessWidget {
         onLongPress: onDelete,
         onSecondaryTap: onDelete,
         child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
         // a bubble is a tap target too (its long press deletes it): at least 48 high
         constraints: const BoxConstraints(maxWidth: 480, minHeight: 48),
         decoration: BoxDecoration(
-          color: message.mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
+          color: message.mine ? colors.outgoing : colors.incoming,
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,13 +827,19 @@ class _Bubble extends StatelessWidget {
               AttachmentView(message: message, color: onBubble)
             else
               Text(message.text ?? s.threadNotText(message.kind), style: TextStyle(color: onBubble)),
+            const SizedBox(height: 2),
+            Text(
+              time,
+              key: Key('sent-${message.id}'),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: message.mine ? colors.onOutgoingMuted : scheme.onSurfaceVariant),
+            ),
           ],
         ),
       ),
       ),
     );
     final who = Padding(
-      padding: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.only(top: 6),
       child: SizedBox(width: 32, child: avatar),
     );
     return Row(

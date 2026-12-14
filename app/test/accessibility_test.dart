@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:dsip_app/src/app.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/settings.dart';
+import 'package:dsip_app/src/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,12 +48,17 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
-  setUpAll(loadFonts);
+  setUpAll(() async {
+    await loadFonts();
+    // light and dark are both checked: the app follows the test's brightness here
+    DsipApp.themeMode = ThemeMode.system;
+  });
+  tearDownAll(() => DsipApp.themeMode = ThemeMode.dark);
 
-  // the app's theme, as app.dart makes it: a teal seed, light and dark
+  // the app's theme, as app.dart makes it (theme.dart), light and dark
   for (final brightness in Brightness.values) {
     test("the theme's text colours meet AA (4.5:1), ${brightness.name}", () {
-      final c = ThemeData(colorSchemeSeed: Colors.teal, brightness: brightness).colorScheme;
+      final c = feryxTheme(brightness).colorScheme;
       final pairs = {
         'text on the surface': (c.onSurface, c.surface),
         'secondary text on the surface': (c.onSurfaceVariant, c.surface),

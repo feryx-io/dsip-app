@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
+import '../theme.dart';
 import 'form_dialog.dart';
 import 'name_dialog.dart';
 
@@ -86,7 +87,7 @@ class PresenceScreen extends StatelessWidget {
             Expanded(child: Text(s.presenceFollowing, style: Theme.of(context).textTheme.titleMedium)),
             FilledButton.tonalIcon(
               onPressed: () => _follow(context),
-              icon: const Icon(Icons.person_add),
+              icon: const Icon(Icons.person_add_outlined),
               label: Text(s.presenceFollow),
             ),
           ],
@@ -155,9 +156,9 @@ class PresenceDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (state) {
-      'available' => Colors.green,
-      'busy' || 'dnd' => Colors.red,
-      'away' => Colors.amber,
+      'available' => FeryxColors.of(context).online,
+      'busy' || 'dnd' => FeryxColors.of(context).busy,
+      'away' => FeryxColors.of(context).away,
       _ => Theme.of(context).colorScheme.outline,
     };
     return Icon(

@@ -70,7 +70,7 @@ class ContactsScreen extends StatelessWidget {
           child: FilledButton.tonalIcon(
             key: const Key('contact-add'),
             onPressed: () => _add(context),
-            icon: const Icon(Icons.person_add),
+            icon: const Icon(Icons.person_add_outlined),
             label: Text(s.contactAdd),
           ),
         ),
@@ -117,7 +117,7 @@ class ContactsScreen extends StatelessWidget {
                 IconButton(
                   key: Key('contact-call-$did'),
                   tooltip: s.contactCall,
-                  icon: const Icon(Icons.call),
+                  icon: const Icon(Icons.call_outlined),
                   onPressed: () => _call(did),
                 ),
                 // audio or video; on a phone's width the video call is in the menu
@@ -125,14 +125,14 @@ class ContactsScreen extends StatelessWidget {
                   IconButton(
                     key: Key('contact-video-$did'),
                     tooltip: s.callVideoButton,
-                    icon: const Icon(Icons.videocam),
+                    icon: const Icon(Icons.videocam_outlined),
                     onPressed: () => _call(did, video: true),
                   ),
                 if (state.messaging.mailbox != null)
                   IconButton(
                     key: Key('contact-message-$did'),
                     tooltip: s.contactMessage,
-                    icon: const Icon(Icons.chat_outlined),
+                    icon: const Icon(Icons.chat_bubble_outline),
                     onPressed: () => _message(context, did, name),
                   ),
                 PopupMenuButton<String>(
