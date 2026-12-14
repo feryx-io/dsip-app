@@ -363,8 +363,14 @@ abstract class Strings {
   /// No description provided for @firstRunHintsBad.
   ///
   /// In en, this message translates to:
-  /// **'Enter a hints node address starting with https:// or http://.'**
+  /// **'Enter a hints node address starting with https://.'**
   String get firstRunHintsBad;
+
+  /// No description provided for @firstRunHintsPlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Use an https:// address. Over http://, anyone on the network can see whom you look up; it is accepted only for a node on your own network.'**
+  String get firstRunHintsPlain;
 
   /// No description provided for @firstRunHintsHint.
   ///

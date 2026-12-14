@@ -397,10 +397,25 @@ class _FirstRunState extends State<FirstRun> {
   }
 }
 
-/// Whether `v` will do as the hints node: an http(s) address, and present whenever there is a mailbox, since a contact
+/// Whether `v` will do as the hints node: an https address, and present whenever there is a mailbox, since a contact
 /// finds a did:dsip identity's mailbox only through its hint (core §8.3), and with none the messages go nowhere.
+/// Plain http is taken only for a node on this machine or this network ([plainHttpIsLocal]): across the internet it
+/// shows anyone on the path whom this device looks up.
 String? hintsCheck(Strings s, String? v, {required String? mailbox}) {
   final h = (v ?? '').trim();
   if (h.isEmpty) return mailbox == null ? null : s.firstRunHintsNeeded;
-  return h.startsWith('https://') || h.startsWith('http://') ? null : s.firstRunHintsBad;
+  if (h.startsWith('https://')) return null;
+  if (!h.startsWith('http://')) return s.firstRunHintsBad;
+  return plainHttpIsLocal(h) ? null : s.firstRunHintsPlain;
+}
+
+/// Whether the http address `url` names this machine or a private network: `localhost`, a loopback address, or an
+/// address in 10/8, 172.16/12 or 192.168/16.
+bool plainHttpIsLocal(String url) {
+  final host = Uri.tryParse(url)?.host ?? '';
+  if (host == 'localhost' || host == '::1') return true;
+  final p = host.split('.').map(int.tryParse).toList();
+  if (p.length != 4 || p.any((n) => n == null || n < 0 || n > 255)) return false;
+  final a = p[0]!, b = p[1]!;
+  return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
 }
