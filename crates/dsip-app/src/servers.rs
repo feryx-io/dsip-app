@@ -102,6 +102,24 @@ pub async fn fetch(domain: &str, ca_pem: Option<&[u8]>) -> Result<Servers, Error
     Ok(servers)
 }
 
+/// Whether the http address `url` names this machine or a private network: `localhost`, a loopback address, or an
+/// address in 10/8, 172.16/12 or 192.168/16.
+pub fn plain_http_is_local(url: &str) -> bool {
+    let rest = url.strip_prefix("http://").unwrap_or(url);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if let Some(v6) = authority.strip_prefix('[') {
+        return v6.split(']').next() == Some("::1");
+    }
+    let host = authority.rsplit_once(':').map_or(authority, |(h, _)| h);
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => ip.is_loopback() || ip.is_private(),
+        Err(_) => false,
+    }
+}
+
 impl Servers {
     /// Whether the list is one this app can use: its version, a relay at least, and every address of its kind.
     pub fn check(&self) -> Result<(), Error> {
@@ -121,6 +139,10 @@ impl Servers {
         all("mailbox", self.mailboxes.iter().map(|m| &m.uri), &["wss://"])?;
         all("mailbox DID", self.mailboxes.iter().map(|m| &m.did), &["did:"])?;
         all("hints node", &self.hints_nodes, &["https://", "http://"])?;
+        // plain http shows anyone on the path whom a device looks up: only for a node on this machine or network
+        if let Some(x) = self.hints_nodes.iter().find(|x| x.starts_with("http://") && !plain_http_is_local(x)) {
+            return Err(bad(format!("hints node {x:?} is plain http across the internet: it must be https")));
+        }
         all("STUN server", &self.stun, &["stun:", "stuns:"])
     }
 
@@ -202,6 +224,22 @@ mod tests {
         let mut l = list();
         l.stun = vec!["turn.feryx.io".into()];
         assert!(l.check().is_err());
+    }
+
+    #[test]
+    fn a_hints_node_over_plain_http_is_taken_only_on_this_machine_or_network() {
+        for local in ["http://localhost:8090", "http://127.0.0.1:8090", "http://192.168.1.20:8090/", "http://10.0.0.5", "http://172.16.0.1:8090", "http://[::1]:8090"] {
+            assert!(plain_http_is_local(local), "{local}");
+            let mut l = list();
+            l.hints_nodes = vec![local.into()];
+            l.check().unwrap();
+        }
+        for far in ["http://203.0.113.7:8090", "http://172.32.0.1", "http://hints.feryx.io", "http://localhost.example.com", "http://1.2.3"] {
+            assert!(!plain_http_is_local(far), "{far}");
+            let mut l = list();
+            l.hints_nodes = vec![far.into()];
+            assert!(l.check().unwrap_err().to_string().contains("must be https"), "{far}");
+        }
     }
 
     #[test]
