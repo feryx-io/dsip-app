@@ -227,6 +227,13 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     })
     .await;
     assert_eq!((m.from.as_str(), m.text.as_deref(), m.conversation.as_str()), (alice_did.as_str(), Some("found you"), conversation.as_str()));
+    assert_eq!(m.status, None, "how far it got is the sender's to know");
+    // M§9.2: Alice is told when Bob's device has it (his receipt, M§10.2), and her thread says so from then on
+    next(&mut a_changes, "Alice's message, delivered", |c| match c {
+        Change::MessageStatus { conversation: x, statuses } if *x == conversation && statuses.get(&m.id).map(String::as_str) == Some("delivered") => Some(()),
+        _ => None,
+    })
+    .await;
     until(&bob, "Bob's conversation", |s| s.messaging.conversations.iter().any(|c| c.group == conversation && c.peer.as_deref() == Some(&alice_did))).await;
 
     // and answers in it
@@ -249,6 +256,7 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     let messages = thread(&alice, &conversation).await;
     let texts: Vec<_> = messages.iter().map(|m| (m.mine, m.text.clone().unwrap_or_default())).collect();
     assert_eq!(texts, vec![(true, "found you".to_string()), (false, "hi Alice".to_string())]);
+    assert_eq!((messages[0].status.as_deref(), messages[1].status.as_deref()), (Some("delivered"), None));
 
     // a file: sealed, uploaded to Alice's mailbox, sent; Bob's app fetches it, decrypts it and says where it is
     let file = dir.join("plan.pdf");

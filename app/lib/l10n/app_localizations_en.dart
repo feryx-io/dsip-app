@@ -1366,6 +1366,18 @@ class StringsEn extends Strings {
 
   @override
   String get signalRelay => 'Via their relay';
+
+  @override
+  String get messagePending => 'Sending';
+
+  @override
+  String get messageSent => 'Sent';
+
+  @override
+  String get messageDelivered => 'Delivered';
+
+  @override
+  String get messageRead => 'Read';
 }
 
 /// The translations for English (`en_XA`).
@@ -2744,4 +2756,16 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get signalRelay => '[Ṽíà ţĥéíŕ ŕéĺàý one]';
+
+  @override
+  String get messagePending => '[Šéñđíñĝ o]';
+
+  @override
+  String get messageSent => '[Šéñţ ]';
+
+  @override
+  String get messageDelivered => '[Đéĺíṽéŕéđ on]';
+
+  @override
+  String get messageRead => '[Ŕéàđ ]';
 }
