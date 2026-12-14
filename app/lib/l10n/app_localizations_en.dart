@@ -1348,6 +1348,24 @@ class StringsEn extends Strings {
 
   @override
   String get voicemailSent => 'Voicemail sent.';
+
+  @override
+  String get dayToday => 'Today';
+
+  @override
+  String get dayYesterday => 'Yesterday';
+
+  @override
+  String get callOutgoing => 'Outgoing';
+
+  @override
+  String get callIncoming => 'Incoming';
+
+  @override
+  String get signalEncrypted => 'End-to-end encrypted';
+
+  @override
+  String get signalRelay => 'Via their relay';
 }
 
 /// The translations for English (`en_XA`).
@@ -2708,4 +2726,22 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get voicemailSent => '[Ṽóíçéɱàíĺ šéñţ. one]';
+
+  @override
+  String get dayToday => '[Ţóđàý ]';
+
+  @override
+  String get dayYesterday => '[Ýéšţéŕđàý on]';
+
+  @override
+  String get callOutgoing => '[Óúţĝóíñĝ o]';
+
+  @override
+  String get callIncoming => '[Íñçóɱíñĝ o]';
+
+  @override
+  String get signalEncrypted => '[Éñđ-ţó-éñđ éñçŕýþţéđ one ]';
+
+  @override
+  String get signalRelay => '[Ṽíà ţĥéíŕ ŕéĺàý one]';
 }

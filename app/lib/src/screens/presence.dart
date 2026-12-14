@@ -150,8 +150,9 @@ String presenceExplained(Strings s, String? mine) => switch (mine) {
 
 /// A presence state as a coloured dot; hollow when unknown.
 class PresenceDot extends StatelessWidget {
-  const PresenceDot(this.state, {super.key});
+  const PresenceDot(this.state, {super.key, this.size = 16});
   final String? state;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +165,7 @@ class PresenceDot extends StatelessWidget {
     return Icon(
       state == null || state == 'offline' ? Icons.circle_outlined : Icons.circle,
       color: color,
-      size: 16,
+      size: size,
       semanticLabel: state,
     );
   }

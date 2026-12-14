@@ -50,6 +50,8 @@ void main() {
     useTolerantGoldens();
     // the same picture in every time zone
     timesInUtc = true;
+    // the day after the fixture's calls: they are under Yesterday whenever this runs
+    clock = () => DateTime.utc(2026, 11, 10, 12);
     // light and dark are both drawn: the app follows the test's brightness here
     DsipApp.themeMode = ThemeMode.system;
   });
@@ -133,7 +135,7 @@ void main() {
 
     testWidgets('me, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'me', tab: 'Me'));
 
-    testWidgets('settings, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'settings', tab: 'Settings'));
+    testWidgets('settings, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'settings', tab: 'Me', arrange: (t) => t.tap(find.byKey(const Key('open-settings')))));
 
     testWidgets('an update, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) async {
       await shot(

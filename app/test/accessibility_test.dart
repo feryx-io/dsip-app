@@ -31,8 +31,13 @@ final screens = <(String, String?, Future<void> Function(WidgetTester)?, bool)>[
   ('contacts', 'Contacts', null, true),
   ('presence', 'Presence', null, true),
   ('me', 'Me', null, true),
-  ('settings', 'Settings', null, true),
+  ('settings', 'Me', _openSettings, true),
 ];
+
+Future<void> _openSettings(WidgetTester t) async {
+  await t.tap(find.byKey(const Key('open-settings')));
+  await t.pumpAndSettle();
+}
 
 /// Open the fixture's conversation: scrolled to first, as at twice the text size the request above it fills the list.
 Future<void> _openConversation(WidgetTester t) async {

@@ -7,6 +7,7 @@ import '../client/models.dart';
 import '../controller.dart';
 import '../mobile/calls.dart';
 import '../mobile/platform.dart';
+import '../theme.dart';
 import '../when.dart';
 import 'address.dart';
 import 'avatar.dart';
@@ -53,13 +54,26 @@ class _CallsScreenState extends State<CallsScreen> {
     await widget.controller.run({'command': 'clear_history'});
   }
 
-  /// When [c] ended, as the locale writes a date and a time.
-  String _when(BuildContext context, CallRecord c) {
-    final l = MaterialLocalizations.of(context);
-    final at = shownTime(c.endedAt);
-    final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
-    return '${l.formatShortDate(at)} $time';
-  }
+  /// The time of day [c] ended, as the locale writes it.
+  String _time(BuildContext context, CallRecord c) => MaterialLocalizations.of(context).formatTimeOfDay(
+    TimeOfDay.fromDateTime(shownTime(c.endedAt)),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+
+  /// The day [c] ended, as the heading over that day's calls: today, yesterday, or the date.
+  String _day(BuildContext context, Strings s, CallRecord c) => switch (daysAgo(c.endedAt)) {
+    0 => s.dayToday,
+    1 => s.dayYesterday,
+    _ => MaterialLocalizations.of(context).formatMediumDate(shownTime(c.endedAt)),
+  };
+
+  /// Call [c] in a few words, under the name: which way it went, video if it was, how long, and when.
+  String _summary(BuildContext context, Strings s, CallRecord c) => [
+    c.missed ? s.callMissed : (c.direction == Direction.incoming ? s.callIncoming : s.callOutgoing),
+    if (c.video) s.callKindVideo,
+    if (c.durationS case final d?) lasted(d),
+    _time(context, c),
+  ].join(' · ');
 
   /// [seconds] as minutes and seconds, with hours when there are any: 2:05, 1:02:05.
   static String lasted(int seconds) {
@@ -90,12 +104,6 @@ class _CallsScreenState extends State<CallsScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-        ),
-        IconButton(
-          key: Key('call-back-${c.session}'),
-          tooltip: s.callBack,
-          icon: const Icon(Icons.call_outlined),
-          onPressed: () => placeCall(widget.controller, c.peer),
         ),
         // audio or video, whichever the call was; on a phone's width the video one is in the menu
         if (widget.state.video && roomForVideoButton(context))
@@ -176,14 +184,25 @@ class _CallsScreenState extends State<CallsScreen> {
               TextButton(key: const Key('calls-clear'), onPressed: _clear, child: Text(s.callsClear)),
             ],
           ),
-          for (final c in ended) ...[
-            // one line a call: who, which way it went, and when; pressed, it opens to the rest
+          for (final (i, c) in ended.indexed) ...[
+            // the calls of one day under its name
+            if (i == 0 || daysAgo(ended[i - 1].endedAt) != daysAgo(c.endedAt))
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 4),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    _day(context, s, c),
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+            // a call: who, and under the name which way it went, how long and when; pressed, it opens to the rest
             Semantics(
               expanded: _open == c.session,
               child: ListTile(
                 key: Key('history-${c.session}'),
                 contentPadding: EdgeInsets.zero,
-                dense: true,
                 onTap: () => setState(() => _open = _open == c.session ? null : c.session),
                 leading: Avatar(
                   controller: widget.controller,
@@ -191,25 +210,34 @@ class _CallsScreenState extends State<CallsScreen> {
                   name: widget.state.names[c.peer] ?? c.peerName,
                   cardPicture: widget.state.cards[c.peer]?.picture,
                 ),
-                title: Row(
+                title: Text(widget.state.nameOf(c.peer, offered: c.peerName), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Row(
                   children: [
-                    Icon(
-                      c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
-                      size: 18,
-                      color: c.missed ? Theme.of(context).colorScheme.error : null,
-                      semanticLabel: c.missed ? s.callMissed : null,
+                    ExcludeSemantics(
+                      child: Icon(
+                        c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
+                        size: 16,
+                        color: c.missed ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        widget.state.nameOf(c.peer, offered: c.peerName),
-                        style: Theme.of(context).textTheme.bodyLarge,
+                        _summary(context, s, c),
+                        key: Key('history-summary-${c.session}'),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
                       ),
                     ),
                   ],
                 ),
-                trailing: Text(_when(context, c), style: Theme.of(context).textTheme.bodySmall),
+                trailing: IconButton(
+                  key: Key('call-back-${c.session}'),
+                  tooltip: s.callBack,
+                  icon: const Icon(Icons.call_outlined),
+                  onPressed: () => placeCall(widget.controller, c.peer),
+                ),
               ),
             ),
             if (_open == c.session) _details(context, s, c),
@@ -280,23 +308,20 @@ class _LiveCall extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Announced('${_status(s)}: $name', child: Text(_status(s))),
+                // what the call's own state says of it: its media encrypted between the two apps, with post-quantum
+                // keys, the signalling through a relay
+                if (call.encryption != null)
+                  Signal(key: Key('call-e2e-${call.id}'), icon: Icons.lock_outline, label: s.signalEncrypted, good: true),
                 if (call.pqMedia)
-                  Row(
-                    key: Key('call-pq-${call.id}'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ExcludeSemantics(child: Icon(Icons.enhanced_encryption_outlined, size: 14, color: Theme.of(context).colorScheme.primary)),
-                      const SizedBox(width: 4),
-                      Flexible(child: Text(s.callPqMedia, style: Theme.of(context).textTheme.bodySmall)),
-                    ],
-                  ),
+                  Signal(key: Key('call-pq-${call.id}'), icon: Icons.enhanced_encryption_outlined, label: s.callPqMedia, good: true),
+                if (call.via case final via?)
+                  Signal(key: Key('call-via-${call.id}'), icon: Icons.hub_outlined, label: s.signalRelay, tooltip: s.callVia(via)),
               ],
             ),
             if (call.state.answered && !call.media) Text(s.callNoSound, style: Theme.of(context).textTheme.bodySmall),
             // what encrypts the call's sound and picture, as the two apps agreed it, once the keys are in
             if (call.encryption case final e?)
               Text(s.callEncryption(e.cipher, e.exchange), key: Key('call-encryption-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
-            if (call.via != null) Text(s.callVia(call.via!), style: Theme.of(context).textTheme.bodySmall),
             if (call.error != null) Text(call.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             // where the call's sound stops on this device, when a stage stalls or fails
             if (call.sound case final n? when n.troubled) ...[

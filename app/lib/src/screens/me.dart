@@ -62,6 +62,15 @@ class MeScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         Text(state.me.displayName, style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        ListTile(
+          key: const Key('open-settings'),
+          leading: const Icon(Icons.settings_outlined),
+          title: Text(s.navSettings),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => controller.showTab(Tabs.settings),
+        ),
+        const Divider(),
         row(s.meIdentity, state.me.identity, copy: true),
         row(s.meDevice, state.me.device),
         row(s.meRelay, state.relay),

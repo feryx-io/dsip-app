@@ -66,6 +66,8 @@ void main() {
     await open(tester, FakeMobile());
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -329,6 +331,8 @@ void main() {
 
   testWidgets('on a phone, Settings has no microphone and speaker lists: the call has its route', (tester) async {
     await open(tester, FakeMobile());
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('audio-input')), findsNothing);

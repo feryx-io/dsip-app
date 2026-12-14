@@ -16,8 +16,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// How far a channel may differ (of 255) before a pixel counts as changed.
 const strongDifference = 96;
 
-/// The share of a screen's pixels that may be changed.
-const strongShare = 0.003;
+/// The share of a screen's pixels that may be changed. A phone's screen full of small text (Me, Presence) comes to
+/// 0.48% on macOS with nothing moved (measured on #145: the layouts were the same, the glyph edges not); a real change
+/// is over 1%.
+const strongShare = 0.006;
 
 void useTolerantGoldens() {
   final local = goldenFileComparator as LocalFileComparator;

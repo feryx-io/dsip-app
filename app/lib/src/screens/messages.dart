@@ -12,6 +12,7 @@ import 'avatar.dart';
 import 'confirm.dart';
 import 'form_dialog.dart';
 import 'name_dialog.dart';
+import 'presence.dart';
 import 'voice.dart';
 
 /// The longest voice message recorded, seconds.
@@ -236,7 +237,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     null => Icon(x.kind == 'group' ? Icons.group_outlined : Icons.person_outline),
                   },
                   title: Text(_title(s, x, widget.state)),
-                  subtitle: x.pending > 0 ? Text(s.conversationPending(x.pending)) : null,
+                  // waiting here to be sent: the mailbox is out of reach
+                  subtitle: x.pending > 0 ? Signal(icon: Icons.schedule_outlined, label: s.conversationPending(x.pending)) : null,
                   onTap: () => _select(x.group),
                   onLongPress: () => _deleteConversation(x),
                   trailing: PopupMenuButton<String>(
@@ -434,6 +436,9 @@ class _ThreadState extends State<_Thread> {
     if (r['response'] == 'call') widget.controller.showTab(Tabs.calls);
   }
 
+  /// [peer]'s presence as it is shown to us, when we follow them and their relay has said.
+  String? _presenceOf(String peer) => widget.state.presence.following.where((f) => f.identity == peer).firstOrNull?.state;
+
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
@@ -447,8 +452,58 @@ class _ThreadState extends State<_Thread> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListTile(
-          leading: widget.onBack == null ? null : BackButton(key: const Key('thread-back'), onPressed: widget.onBack),
-          title: Text(_title(s, x, widget.state)),
+          contentPadding: const EdgeInsetsDirectional.only(start: 8, end: 8),
+          horizontalTitleGap: 12,
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.onBack != null) BackButton(key: const Key('thread-back'), onPressed: widget.onBack),
+              if (widget.onBack == null) const SizedBox(width: 8),
+              // who it is with, and their presence on the circle's edge (said in words under the name)
+              if (peer != null)
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Avatar(
+                      controller: widget.controller,
+                      did: peer,
+                      name: widget.state.names[peer],
+                      cardPicture: widget.state.cards[peer]?.picture,
+                    ),
+                    if (_presenceOf(peer) case final state?)
+                      PositionedDirectional(
+                        end: -2,
+                        bottom: -2,
+                        child: ExcludeSemantics(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: Theme.of(context).colorScheme.surface),
+                            child: Padding(padding: const EdgeInsets.all(1.5), child: PresenceDot(state, size: 12)),
+                          ),
+                        ),
+                      ),
+                  ],
+                )
+              else
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                  child: Icon(Icons.group_outlined, color: Theme.of(context).colorScheme.onSecondaryContainer),
+                ),
+            ],
+          ),
+          title: Text(_title(s, x, widget.state), key: const Key('thread-title'), maxLines: 1, overflow: TextOverflow.ellipsis),
+          // every conversation is end-to-end encrypted (M§5); their presence, when it is shown to us
+          subtitle: Signal(
+            key: const Key('thread-signal'),
+            icon: Icons.lock_outline,
+            good: true,
+            tooltip: s.signalEncrypted,
+            // on a phone's width their presence alone, when it is known: the lock says the rest
+            label: [
+              if (peer != null && _presenceOf(peer) != null) presenceLabel(s, _presenceOf(peer)),
+              if (roomForVideoButton(context) || peer == null || _presenceOf(peer) == null) s.signalEncrypted,
+            ].join(' · '),
+          ),
           trailing: x.kind != 'group'
               ? Wrap(
                   spacing: 4,
@@ -461,7 +516,8 @@ class _ThreadState extends State<_Thread> {
                         icon: const Icon(Icons.call_outlined),
                         onPressed: () => _call(peer),
                       ),
-                    if (peer != null && widget.state.video)
+                    // on a phone's width the name keeps its room: the video call is in the menu
+                    if (peer != null && widget.state.video && roomForVideoButton(context))
                       IconButton(
                         key: const Key('video-thread'),
                         tooltip: s.callVideoButton,
@@ -494,11 +550,14 @@ class _ThreadState extends State<_Thread> {
                       PopupMenuButton<String>(
                         key: const Key('thread-menu'),
                         onSelected: (what) => switch (what) {
+                          'video' => _call(peer!, video: true),
                           'name' => editName(context, widget.controller, widget.state, peer!),
                           'copy' => copyAddress(context, peer!),
                           _ => widget.onDelete(),
                         },
                         itemBuilder: (_) => [
+                          if (peer != null && widget.state.video)
+                            PopupMenuItem(key: const Key('video-thread'), value: 'video', child: Text(s.callVideoButton)),
                           if (peer != null) PopupMenuItem(key: const Key('name-thread'), value: 'name', child: Text(s.nameAction)),
                           if (peer != null) PopupMenuItem(key: const Key('copy-thread'), value: 'copy', child: Text(s.copyAddress)),
                           PopupMenuItem(key: const Key('delete-thread'), value: 'delete', child: Text(s.conversationDelete)),
