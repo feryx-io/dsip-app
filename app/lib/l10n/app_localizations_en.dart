@@ -159,7 +159,11 @@ class StringsEn extends Strings {
 
   @override
   String get firstRunHintsBad =>
-      'Enter a hints node address starting with https:// or http://.';
+      'Enter a hints node address starting with https://.';
+
+  @override
+  String get firstRunHintsPlain =>
+      'Use an https:// address. Over http://, anyone on the network can see whom you look up; it is accepted only for a node on your own network.';
 
   @override
   String get firstRunHintsHint => 'https://hints.example.com';
@@ -1505,7 +1509,11 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get firstRunHintsBad =>
-      '[Éñţéŕ à ĥíñţš ñóđé àđđŕéšš šţàŕţíñĝ ŵíţĥ ĥţţþš:// óŕ ĥţţþ://. one two three ]';
+      '[Éñţéŕ à ĥíñţš ñóđé àđđŕéšš šţàŕţíñĝ ŵíţĥ ĥţţþš://. one two thre]';
+
+  @override
+  String get firstRunHintsPlain =>
+      '[Úšé àñ ĥţţþš:// àđđŕéšš. Óṽéŕ ĥţţþ://, àñýóñé óñ ţĥé ñéţŵóŕķ çàñ šéé ŵĥóɱ ýóú ĺóóķ úþ; íţ íš àççéþţéđ óñĺý ƒóŕ à ñóđé óñ ýóúŕ óŵñ ñéţŵóŕķ. one two three four five six seven]';
 
   @override
   String get firstRunHintsHint => '[ĥţţþš://ĥíñţš.éẋàɱþĺé.çóɱ one t]';

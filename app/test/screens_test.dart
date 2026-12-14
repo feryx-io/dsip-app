@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fake_client.dart';
 import 'package:dsip_app/src/screens/scan.dart';
 import 'package:dsip_app/src/screens/backup_file.dart';
+import 'package:dsip_app/src/screens/first_run.dart' show plainHttpIsLocal;
 import 'eventually.dart';
 
 void main() {
@@ -98,7 +99,19 @@ void main() {
     await tester.enterText(find.byKey(const Key('hints')), 'hints.example.com');
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('starting with https:// or http://'), findsOneWidget);
+    expect(find.textContaining('starting with https://.'), findsOneWidget);
+    // plain http across the internet shows whom the device looks up: only for a node on this machine or network
+    await tester.enterText(find.byKey(const Key('hints')), 'http://hints.example.com:8090');
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Use an https:// address'), findsOneWidget);
+    expect(client.started, isNull);
+    for (final local in ['http://localhost:8090', 'http://127.0.0.1:8090', 'http://192.168.1.20:8090', 'http://10.0.0.5', 'http://172.16.0.1:8090', 'http://[::1]:8090']) {
+      expect(plainHttpIsLocal(local), isTrue, reason: local);
+    }
+    for (final far in ['http://203.0.113.7:8090', 'http://172.32.0.1', 'http://hints.example.com', 'http://localhost.example.com', 'http://1.2.3']) {
+      expect(plainHttpIsLocal(far), isFalse, reason: far);
+    }
     await tester.enterText(find.byKey(const Key('hints')), 'https://hints.example.com');
     await tester.runAsync(() => tester.tap(find.text('Start')));
     await eventually(tester, () => client.started != null, what: 'started');
