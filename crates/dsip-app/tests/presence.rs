@@ -263,6 +263,52 @@ async fn following_resumes_when_the_app_starts_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Found on devices: an identity given a delegated key agreement key (§7.3) by a newer app derived other presence keys
+/// than the ones its contacts' grants carried (P§12.1), and was shown as sealed to others from then on. Now it rotates
+/// as it starts and each contact is sent the keys in use through its mailbox (P§12.5).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_contact_still_reads_presence_once_the_identity_has_a_key_agreement_key() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-secret-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    let bob_id = net.identity("Bob");
+    assert!(bob_id.key_agreement.is_none(), "as an identity made before the app kept one");
+    let bob_dir = bob_id.dir.clone();
+    let bob_mailbox = mailbox(&dir, "mailbox-b", &tls, &hints).await;
+    let bob = app_as(&net, bob_id, &dir, "Bob", bob_mailbox.clone(), &hints).await;
+    let alice = app(&net, &dir, "Alice", mailbox(&dir, "mailbox-a", &tls, &hints).await, &hints).await;
+    let bob_did = bob.state().me.identity;
+    for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
+        until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
+    }
+    hints_published(&hints, &[&alice, &bob]).await;
+    granted(&alice, &bob).await;
+    let read = |state: &'static str| {
+        let (alice, bob_did) = (&alice, bob_did.clone());
+        move |_: &dsip_app::State| shown(alice, &bob_did).is_some_and(|p| p.state.as_deref() == Some(state) && p.source.as_deref() == Some("record"))
+    };
+    assert_eq!(bob.command(Command::SetPresence { state: Some("busy".into()) }).await, Response::Ok);
+    until(&alice, "Bob busy", read("busy")).await;
+    bob.stop().await;
+
+    // the same identity, now with a delegated key agreement key: its presence keys come from another secret
+    let mut bob_id = dsip_phone::Identity::load(&bob_dir).unwrap();
+    let secret = bob_id.derived_key_agreement_secret(0).unwrap();
+    bob_id.issue_key_agreement(secret, dsip_transport::now_s()).unwrap();
+    let bob = app_as(&net, bob_id, &dir, "Bob", bob_mailbox, &hints).await;
+    until(&bob, "Bob bound to the mailbox again", |s| s.messaging.connected).await;
+    assert_eq!(bob.command(Command::SetPresence { state: Some("away".into()) }).await, Response::Ok);
+    until(&alice, "Bob away, read with the keys that followed", read("away")).await;
+    for a in [&alice, &bob] {
+        a.stop().await;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Found on devices: with presence automatic, a call showed neither side as on a call. Now each says `busy` while the
 /// call is up, and `available` once it is over; a state the user chose is left as chosen.
 #[tokio::test(flavor = "multi_thread")]
