@@ -289,7 +289,7 @@ class _FirstRunState extends State<FirstRun> {
                       // not on one network: the code with this device's keys, to paste on the other
                       TextButton.icon(
                         key: const Key('join-copy'),
-                        icon: const Icon(Icons.copy),
+                        icon: const Icon(Icons.copy_outlined),
                         label: Text(_joinCopied ? s.firstRunJoinCopied : s.firstRunJoinCopy),
                         onPressed: () async {
                           final text = await widget.controller.client.pairingPaste(widget.controller.store.defaultIdentity, code);

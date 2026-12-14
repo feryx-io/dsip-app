@@ -146,14 +146,14 @@ class _VideoFullScreenState extends State<VideoFullScreen> {
                               key: const Key('full-mute'),
                               tooltip: call.muted ? s.callUnmute : s.callMute,
                               onPressed: () => act(call.muted ? 'unmute' : 'mute'),
-                              icon: Icon(call.muted ? Icons.mic_off : Icons.mic),
+                              icon: Icon(call.muted ? Icons.mic_off : Icons.mic_none),
                             ),
                             IconButton(
                               key: const Key('full-camera'),
                               tooltip: call.camera ? s.callCameraOff : s.callCameraOn,
                               onPressed: () =>
                                   widget.controller.run({'command': 'camera', 'call': call.id, 'on': !call.camera}),
-                              icon: Icon(call.camera ? Icons.videocam : Icons.videocam_off),
+                              icon: Icon(call.camera ? Icons.videocam_outlined : Icons.videocam_off_outlined),
                             ),
                             if (widget.controller.system case final system?) AudioRouteButton(system: system),
                             IconButton(

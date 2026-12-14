@@ -327,7 +327,7 @@ class BackupSettings extends StatelessWidget {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const Key('backup'),
-          icon: const Icon(Icons.key),
+          icon: const Icon(Icons.key_outlined),
           label: Text(s.settingsBackupMake),
           onPressed: () => showDialog<void>(context: context, builder: (_) => BackupDialog(controller: controller)),
         ),
@@ -738,7 +738,7 @@ class DevicesSettings extends StatelessWidget {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const Key('add-device'),
-          icon: const Icon(Icons.devices),
+          icon: const Icon(Icons.devices_outlined),
           label: Text(s.settingsAddDevice),
           onPressed: () => showDialog<void>(context: context, builder: (_) => AddDeviceDialog(controller: controller)),
         ),

@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import 'client/models.dart';
 import 'controller.dart';
 import 'tray.dart';
+import 'theme.dart';
 import 'screens/update.dart';
 import 'screens/voice.dart';
 import 'screens/calls.dart';
@@ -26,6 +27,10 @@ class DsipApp extends StatelessWidget {
   @visibleForTesting
   static TextDirection? textDirection;
 
+  /// Dark, whatever the system is set to: the palette is a dark one. A test of the light theme sets this.
+  @visibleForTesting
+  static ThemeMode themeMode = ThemeMode.dark;
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -34,8 +39,9 @@ class DsipApp extends StatelessWidget {
     onGenerateTitle: (context) => Strings.of(context).appName,
     localizationsDelegates: const [...Strings.localizationsDelegates, GlobalMaterialLocalizations.delegate],
     supportedLocales: Strings.supportedLocales,
-    theme: ThemeData(colorSchemeSeed: Colors.teal, fontFamily: 'Inter'),
-    darkTheme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.dark, fontFamily: 'Inter'),
+    theme: feryxTheme(Brightness.light),
+    darkTheme: feryxTheme(Brightness.dark),
+    themeMode: themeMode,
     home: ListenableBuilder(
       listenable: controller,
       builder: (context, _) => switch ((controller.configured, controller.state)) {
@@ -157,19 +163,19 @@ class _HomeState extends State<Home> {
     }
     final state = widget.state;
     final destinations = <(Widget, String)>[
-      (const Icon(Icons.call), s.navCalls),
+      (const Icon(Icons.call_outlined), s.navCalls),
       (
         Badge(
           isLabelVisible: state.messaging.requests.isNotEmpty,
           label: Text('${state.messaging.requests.length}'),
-          child: const Icon(Icons.chat),
+          child: const Icon(Icons.chat_bubble_outline),
         ),
         s.navMessages,
       ),
-      (const Icon(Icons.contacts), s.navContacts),
+      (const Icon(Icons.contacts_outlined), s.navContacts),
       (PresenceDot(state.presence.mine ?? 'available'), s.navPresence),
-      (const Icon(Icons.person), s.navMe),
-      (const Icon(Icons.settings), s.navSettings),
+      (const Icon(Icons.person_outline), s.navMe),
+      (const Icon(Icons.settings_outlined), s.navSettings),
     ];
     void select(int i) => setState(() => widget.controller.tab = i);
     // a call ringing here is answered from any tab: its own row, with the rest of it, is on the calls tab

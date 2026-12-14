@@ -47,6 +47,8 @@ void main() {
   setUpAll(() async {
     await loadFonts();
     useTolerantGoldens();
+    // light and dark are both drawn: the app follows the test's brightness here
+    DsipApp.themeMode = ThemeMode.system;
   });
 
   late Directory dir;

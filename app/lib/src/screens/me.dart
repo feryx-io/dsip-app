@@ -50,7 +50,7 @@ class MeScreen extends StatelessWidget {
       trailing: copy
           ? IconButton(
               tooltip: s.meCopy,
-              icon: const Icon(Icons.copy),
+              icon: const Icon(Icons.copy_outlined),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: value));
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.meCopied)));
