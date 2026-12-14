@@ -7,6 +7,7 @@ import '../client/models.dart';
 import '../controller.dart';
 import '../mobile/calls.dart';
 import '../mobile/platform.dart';
+import '../when.dart';
 import 'address.dart';
 import 'avatar.dart';
 import 'confirm.dart';
@@ -55,7 +56,7 @@ class _CallsScreenState extends State<CallsScreen> {
   /// When [c] ended, as the locale writes a date and a time.
   String _when(BuildContext context, CallRecord c) {
     final l = MaterialLocalizations.of(context);
-    final at = DateTime.fromMillisecondsSinceEpoch(c.endedAt * 1000);
+    final at = shownTime(c.endedAt);
     final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
     return '${l.formatShortDate(at)} $time';
   }

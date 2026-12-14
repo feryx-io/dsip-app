@@ -13,6 +13,7 @@ import 'package:dsip_app/src/app.dart';
 import 'package:dsip_app/src/client/models.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/settings.dart';
+import 'package:dsip_app/src/when.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,8 @@ void main() {
   setUpAll(() async {
     await loadFonts();
     useTolerantGoldens();
+    // the same picture in every time zone
+    timesInUtc = true;
   });
 
   late Directory dir;
