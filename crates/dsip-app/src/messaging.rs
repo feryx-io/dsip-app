@@ -607,9 +607,9 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::Deliver { to, grant } => {
-            if let Err(e) = deliver(mx, &to, &grant).await {
-                tracing::warn!("the grant to {to} not deposited at its mailbox: {e}");
-            }
+            // P§12.5: new presence keys; kept until it is at their mailbox, as a renewal is
+            let dir = host.media.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            deposit_grants(mx, &dir, vec![Undelivered { to, grant }]).await;
         }
         Req::SendCards => send_cards(mx, host).await,
         Req::Wake { ask, reply } => {
@@ -898,10 +898,10 @@ async fn hold_keys_of(host: &AppHost, identity: &str, now: i64) {
     }
 }
 
-/// The renewals not yet deposited at their grantee's mailbox, in the messaging state: `[{"to", "grant"}]`.
+/// The grants not yet deposited at their grantee's mailbox, in the messaging state: `[{"to", "grant"}]`.
 const UNDELIVERED_FILE: &str = "grants-undelivered.json";
 
-/// A renewal waiting to be deposited.
+/// A grant waiting to be deposited: a renewal, or one that follows a rotation of the presence keys.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Undelivered {
     to: String,
@@ -920,10 +920,7 @@ struct Undelivered {
 async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, dir: &std::path::Path) {
     let now = dsip_transport::now_s();
     let policy = host.app.inner.grants;
-    let file = dir.join(UNDELIVERED_FILE);
-    let mut waiting: Vec<Undelivered> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let had = waiting.len();
-    waiting.retain(|u| crate::profile::grant_until(&u.grant).is_some_and(|until| until > now));
+    let mut made: Vec<Undelivered> = vec![];
     match host.app.inner.phone.grants_until().await {
         Ok(issued) => {
             for (identity, until) in issued.into_iter().filter(|(_, until)| until - now < policy.renew_s) {
@@ -932,7 +929,7 @@ async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, di
                 match host.app.inner.phone.renew_grants_to(&identity, now + policy.valid_s, card).await {
                     Ok(grants) => {
                         tracing::info!("the grant to {identity}, ending in {} s, is renewed for {} s", until - now, policy.valid_s);
-                        waiting.extend(grants.into_iter().map(|grant| Undelivered { to: identity.clone(), grant }));
+                        made.extend(grants.into_iter().map(|grant| Undelivered { to: identity.clone(), grant }));
                     }
                     Err(e) => tracing::warn!("renewing the grant to {identity}: {e}"),
                 }
@@ -940,7 +937,23 @@ async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, di
         }
         Err(e) => tracing::warn!("the grants not looked over: {e}"),
     }
-    // kept before they go: a renewal is made once
+    deposit_grants(mx, dir, made).await;
+}
+
+/// Deposit at their grantees' mailboxes (M§14.1) the grants waiting in `dir` and those just `made`: a renewal
+/// ([`renew_grants`]), or a grant that follows a rotation of the presence keys (P§12.5).
+///
+/// Impl: such a grant is made once, and its grantee reads our presence only once it has it. So it is kept in `dir`
+/// before it goes, and one that could not be deposited (the mailbox away, or its limit met) is tried again at each
+/// look over the grants, until the grant it carries has ended.
+async fn deposit_grants(mx: &mut Messenger<SqliteProvider>, dir: &std::path::Path, made: Vec<Undelivered>) {
+    let now = dsip_transport::now_s();
+    let file = dir.join(UNDELIVERED_FILE);
+    let mut waiting: Vec<Undelivered> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let had = waiting.len();
+    waiting.retain(|u| crate::profile::grant_until(&u.grant).is_some_and(|until| until > now));
+    waiting.extend(made);
+    // kept before they go: each is made once
     if waiting.len() != had || !waiting.is_empty() {
         crate::save_json(&file, &waiting);
     }
@@ -953,9 +966,9 @@ async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, di
             continue;
         }
         match deliver(mx, &u.to, &u.grant).await {
-            Ok(()) => tracing::info!("the renewed grant to {} is at its mailbox", u.to),
+            Ok(()) => tracing::info!("the grant that follows the one {} holds is at its mailbox", u.to),
             Err(e) => {
-                tracing::warn!("the renewed grant to {} not deposited at its mailbox yet: {e}", u.to);
+                tracing::warn!("the grant that follows the one {} holds is not at its mailbox yet: {e}", u.to);
                 left.push(u);
             }
         }
