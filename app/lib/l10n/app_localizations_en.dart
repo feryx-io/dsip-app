@@ -1217,6 +1217,11 @@ class StringsEn extends Strings {
   String get callMissed => 'Missed';
 
   @override
+  String callDuration(String duration) {
+    return 'Lasted $duration';
+  }
+
+  @override
   String get callsClear => 'Clear history';
 
   @override
@@ -2565,6 +2570,11 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get callMissed => '[Ḿíššéđ o]';
+
+  @override
+  String callDuration(String duration) {
+    return '[Ĺàšţéđ $duration one]';
+  }
 
   @override
   String get callsClear => '[Çĺéàŕ ĥíšţóŕý one]';

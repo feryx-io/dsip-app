@@ -15,8 +15,8 @@ import 'reasons.dart';
 import 'video_full_screen.dart';
 import 'video_tile.dart';
 
-/// Calls: place one to an identity, answer or decline one ringing here, hang up, mute; the history below, each call in
-/// it to call back, name or delete.
+/// Calls: place one to an identity, answer or decline one ringing here, hang up, mute; the history below, a line a
+/// call, each opening to how it went and to call back, name or delete.
 class CallsScreen extends StatefulWidget {
   const CallsScreen({super.key, required this.controller, required this.state});
   final Controller controller;
@@ -28,6 +28,9 @@ class CallsScreen extends StatefulWidget {
 
 class _CallsScreenState extends State<CallsScreen> {
   final _to = TextEditingController();
+
+  /// The call in the history whose details show (its session id), if one does.
+  String? _open;
 
   @override
   void dispose() {
@@ -56,6 +59,70 @@ class _CallsScreenState extends State<CallsScreen> {
     final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
     return '${l.formatShortDate(at)} $time';
   }
+
+  /// [seconds] as minutes and seconds, with hours when there are any: 2:05, 1:02:05.
+  static String lasted(int seconds) {
+    final (h, m, sec) = (seconds ~/ 3600, seconds % 3600 ~/ 60, seconds % 60);
+    final ss = sec.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$ss' : '$m:$ss';
+  }
+
+  /// The rest of call [c], under its line: what kind it was, how it ended, how long it lasted, and what can be done
+  /// with it.
+  Widget _details(BuildContext context, Strings s, CallRecord c) => Padding(
+    key: Key('history-details-${c.session}'),
+    // under the name, past the avatar
+    padding: const EdgeInsetsDirectional.only(start: 56, bottom: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Tooltip(
+            message: s.callEndedCode(c.reason),
+            child: Text(
+              [
+                c.video ? s.callKindVideo : s.callKindAudio,
+                c.missed ? s.callMissed : s.callEnded(endedReason(s, c.reason)),
+                if (c.durationS case final d?) s.callDuration(lasted(d)),
+              ].join(' · '),
+              style: Theme.of(context).textTheme.bodySmall,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        IconButton(
+          key: Key('call-back-${c.session}'),
+          tooltip: s.callBack,
+          icon: const Icon(Icons.call),
+          onPressed: () => placeCall(widget.controller, c.peer),
+        ),
+        // audio or video, whichever the call was; on a phone's width the video one is in the menu
+        if (widget.state.video && roomForVideoButton(context))
+          IconButton(
+            key: Key('call-back-video-${c.session}'),
+            tooltip: s.callBackVideo,
+            icon: const Icon(Icons.videocam),
+            onPressed: () => placeCall(widget.controller, c.peer, video: true),
+          ),
+        PopupMenuButton<String>(
+          key: Key('history-menu-${c.session}'),
+          onSelected: (what) => switch (what) {
+            'name' => editName(context, widget.controller, widget.state, c.peer),
+            'video' => placeCall(widget.controller, c.peer, video: true),
+            'copy' => copyAddress(context, c.peer),
+            _ => widget.controller.run({'command': 'forget_call', 'session': c.session}),
+          },
+          itemBuilder: (context) => [
+            if (widget.state.video && !roomForVideoButton(context))
+              PopupMenuItem(key: Key('call-back-video-${c.session}'), value: 'video', child: Text(s.callBackVideo)),
+            PopupMenuItem(key: Key('name-call-${c.session}'), value: 'name', child: Text(s.nameAction)),
+            PopupMenuItem(key: Key('copy-call-${c.session}'), value: 'copy', child: Text(s.copyAddress)),
+            PopupMenuItem(value: 'forget', child: Text(s.callForget)),
+          ],
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -108,72 +175,44 @@ class _CallsScreenState extends State<CallsScreen> {
               TextButton(key: const Key('calls-clear'), onPressed: _clear, child: Text(s.callsClear)),
             ],
           ),
-          for (final c in ended)
-            ListTile(
-              key: Key('history-${c.session}'),
-              contentPadding: EdgeInsets.zero,
-              leading: Avatar(
-                controller: widget.controller,
-                did: c.peer,
-                name: widget.state.names[c.peer] ?? c.peerName,
-                cardPicture: widget.state.cards[c.peer]?.picture,
-              ),
-              // which way it went, small, beside the name
-              title: Row(
-                children: [
-                  Icon(
-                    c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
-                    size: 18,
-                    color: c.missed ? Theme.of(context).colorScheme.error : null,
-                    semanticLabel: c.missed ? s.callMissed : null,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(widget.state.nameOf(c.peer, offered: c.peerName), overflow: TextOverflow.ellipsis)),
-                ],
-              ),
-              subtitle: Tooltip(
-                message: s.callEndedCode(c.reason),
-                child: Text(
-                  '${c.video ? s.callKindVideo : s.callKindAudio} · ${c.missed ? s.callMissed : s.callEnded(endedReason(s, c.reason))} · ${_when(context, c)}',
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 2,
+          for (final c in ended) ...[
+            // one line a call: who, which way it went, and when; pressed, it opens to the rest
+            Semantics(
+              expanded: _open == c.session,
+              child: ListTile(
+                key: Key('history-${c.session}'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                onTap: () => setState(() => _open = _open == c.session ? null : c.session),
+                leading: Avatar(
+                  controller: widget.controller,
+                  did: c.peer,
+                  name: widget.state.names[c.peer] ?? c.peerName,
+                  cardPicture: widget.state.cards[c.peer]?.picture,
                 ),
-              ),
-              trailing: Wrap(
-                children: [
-                  IconButton(
-                    key: Key('call-back-${c.session}'),
-                    tooltip: s.callBack,
-                    icon: const Icon(Icons.call),
-                    onPressed: () => placeCall(widget.controller, c.peer),
-                  ),
-                  // audio or video, whichever the call was; on a phone's width the video one is in the menu
-                  if (widget.state.video && roomForVideoButton(context))
-                    IconButton(
-                      key: Key('call-back-video-${c.session}'),
-                      tooltip: s.callBackVideo,
-                      icon: const Icon(Icons.videocam),
-                      onPressed: () => placeCall(widget.controller, c.peer, video: true),
+                title: Row(
+                  children: [
+                    Icon(
+                      c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
+                      size: 18,
+                      color: c.missed ? Theme.of(context).colorScheme.error : null,
+                      semanticLabel: c.missed ? s.callMissed : null,
                     ),
-                  PopupMenuButton<String>(
-                    key: Key('history-menu-${c.session}'),
-                    onSelected: (what) => switch (what) {
-                      'name' => editName(context, widget.controller, widget.state, c.peer),
-                      'video' => placeCall(widget.controller, c.peer, video: true),
-                      'copy' => copyAddress(context, c.peer),
-                      _ => widget.controller.run({'command': 'forget_call', 'session': c.session}),
-                    },
-                    itemBuilder: (context) => [
-                      if (widget.state.video && !roomForVideoButton(context))
-                        PopupMenuItem(key: Key('call-back-video-${c.session}'), value: 'video', child: Text(s.callBackVideo)),
-                      PopupMenuItem(key: Key('name-call-${c.session}'), value: 'name', child: Text(s.nameAction)),
-                      PopupMenuItem(key: Key('copy-call-${c.session}'), value: 'copy', child: Text(s.copyAddress)),
-                      PopupMenuItem(value: 'forget', child: Text(s.callForget)),
-                    ],
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        widget.state.nameOf(c.peer, offered: c.peerName),
+                        style: Theme.of(context).textTheme.bodyLarge,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                trailing: Text(_when(context, c), style: Theme.of(context).textTheme.bodySmall),
               ),
             ),
+            if (_open == c.session) _details(context, s, c),
+          ],
         ],
       ],
     );

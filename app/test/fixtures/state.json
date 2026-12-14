@@ -137,7 +137,8 @@
         "direction": "outgoing",
         "answered": true,
         "reason": "user.hangup",
-        "ended_at": 1794200100
+        "ended_at": 1794200100,
+        "duration_s": 125
       },
       {
         "session": "01M6BTTMQ9QMKY9SYTY8415VZ9",

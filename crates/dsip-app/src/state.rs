@@ -119,6 +119,10 @@ pub struct CallRecord {
     pub reason: String,
     /// When it ended, unix seconds.
     pub ended_at: i64,
+    /// How long it was up, seconds, from its answer to its end: none for a call that was not answered (and for one
+    /// kept before this was).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_s: Option<u64>,
     /// A video call: it carried video, or was placed here asking for it. A call that came in and was not answered is
     /// not known to be one (what a call carries is known with its answer, B§2.1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

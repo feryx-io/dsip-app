@@ -873,6 +873,11 @@
   "groupDeleteConfirm": "Leave this group and delete its messages from this device?",
   "callBack": "Call back",
   "callMissed": "Missed",
+  "callDuration": "Lasted {duration}",
+  "@callDuration": {
+    "description": "In a call's details in the list of recent calls: how long the call lasted. {duration} is minutes and seconds, or hours, minutes and seconds, such as 2:05 or 1:02:05.",
+    "placeholders": {"duration": {"type": "String"}}
+  },
   "callsClear": "Clear history",
   "callsClearConfirm": "Delete your whole call history on this device?",
   "callForget": "Delete from history",

@@ -430,8 +430,17 @@ void main() {
     await tester.tap(find.descendant(of: answered, matching: find.text('Unmute')));
     await tester.tap(find.descendant(of: answered, matching: find.text('Hang up')));
     // why it ended in words, the code in the tooltip (§15); the history is below the calls, which fill the window
-    await tester.scrollUntilVisible(find.textContaining('Ended · '), 100, scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('Ended · '), findsOneWidget);
+    // a line a call: who and when; pressed, it opens to how it went and how long it lasted
+    const before = Key('history-01M6BTTMQ9QMKY9SYTY8415VZ0');
+    await tester.scrollUntilVisible(find.byKey(before), 100, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('Ended · '), findsNothing);
+    await tester.ensureVisible(find.byKey(before));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(before));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('history-details-01M6BTTMQ9QMKY9SYTY8415VZ0')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ended · Lasted 2:05'), findsOneWidget);
     expect(find.byTooltip('Reason code: user.hangup'), findsOneWidget);
 
     // and back up to where a call is placed

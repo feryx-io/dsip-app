@@ -401,6 +401,7 @@ class CallRecord {
     required this.answered,
     required this.reason,
     required this.endedAt,
+    this.durationS,
     this.video = false,
   });
 
@@ -414,6 +415,9 @@ class CallRecord {
 
   /// Unix seconds.
   final int endedAt;
+
+  /// How long it was up, seconds, from its answer to its end: none for a call that was not answered.
+  final int? durationS;
 
   /// A video call: it carried video, or was placed here asking for it.
   final bool video;
@@ -432,6 +436,7 @@ class CallRecord {
     answered: j['answered'] as bool,
     reason: j['reason'] as String,
     endedAt: j['ended_at'] as int,
+    durationS: j['duration_s'] as int?,
     video: j['video'] as bool? ?? false,
   );
 }

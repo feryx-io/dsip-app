@@ -1068,6 +1068,8 @@ impl App {
             let mut has_audio = false;
             let mut has_video = false;
             let mut was_answered = false;
+            // when it was answered, for how long it was up
+            let mut answered_at: Option<std::time::Instant> = None;
             // whether the call was audio only when it got its devices, and whether this side then asked for video: the
             // camera goes on with video this side chose, and stays off with video the far end added
             let mut began_audio_only: Option<bool> = None;
@@ -1086,6 +1088,9 @@ impl App {
                         let state = changed.map(view_state).unwrap_or(CallState::Ended { reason: "transport.closed".into() });
                         let answered = matches!(state, CallState::Answered { .. });
                         was_answered |= answered;
+                        if answered && answered_at.is_none() {
+                            answered_at = Some(std::time::Instant::now());
+                        }
                         let ringing_there = direction == Direction::Outgoing && state == CallState::Ringing;
                         let ended = state.ended();
                         let ringing_here = rings(&state);
@@ -1124,7 +1129,7 @@ impl App {
                             if let Some(v) = &app.inner.video {
                                 v.stop(id);
                             }
-                            app.remember(id, was_answered);
+                            app.remember(id, was_answered, answered_at.map(|at| at.elapsed().as_secs()));
                             app.inner.calls.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                             app.forget_ended();
                             return;
@@ -1305,8 +1310,8 @@ impl App {
         let _ = self.inner.changes.send(change);
     }
 
-    /// Add call `id`, ended, to the history.
-    fn remember(&self, id: u64, answered: bool) {
+    /// Add call `id`, ended, to the history; `duration_s` is how long it was up, if it was answered.
+    fn remember(&self, id: u64, answered: bool, duration_s: Option<u64>) {
         let Some(c) = self.state().calls.get(&id).cloned() else { return };
         let reason = match &c.state {
             CallState::Ended { reason } => reason.clone(),
@@ -1323,6 +1328,7 @@ impl App {
             answered,
             reason,
             ended_at: dsip_transport::now_s(),
+            duration_s,
         });
         let over = history.len().saturating_sub(HISTORY_MAX);
         history.drain(..over);

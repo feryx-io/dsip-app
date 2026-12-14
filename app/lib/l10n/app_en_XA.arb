@@ -341,6 +341,7 @@
   "groupDeleteConfirm": "[Ĺéàṽé ţĥíš ĝŕóúþ àñđ đéĺéţé íţš ɱéššàĝéš ƒŕóɱ ţĥíš đéṽíçé? one two three f]",
   "callBack": "[Çàĺĺ ƀàçķ o]",
   "callMissed": "[Ḿíššéđ o]",
+  "callDuration": "[Ĺàšţéđ {duration} one]",
   "callsClear": "[Çĺéàŕ ĥíšţóŕý one]",
   "callsClearConfirm": "[Đéĺéţé ýóúŕ ŵĥóĺé çàĺĺ ĥíšţóŕý óñ ţĥíš đéṽíçé? one two thr]",
   "callForget": "[Đéĺéţé ƒŕóɱ ĥíšţóŕý one ]",

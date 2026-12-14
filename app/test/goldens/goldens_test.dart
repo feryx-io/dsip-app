@@ -96,6 +96,23 @@ void main() {
 
     testWidgets('calls, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'calls', tab: 'Calls'));
 
+    // the history, below the calls going on: a line a call, the answered one opened to its details
+    testWidgets('call history, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) async {
+      await shot(
+        tester,
+        'history',
+        tab: 'Calls',
+        arrange: (tester) async {
+          const answered = Key('history-01M6BTTMQ9QMKY9SYTY8415VZ0');
+          await tester.scrollUntilVisible(find.byKey(answered), 200, scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(answered));
+          await tester.pumpAndSettle();
+          await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+        },
+      );
+    });
+
     testWidgets('messages, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) async {
       await shot(
         tester,
