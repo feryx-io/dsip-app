@@ -135,7 +135,11 @@ void main() {
     // the history says which calls were video calls, and calls back either way
     await tester.tap(find.text('Calls').last);
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('history-$bobs')), matching: find.textContaining('Video call ·')), findsOneWidget);
+    // a line a call; pressed, it opens to the rest
+    expect(find.byKey(const Key('call-back-$bobs')), findsNothing);
+    await tester.tap(find.byKey(const Key('history-$bobs')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const Key('history-details-$bobs')), matching: find.textContaining('Video call ·')), findsOneWidget);
     await tester.tap(find.byKey(const Key('call-back-video-$bobs')));
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'call', 'to': 'did:key:z6MkBob', 'video': true});
@@ -216,7 +220,20 @@ void main() {
     await open(tester, 'Calls', size: const Size(1200, 1400));
     const missed = '01M6BTTMQ9QMKY9SYTY8415VZ9';
     final tile = find.byKey(const Key('history-$missed'));
-    expect(find.descendant(of: tile, matching: find.textContaining('Missed')), findsOneWidget);
+    expect(tester.widget<Icon>(find.descendant(of: tile, matching: find.byType(Icon))).semanticLabel, 'Missed');
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    final details = find.byKey(const Key('history-details-$missed'));
+    expect(find.descendant(of: details, matching: find.textContaining('Missed')), findsOneWidget);
+    expect(find.descendant(of: details, matching: find.textContaining('Lasted')), findsNothing, reason: 'not answered');
+    // the call that was answered says how long it lasted; one call is open at a time
+    const answered = '01M6BTTMQ9QMKY9SYTY8415VZ0';
+    await tester.tap(find.byKey(const Key('history-$answered')));
+    await tester.pumpAndSettle();
+    expect(details, findsNothing);
+    expect(find.descendant(of: find.byKey(const Key('history-details-$answered')), matching: find.textContaining('Lasted 2:05')), findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('call-back-$missed')));
     await tester.pumpAndSettle();

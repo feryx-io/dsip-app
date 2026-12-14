@@ -2155,6 +2155,12 @@ abstract class Strings {
   /// **'Missed'**
   String get callMissed;
 
+  /// In a call's details in the list of recent calls: how long the call lasted. {duration} is minutes and seconds, or hours, minutes and seconds, such as 2:05 or 1:02:05.
+  ///
+  /// In en, this message translates to:
+  /// **'Lasted {duration}'**
+  String callDuration(String duration);
+
   /// No description provided for @callsClear.
   ///
   /// In en, this message translates to:

@@ -13,6 +13,7 @@ import 'package:dsip_app/src/app.dart';
 import 'package:dsip_app/src/client/models.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/settings.dart';
+import 'package:dsip_app/src/when.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,8 @@ void main() {
   setUpAll(() async {
     await loadFonts();
     useTolerantGoldens();
+    // the same picture in every time zone
+    timesInUtc = true;
   });
 
   late Directory dir;
@@ -95,6 +98,23 @@ void main() {
     testWidgets('first run, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'first_run'));
 
     testWidgets('calls, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'calls', tab: 'Calls'));
+
+    // the history, below the calls going on: a line a call, the answered one opened to its details
+    testWidgets('call history, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) async {
+      await shot(
+        tester,
+        'history',
+        tab: 'Calls',
+        arrange: (tester) async {
+          const answered = Key('history-01M6BTTMQ9QMKY9SYTY8415VZ0');
+          await tester.scrollUntilVisible(find.byKey(answered), 200, scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(answered));
+          await tester.pumpAndSettle();
+          await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+        },
+      );
+    });
 
     testWidgets('messages, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) async {
       await shot(
