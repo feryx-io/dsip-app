@@ -201,6 +201,13 @@ enum Cmd {
         /// The request id.
         id: String,
     },
+    /// Share a contact: send an identity, and the name you gave it, to an identity or a conversation.
+    ShareContact {
+        /// The identity DID or group id to send it to.
+        to: String,
+        /// The identity shared.
+        identity: String,
+    },
     /// Send a text to an identity (your direct conversation with it) or a conversation (its group id).
     Message {
         /// The identity DID or group id.
@@ -558,6 +565,7 @@ async fn main() -> Result<ExitCode> {
         Cmd::Accept { id } => Command::AcceptRequest { id },
         Cmd::DeclineRequest { id } => Command::DeclineRequest { id },
         Cmd::Message { to, text } => Command::Message { to, text: text.join(" ") },
+        Cmd::ShareContact { to, identity } => Command::ShareContact { to, identity, name: None },
         Cmd::SendFile { to, path, name } => {
             // the app may run elsewhere than this shell's directory
             let path = std::path::absolute(&path).with_context(|| format!("{}", path.display()))?;

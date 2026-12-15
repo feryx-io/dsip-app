@@ -307,6 +307,38 @@
   "cancel": "Cancel",
   "messageHint": "Message",
   "threadEmpty": "No messages yet.",
+  "sharedContact": "Contact",
+  "@sharedContact": {
+    "description": "Under the name on a contact someone shared in a conversation: says what the card is."
+  },
+  "sharedContactYou": "This is you",
+  "sharedContactKnown": "In your contacts",
+  "@sharedContactKnown": {
+    "description": "On a shared contact the user already has as a contact."
+  },
+  "sharedContactAsked": "You introduced yourself",
+  "@sharedContactAsked": {
+    "description": "On a shared contact the user has already introduced themselves to, and who has not answered yet."
+  },
+  "sharedContactPurpose": "{name} shared your contact with me",
+  "@sharedContactPurpose": {
+    "description": "The reason filled in when the user introduces themselves to a contact someone shared; name is who shared it. The user can change it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contactShare": "Share contact…",
+  "contactShareTitle": "Share {name} with",
+  "@contactShareTitle": {
+    "description": "Title of the list of contacts to share a contact with; name is the contact shared.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "threadNotText": "({kind} message)",
   "@threadNotText": {
     "placeholders": {

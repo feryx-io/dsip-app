@@ -131,6 +131,7 @@ fn the_messages_the_desktop_app_reads() {
         text: text.map(String::from),
         sent_at,
         name: None,
+        contact: None,
         content_type: None,
         size: None,
         path: None,
@@ -166,6 +167,11 @@ fn the_messages_the_desktop_app_reads() {
                 ..message("01M6EKRTVG3C55DFMQ401G3MC5", "did:key:z6MkBob", false, None, "audio", 1_793_600_070)
             },
             file,
+            MessageView {
+                name: Some("Carol Jones".into()),
+                contact: Some("did:key:z6MkCarol".into()),
+                ..message("01M6EKRTVG3C55DFMQ401G3MC6", "did:key:z6MkBob", false, None, "contact", 1_793_600_200)
+            },
         ],
     };
     let arrived = Change::Message { message: message("01M6EKRTVG3C55DFMQ401G3MC3", "did:key:z6MkBob", false, Some("hi Alice"), "text", 1_793_600_120) };

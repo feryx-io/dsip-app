@@ -102,23 +102,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (await c.deleteConversation(x.group) && mounted && _open == x.group) setState(() => _open = null);
   }
 
-  Future<void> _introduce() async {
-    final s = Strings.of(context);
-    final v = await showDialog<List<String>>(
-      context: context,
-      builder: (_) => FormDialog(
-        title: s.introduceTitle,
-        fields: [s.introduceTo, s.introducePurpose, s.introduceName],
-        hints: [null, s.introducePurposeHint, s.introduceNameHint],
-        optionalFields: const {2},
-      ),
-    );
-    if (v == null) return;
-    final response = await c.run({'command': 'introduce', 'to': v[0], 'purpose': v[1], if (v[2].isNotEmpty) 'name': v[2]});
-    if (response['response'] == 'ok' && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.introduceSent)));
-    }
-  }
+  Future<void> _introduce() => introduce(context, c);
 
   Future<void> _newMessage() async {
     final s = Strings.of(context);
@@ -630,6 +614,7 @@ class _ThreadState extends State<_Thread> {
                                   radius: 16,
                                 ),
                           controller: widget.controller,
+                          state: widget.state,
                           playing: m.path != null && widget.state.voice.playing == m.path,
                           group: x.kind == 'group',
                           from: widget.state.nameOf(m.from),
@@ -822,6 +807,86 @@ class _DraftState extends State<_Draft> {
   }
 }
 
+/// Ask to introduce the user to someone: the identity, why, and what to call them, each filled in with [initial]
+/// when it comes from a shared contact (the user never handles the DID then).
+Future<void> introduce(BuildContext context, Controller c, {List<String> initial = const []}) async {
+  final s = Strings.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final v = await showDialog<List<String>>(
+    context: context,
+    builder: (_) => FormDialog(
+      title: s.introduceTitle,
+      fields: [s.introduceTo, s.introducePurpose, s.introduceName],
+      hints: [null, s.introducePurposeHint, s.introduceNameHint],
+      optionalFields: const {2},
+      initial: initial,
+    ),
+  );
+  if (v == null) return;
+  final response = await c.run({'command': 'introduce', 'to': v[0], 'purpose': v[1], if (v[2].isNotEmpty) 'name': v[2]});
+  if (response['response'] == 'ok') messenger.showSnackBar(SnackBar(content: Text(s.introduceSent)));
+}
+
+/// A contact someone shared (M§8.2 `contact`): who, as the sender calls them, and the way to them. Sharing grants
+/// nothing: the user introduces themselves, and the one shared accepts or declines (§19.4).
+class _SharedContact extends StatelessWidget {
+  const _SharedContact({required this.message, required this.state, required this.controller, required this.color, required this.from});
+  final MessageView message;
+  final AppState state;
+  final Controller controller;
+  final Color color;
+
+  /// What to call who shared it.
+  final String from;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final did = message.contact!;
+    // the name the user has for them, else the sender's (a claim)
+    final name = state.names[did] ?? message.name;
+    final asked = state.messaging.introduced.any((i) => i.to == did);
+    final known = state.names.containsKey(did) || asked;
+    final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: color.withValues(alpha: 0.75));
+    return Column(
+      key: Key('shared-contact-${message.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Avatar(controller: controller, did: did, name: name, cardPicture: state.cards[did]?.picture, radius: 18),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name ?? shortDid(did), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+                  Text(s.sharedContact, style: small),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (did == state.me.identity)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(s.sharedContactYou, style: small))
+        else if (known)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(state.names.containsKey(did) ? s.sharedContactKnown : s.sharedContactAsked, key: Key('shared-contact-known-${message.id}'), style: small))
+        else if (!message.mine)
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 2),
+            child: FilledButton.tonalIcon(
+              key: Key('shared-contact-introduce-${message.id}'),
+              onPressed: () => introduce(context, controller, initial: [did, s.sharedContactPurpose(from), message.name ?? '']),
+              icon: const Icon(Icons.waving_hand_outlined),
+              label: Text(s.actionIntroduce),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _Bubble extends StatelessWidget {
   const _Bubble({
     super.key,
@@ -831,10 +896,12 @@ class _Bubble extends StatelessWidget {
     required this.onDelete,
     required this.controller,
     required this.playing,
+    required this.state,
     this.avatar,
   });
   final MessageView message;
   final bool group;
+  final AppState state;
 
   /// Its sender's circle, beside the first message of a run of theirs; the others keep its place empty.
   final Widget? avatar;
@@ -884,6 +951,8 @@ class _Bubble extends StatelessWidget {
               VoiceNote(message: message, playing: playing, controller: controller, color: onBubble)
             else if (message.attachment)
               AttachmentView(message: message, color: onBubble)
+            else if (message.kind == 'contact' && message.contact != null)
+              _SharedContact(message: message, state: state, controller: controller, color: onBubble, from: from)
             else
               Text(message.text ?? s.threadNotText(message.kind), style: TextStyle(color: onBubble)),
             const SizedBox(height: 2),

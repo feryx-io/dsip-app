@@ -616,6 +616,7 @@ class MessageView {
     this.durationMs,
     this.session,
     this.status,
+    this.contact,
   });
 
   /// The conversation's group id.
@@ -652,6 +653,9 @@ class MessageView {
   /// has it), `read` (they said so). Null for a message that came in.
   final String? status;
 
+  /// A shared contact's identity (kind `contact`); [name] is what its sender calls it.
+  final String? contact;
+
   /// A voice message or a voicemail: played where it is shown.
   bool get audio => kind == 'audio';
 
@@ -681,6 +685,7 @@ class MessageView {
     durationMs: durationMs,
     session: session,
     status: status ?? this.status,
+    contact: contact,
   );
 
   factory MessageView.fromJson(Map<String, dynamic> j) => MessageView(
@@ -699,6 +704,7 @@ class MessageView {
     durationMs: j['duration_ms'] as int?,
     session: j['session'] as String?,
     status: j['status'] as String?,
+    contact: j['contact'] as String?,
   );
 }
 

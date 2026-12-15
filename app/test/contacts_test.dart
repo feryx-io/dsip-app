@@ -219,6 +219,24 @@ void main() {
     expect(find.descendant(of: tile, matching: find.text('CJ')), findsOneWidget);
   });
 
+  testWidgets('a contact is shared with another contact, in the conversation with them', (tester) async {
+    (state['names'] as Map<String, dynamic>)['did:key:z6MkBob'] = 'Bob';
+    client.answer = (cmd) => cmd['command'] == 'share_contact' ? {'response': 'conversation', 'conversation': 'g1'} : {'response': 'ok'};
+    await open(tester, 'Contacts');
+    await tester.tap(find.byKey(const Key('contact-menu-$carol')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('contact-share-$carol')));
+    await tester.pumpAndSettle();
+    expect(find.text('Share Carol Jones with'), findsOneWidget);
+    expect(find.byKey(const Key('contact-share-to-$carol')), findsNothing, reason: 'not with themselves');
+    await tester.tap(find.byKey(const Key('contact-share-to-did:key:z6MkBob')));
+    await tester.pumpAndSettle();
+    expect(
+      client.commands,
+      anyElement(equals({'command': 'share_contact', 'to': 'did:key:z6MkBob', 'identity': carol, 'name': 'Carol Jones'})),
+    );
+  });
+
   testWidgets('a contact is added by identity and name', (tester) async {
     state.remove('names');
     await open(tester, 'Contacts');
