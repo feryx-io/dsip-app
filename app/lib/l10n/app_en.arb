@@ -344,6 +344,14 @@
   "presenceAway": "Away",
   "presenceDnd": "Do not disturb",
   "presenceOffline": "Invisible",
+  "presenceOfflineTheirs": "Offline",
+  "@presenceOfflineTheirs": {
+    "description": "Someone else's presence state when they are offline, or chose to be shown so. Never 'Invisible': that names our own choice."
+  },
+  "presenceNotShared": "Not shared with them",
+  "@presenceNotShared": {
+    "description": "Beside a followed person's presence, when they hold no permission of ours: they cannot see our presence."
+  },
   "presenceAutomaticExplained": "Those who follow you see you available while this app is connected, and offline when it is not.",
   "presenceSetExplained": "Those who follow you see this, sealed so that only they can read it: not your relay.",
   "presenceOfflineExplained": "Those who follow you see you offline. Calls still reach you.",

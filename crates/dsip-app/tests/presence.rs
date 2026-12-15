@@ -210,7 +210,11 @@ async fn revoking_a_grant_sends_the_others_new_keys_through_their_mailboxes() {
     // P§12.5: withdrawing Carol's grant rotates the keys; Alice's new grant is deposited at her mailbox
     // (a grant that follows the one she holds: she is told of no acceptance, so what shows it arrived is that she reads
     // what Bob seals next)
+    let alice_did = alice.state().me.identity;
+    until(&bob, "Bob shown as sharing with both", |s| s.presence.sharing.contains(&carol_did) && s.presence.sharing.contains(&alice_did)).await;
     assert_eq!(bob.command(Command::RevokeGrants { identity: carol_did.clone() }).await, Response::Revoked { count: 1 });
+    // found on devices: the menu went on offering to stop sharing with someone nothing was shared with any more
+    assert_eq!(bob.state().presence.sharing, vec![alice_did.clone()]);
     assert_eq!(bob.command(Command::SetPresence { state: Some("away".into()) }).await, Response::Ok);
     until(&alice, "Alice reads Bob away", |_| shown(&alice, &bob_did).is_some_and(|p| p.state.as_deref() == Some("away") && p.unreadable == 0)).await;
     tokio::time::sleep(Duration::from_secs(2)).await;

@@ -459,13 +459,17 @@ class PresenceView {
 }
 
 class PresenceState {
-  const PresenceState({this.mine, required this.following});
+  const PresenceState({this.mine, required this.following, this.sharing = const []});
   final String? mine;
   final List<PresenceView> following;
+
+  /// The identities that hold a live grant of ours: those "stop sharing" has something to withdraw from.
+  final List<String> sharing;
 
   factory PresenceState.fromJson(Map<String, dynamic> j) => PresenceState(
     mine: j['mine'] as String?,
     following: [for (final p in j['following'] as List? ?? const []) PresenceView.fromJson(p as Map<String, dynamic>)],
+    sharing: [for (final i in j['sharing'] as List? ?? const []) i as String],
   );
 }
 

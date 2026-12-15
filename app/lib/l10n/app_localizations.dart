@@ -1057,6 +1057,18 @@ abstract class Strings {
   /// **'Invisible'**
   String get presenceOffline;
 
+  /// Someone else's presence state when they are offline, or chose to be shown so. Never 'Invisible': that names our own choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get presenceOfflineTheirs;
+
+  /// Beside a followed person's presence, when they hold no permission of ours: they cannot see our presence.
+  ///
+  /// In en, this message translates to:
+  /// **'Not shared with them'**
+  String get presenceNotShared;
+
   /// No description provided for @presenceAutomaticExplained.
   ///
   /// In en, this message translates to:

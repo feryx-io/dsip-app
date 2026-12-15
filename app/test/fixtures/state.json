@@ -125,6 +125,10 @@
           "source": "record",
           "unreadable": 1
         }
+      ],
+      "sharing": [
+        "did:key:z6MkBob",
+        "did:key:z6MkDave"
       ]
     },
     "names": {

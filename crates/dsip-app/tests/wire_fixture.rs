@@ -97,6 +97,7 @@ fn state() -> State {
     });
     s.apply(&Change::Names { names: [("did:key:z6MkCarol".to_string(), "Carol Jones".to_string())].into() });
     s.apply(&Change::MyPresence { state: Some("busy".into()) });
+    s.apply(&Change::Sharing { identities: vec!["did:key:z6MkBob".into(), "did:key:z6MkDave".into()] });
     s.apply(&Change::Presence {
         presence: PresenceView { identity: "did:key:z6MkBob".into(), state: Some("away".into()), token: None, source: Some("record".into()), unreadable: 1 },
     });

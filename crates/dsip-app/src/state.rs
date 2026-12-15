@@ -191,6 +191,10 @@ pub struct PresenceState {
     pub mine: Option<String>,
     /// The identities followed, in DID order.
     pub following: Vec<PresenceView>,
+    /// The identities that hold a live grant of ours (§19.4), in order: those our presence is shared with, and that
+    /// "stop sharing" has something to withdraw from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sharing: Vec<String>,
 }
 
 /// A followed identity's presence.
@@ -698,6 +702,11 @@ pub enum Change {
         /// It, as it is now.
         presence: PresenceView,
     },
+    /// The identities that hold a live grant of ours changed ([`PresenceState::sharing`]).
+    Sharing {
+        /// All of them.
+        identities: Vec<String>,
+    },
     /// An identity is no longer followed.
     Unfollowed {
         /// The identity.
@@ -764,6 +773,7 @@ impl State {
                     Err(i) => f.insert(i, presence.clone()),
                 }
             }
+            Change::Sharing { identities } => self.presence.sharing = identities.clone(),
             Change::Unfollowed { identity } => self.presence.following.retain(|p| &p.identity != identity),
             Change::Audio { audio } => self.audio = audio.clone(),
             Change::Push { push } => self.push = push.clone(),

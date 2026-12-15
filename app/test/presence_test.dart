@@ -31,6 +31,7 @@ void main() {
     controller = Controller(client, SettingsStore(dir));
     state = fixture()['state'] as Map<String, dynamic>;
     (state['presence'] as Map<String, dynamic>)['following'] = p['following'];
+    (state['presence'] as Map<String, dynamic>)['sharing'] = ['did:key:z6MkBob', 'did:key:z6MkDave'];
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
@@ -55,9 +56,33 @@ void main() {
     await open(tester);
     expect(subtitle(tester, 'did:key:z6MkBob'), 'Away · 1 device sealed to others');
     // named by the user (the fixture's names): the identity said beside it
-    expect(subtitle(tester, 'did:key:z6MkCarol'), 'did:key:z6MkCarol · Available · their relay says they are connected');
+    // nothing of ours is granted to Carol: she is followed, and cannot see us
+    expect(
+      subtitle(tester, 'did:key:z6MkCarol'),
+      'did:key:z6MkCarol · Available · their relay says they are connected · Not shared with them',
+    );
     expect(subtitle(tester, 'did:key:z6MkDave'), 'Busy (in-a-meeting)');
     expect(subtitle(tester, 'did:key:z6MkErin'), startsWith('Not shown'));
+  });
+
+  testWidgets('someone else offline is shown offline: invisible names our own choice', (tester) async {
+    final following = (state['presence'] as Map<String, dynamic>)['following'] as List;
+    (following.first as Map<String, dynamic>)
+      ..['state'] = 'offline'
+      ..['unreadable'] = 0;
+    await open(tester);
+    expect(subtitle(tester, 'did:key:z6MkBob'), 'Offline');
+    await tester.tap(find.byKey(const Key('my-presence')));
+    await tester.pumpAndSettle();
+    expect(find.text('Invisible'), findsWidgets);
+  });
+
+  testWidgets('stop sharing is offered only for someone shared with', (tester) async {
+    await open(tester);
+    await tester.tap(find.descendant(of: find.byKey(const Key('following-did:key:z6MkCarol')), matching: find.byTooltip('More')));
+    await tester.pumpAndSettle();
+    expect(find.text('Stop following'), findsOneWidget);
+    expect(find.text('Stop sharing with them'), findsNothing);
   });
 
   testWidgets('my presence is set from the menu, automatic without a state', (tester) async {
