@@ -1,6 +1,8 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+
+#include <cstring>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
@@ -10,7 +12,39 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // The channel the app hears links on (`link`, lib/src/tray.dart), once
+  // there is a window.
+  FlMethodChannel* links;
 };
+
+// The longest link taken (the app's own bound, lib/src/invite_link.dart).
+static const size_t kLinkMax = 2048;
+
+// Whether `argument` is a dsip: link ("Open in DSIP" on an invitation's page).
+static gboolean is_link(const gchar* argument) {
+  size_t length = strlen(argument);
+  return length > 5 && length <= kLinkMax &&
+         g_ascii_strncasecmp(argument, "dsip:", 5) == 0;
+}
+
+// The `link` action: DSIP started again with a dsip: link hands it to the one
+// running (my_application_local_command_line), which gives it to the app and
+// comes forward.
+static void link_cb(GSimpleAction* action, GVariant* parameter,
+                    gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* link = g_variant_get_string(parameter, nullptr);
+  if (self->links != nullptr && is_link(link)) {
+    g_autoptr(FlValue) argument = fl_value_new_string(link);
+    fl_method_channel_invoke_method(self->links, "link", argument, nullptr,
+                                    nullptr, nullptr);
+  }
+  GtkWindow* window =
+      gtk_application_get_active_window(GTK_APPLICATION(self));
+  if (window != nullptr) {
+    gtk_window_present(window);
+  }
+}
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
@@ -22,6 +56,14 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  // One DSIP a user: started again, it is the one running that comes forward,
+  // not a second with the same identity.
+  GtkWindow* running =
+      gtk_application_get_active_window(GTK_APPLICATION(application));
+  if (running != nullptr) {
+    gtk_window_present(running);
+    return;
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -75,6 +117,11 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->links = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "dsip/tray",
+      FL_METHOD_CODEC(codec));
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -93,7 +140,24 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  // The one running is handed a dsip: link this one was started with (its
+  // `link` action); the first DSIP started has it as an argument, which the
+  // app opens itself (lib/main.dart).
+  gboolean handed = FALSE;
+  if (g_application_get_is_remote(application)) {
+    for (gchar** argument = self->dart_entrypoint_arguments;
+         argument != nullptr && *argument != nullptr; argument++) {
+      if (is_link(*argument)) {
+        g_action_group_activate_action(G_ACTION_GROUP(application), "link",
+                                       g_variant_new_string(*argument));
+        handed = TRUE;
+        break;
+      }
+    }
+  }
+  if (!handed) {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
@@ -101,11 +165,12 @@ static gboolean my_application_local_command_line(GApplication* application,
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+
+  g_autoptr(GSimpleAction) link =
+      g_simple_action_new("link", G_VARIANT_TYPE_STRING);
+  g_signal_connect(link, "activate", G_CALLBACK(link_cb), application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(link));
 }
 
 // Implements GApplication::shutdown.
@@ -121,6 +186,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->links);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -144,5 +210,7 @@ MyApplication* my_application_new() {
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     // none: one DSIP a user (the default
+                                     // flags, whose name changed in GLib 2.74)
+                                     0, nullptr));
 }
