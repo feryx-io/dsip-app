@@ -159,6 +159,8 @@
   "presenceAway": "[Àŵàý ]",
   "presenceDnd": "[Đó ñóţ đíšţúŕƀ one]",
   "presenceOffline": "[Íñṽíšíƀĺé on]",
+  "presenceOfflineTheirs": "[Óƒƒĺíñé o]",
+  "presenceNotShared": "[Ñóţ šĥàŕéđ ŵíţĥ ţĥéɱ one ]",
   "presenceAutomaticExplained": "[Ţĥóšé ŵĥó ƒóĺĺóŵ ýóú šéé ýóú àṽàíĺàƀĺé ŵĥíĺé ţĥíš àþþ íš çóññéçţéđ, àñđ óƒƒĺíñé ŵĥéñ íţ íš ñóţ. one two three four five ]",
   "presenceSetExplained": "[Ţĥóšé ŵĥó ƒóĺĺóŵ ýóú šéé ţĥíš, šéàĺéđ šó ţĥàţ óñĺý ţĥéý çàñ ŕéàđ íţ: ñóţ ýóúŕ ŕéĺàý. one two three four f]",
   "presenceOfflineExplained": "[Ţĥóšé ŵĥó ƒóĺĺóŵ ýóú šéé ýóú óƒƒĺíñé. Çàĺĺš šţíĺĺ ŕéàçĥ ýóú. one two three f]",

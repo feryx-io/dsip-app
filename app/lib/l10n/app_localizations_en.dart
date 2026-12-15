@@ -568,6 +568,12 @@ class StringsEn extends Strings {
   String get presenceOffline => 'Invisible';
 
   @override
+  String get presenceOfflineTheirs => 'Offline';
+
+  @override
+  String get presenceNotShared => 'Not shared with them';
+
+  @override
   String get presenceAutomaticExplained =>
       'Those who follow you see you available while this app is connected, and offline when it is not.';
 
@@ -1949,6 +1955,12 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get presenceOffline => '[Íñṽíšíƀĺé on]';
+
+  @override
+  String get presenceOfflineTheirs => '[Óƒƒĺíñé o]';
+
+  @override
+  String get presenceNotShared => '[Ñóţ šĥàŕéđ ŵíţĥ ţĥéɱ one ]';
 
   @override
   String get presenceAutomaticExplained =>

@@ -500,7 +500,7 @@ class _ThreadState extends State<_Thread> {
             tooltip: s.signalEncrypted,
             // on a phone's width their presence alone, when it is known: the lock says the rest
             label: [
-              if (peer != null && _presenceOf(peer) != null) presenceLabel(s, _presenceOf(peer)),
+              if (peer != null && _presenceOf(peer) != null) presenceLabel(s, _presenceOf(peer), theirs: true),
               if (roomForVideoButton(context) || peer == null || _presenceOf(peer) == null) s.signalEncrypted,
             ].join(' · '),
           ),

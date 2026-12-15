@@ -99,7 +99,11 @@ class PresenceScreen extends StatelessWidget {
             key: Key('following-${f.identity}'),
             leading: PresenceDot(f.state),
             title: Text(state.nameOf(f.identity)),
-            subtitle: Text([if (state.named(f.identity)) shortDid(f.identity), _followed(s, f)].join(' · ')),
+            subtitle: Text([
+              if (state.named(f.identity)) shortDid(f.identity),
+              _followed(s, f),
+              if (!p.sharing.contains(f.identity)) s.presenceNotShared,
+            ].join(' · ')),
             trailing: PopupMenuButton<String>(
               tooltip: s.presenceMore,
               onSelected: (v) => switch (v) {
@@ -110,7 +114,7 @@ class PresenceScreen extends StatelessWidget {
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'name', child: Text(s.nameAction)),
                 PopupMenuItem(value: 'unwatch', child: Text(s.presenceUnfollow)),
-                PopupMenuItem(value: 'revoke', child: Text(s.presenceStopSharing)),
+                if (p.sharing.contains(f.identity)) PopupMenuItem(value: 'revoke', child: Text(s.presenceStopSharing)),
               ],
             ),
           ),
@@ -123,21 +127,22 @@ class PresenceScreen extends StatelessWidget {
   static String _followed(Strings s, PresenceView f) {
     if (f.state == null) return s.presenceWaiting;
     return [
-      f.token == null ? presenceLabel(s, f.state) : '${presenceLabel(s, f.state)} (${f.token})',
+      f.token == null ? presenceLabel(s, f.state, theirs: true) : '${presenceLabel(s, f.state, theirs: true)} (${f.token})',
       if (f.source == 'assertion') s.presenceByRelay,
       if (f.unreadable > 0) s.presenceSealed(f.unreadable),
     ].join(' · ');
   }
 }
 
-/// A presence state's name.
-String presenceLabel(Strings s, String? state) => switch (state) {
+/// A presence state's name. [theirs]: as shown of someone else, whose `offline` is all we know: "Invisible" is the
+/// name of our own choice, and on the wire it is `offline`, so it cannot be told from being away from the network.
+String presenceLabel(Strings s, String? state, {bool theirs = false}) => switch (state) {
   null => s.presenceAutomatic,
   'available' => s.presenceAvailable,
   'busy' => s.presenceBusy,
   'away' => s.presenceAway,
   'dnd' => s.presenceDnd,
-  'offline' => s.presenceOffline,
+  'offline' => theirs ? s.presenceOfflineTheirs : s.presenceOffline,
   final other => other,
 };
 

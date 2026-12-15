@@ -444,6 +444,7 @@ impl App {
                 }
                 let now = shown.borrow_and_update().clone();
                 a.show_presence(&now);
+                a.show_sharing().await;
             }
         });
         // P§12.5: a grant the phone issued with new presence keys, deposited at the grantee's mailbox as the first was
@@ -584,6 +585,7 @@ impl App {
                 if let (Response::Ok, Some(req)) = (&r, from) {
                     self.add_contact(&req.from, req.name.as_deref());
                 }
+                self.show_sharing().await;
                 r
             }
             Command::DeleteMessage { conversation, id } => {
@@ -717,10 +719,14 @@ impl App {
                 self.save_following();
                 Response::Ok
             }
-            Command::RevokeGrants { identity } => match self.inner.phone.revoke_grants_to(&identity).await {
-                Ok(count) => Response::Revoked { count },
-                Err(e) => Response::error(e.to_string()),
-            },
+            Command::RevokeGrants { identity } => {
+                let r = self.inner.phone.revoke_grants_to(&identity).await;
+                self.show_sharing().await;
+                match r {
+                    Ok(count) => Response::Revoked { count },
+                    Err(e) => Response::error(e.to_string()),
+                }
+            }
             Command::ChooseAudio { input, output } => {
                 let Some(a) = &self.inner.audio else { return Response::error("calls have no sound (audio none)") };
                 let r = a.choose(input.as_deref(), output.as_deref());
@@ -981,6 +987,14 @@ impl App {
         f(&mut voice);
         if voice != before {
             self.publish(Change::Voice { voice });
+        }
+    }
+
+    /// Publish who holds a live grant of ours, when it is not what the state says.
+    async fn show_sharing(&self) {
+        let Ok(identities) = self.inner.phone.granted().await else { return };
+        if self.inner.state.lock().unwrap_or_else(|e| e.into_inner()).presence.sharing != identities {
+            self.publish(Change::Sharing { identities });
         }
     }
 
