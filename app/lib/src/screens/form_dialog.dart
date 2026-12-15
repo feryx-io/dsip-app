@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'scan.dart';
 
 /// A dialog of text fields, answered with their values (trimmed) once every one is filled (or at once, when [optional]);
 /// null when cancelled.
@@ -15,6 +16,9 @@ class FormDialog extends StatefulWidget {
     this.initial = const [],
     this.optional = false,
     this.optionalFields = const {},
+    this.scanPrefix,
+    this.scanLabel,
+    this.onScan,
   });
   final String title;
   final List<String> fields;
@@ -30,6 +34,16 @@ class FormDialog extends StatefulWidget {
 
   /// The fields (by index) that may be left empty when the others may not.
   final Set<int> optionalFields;
+
+  /// What a QR code this dialog can be filled from starts with; null when it scans nothing. The button shows only
+  /// where the device scans ([scanAvailable]).
+  final String? scanPrefix;
+
+  /// What the scan button says.
+  final String? scanLabel;
+
+  /// What a scanned code puts in the fields, by index: null leaves a field as it is.
+  final List<String?> Function(String code)? onScan;
 
   @override
   State<FormDialog> createState() => _FormDialogState();
@@ -69,6 +83,25 @@ class _FormDialogState extends State<FormDialog> {
                 decoration: InputDecoration(
                   labelText: widget.fields[i],
                   helperText: i < widget.hints.length ? widget.hints[i] : null,
+                ),
+              ),
+            if (widget.scanPrefix != null && widget.onScan != null && scanAvailable())
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const Key('form-scan'),
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: Text(widget.scanLabel ?? s.scanButton),
+                  onPressed: () async {
+                    final code = await scanCode(context, widget.scanPrefix!);
+                    if (code == null || !mounted) return;
+                    final values = widget.onScan!(code);
+                    setState(() {
+                      for (var i = 0; i < values.length && i < _controllers.length; i++) {
+                        if (values[i] != null) _controllers[i].text = values[i]!;
+                      }
+                    });
+                  },
                 ),
               ),
           ],

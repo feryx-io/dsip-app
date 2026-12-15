@@ -14,6 +14,7 @@ import 'package:dsip_app/src/screens/avatar.dart';
 import 'package:dsip_app/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:dsip_app/src/screens/invite.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
@@ -249,6 +250,28 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'set_name', 'identity': 'did:key:z6MkErin', 'name': 'Erin'});
+  });
+
+  testWidgets('a contact is added from an invitation link pasted where the identity goes', (tester) async {
+    await open(tester, 'Contacts');
+    await tester.tap(find.byKey(const Key('contact-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('field-0')), 'https://feryx.io/add#i=did%3Akey%3Az6MkErin&n=Erin+B');
+    await tester.enterText(find.byKey(const Key('field-1')), 'Erin');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'set_name', 'identity': 'did:key:z6MkErin', 'name': 'Erin'});
+  });
+
+  testWidgets('Me offers the invitation: this identity and its name as a link', (tester) async {
+    await open(tester, 'Me');
+    await tester.tap(find.byKey(const Key('invite')));
+    await tester.pumpAndSettle();
+    final link = tester.widget<SelectableText>(find.byKey(const Key('invite-link'))).data!;
+    final me = state['me'] as Map<String, dynamic>;
+    expect(parseInvite(link), (did: me['identity'], name: me['display_name']));
+    expect(find.byKey(const Key('invite-link-qr')), findsOneWidget);
   });
 
   testWidgets('a call in the history is called back, deleted, and the history cleared', (tester) async {
