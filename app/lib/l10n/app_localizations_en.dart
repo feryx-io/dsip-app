@@ -1409,6 +1409,28 @@ class StringsEn extends Strings {
 
   @override
   String get messageRead => 'Read';
+
+  @override
+  String get inviteButton => 'Invite someone';
+
+  @override
+  String get inviteTitle => 'Invite someone';
+
+  @override
+  String get inviteHint =>
+      'Send this link, or let them scan the code. They introduce themselves, and you choose whether to accept.';
+
+  @override
+  String get inviteCopy => 'Copy link';
+
+  @override
+  String get inviteClose => 'Close';
+
+  @override
+  String get inviteScan => 'Scan their code';
+
+  @override
+  String get introduceToHint => 'An identity (did:…) or an invitation link';
 }
 
 /// The translations for English (`en_XA`).
@@ -2830,4 +2852,27 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get messageRead => '[Ŕéàđ ]';
+
+  @override
+  String get inviteButton => '[Íñṽíţé šóɱéóñé one]';
+
+  @override
+  String get inviteTitle => '[Íñṽíţé šóɱéóñé one]';
+
+  @override
+  String get inviteHint =>
+      '[Šéñđ ţĥíš ĺíñķ, óŕ ĺéţ ţĥéɱ šçàñ ţĥé çóđé. Ţĥéý íñţŕóđúçé ţĥéɱšéĺṽéš, àñđ ýóú çĥóóšé ŵĥéţĥéŕ ţó àççéþţ. one two three four five si]';
+
+  @override
+  String get inviteCopy => '[Çóþý ĺíñķ o]';
+
+  @override
+  String get inviteClose => '[Çĺóšé ]';
+
+  @override
+  String get inviteScan => '[Šçàñ ţĥéíŕ çóđé one]';
+
+  @override
+  String get introduceToHint =>
+      '[Àñ íđéñţíţý (đíđ:…) óŕ àñ íñṽíţàţíóñ ĺíñķ one two t]';
 }

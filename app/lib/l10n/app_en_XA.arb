@@ -395,5 +395,12 @@
   "messagePending": "[Šéñđíñĝ o]",
   "messageSent": "[Šéñţ ]",
   "messageDelivered": "[Đéĺíṽéŕéđ on]",
-  "messageRead": "[Ŕéàđ ]"
+  "messageRead": "[Ŕéàđ ]",
+  "inviteButton": "[Íñṽíţé šóɱéóñé one]",
+  "inviteTitle": "[Íñṽíţé šóɱéóñé one]",
+  "inviteHint": "[Šéñđ ţĥíš ĺíñķ, óŕ ĺéţ ţĥéɱ šçàñ ţĥé çóđé. Ţĥéý íñţŕóđúçé ţĥéɱšéĺṽéš, àñđ ýóú çĥóóšé ŵĥéţĥéŕ ţó àççéþţ. one two three four five si]",
+  "inviteCopy": "[Çóþý ĺíñķ o]",
+  "inviteClose": "[Çĺóšé ]",
+  "inviteScan": "[Šçàñ ţĥéíŕ çóđé one]",
+  "introduceToHint": "[Àñ íđéñţíţý (đíđ:…) óŕ àñ íñṽíţàţíóñ ĺíñķ one two t]"
 }

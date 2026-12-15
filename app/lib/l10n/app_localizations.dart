@@ -2478,6 +2478,48 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Read'**
   String get messageRead;
+
+  /// Button on the Me screen: shows the user's own identity as a link and a QR code, to send to someone so they can add the user.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite someone'**
+  String get inviteButton;
+
+  /// Title of the dialog showing the user's invitation: a QR code and a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite someone'**
+  String get inviteTitle;
+
+  /// Explains the invitation dialog: the link and QR code lead to the user's identity; whoever uses them asks, and the user decides.
+  ///
+  /// In en, this message translates to:
+  /// **'Send this link, or let them scan the code. They introduce themselves, and you choose whether to accept.'**
+  String get inviteHint;
+
+  /// Button in the invitation dialog: copies the invitation link to the clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get inviteCopy;
+
+  /// Button that closes the invitation dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get inviteClose;
+
+  /// Button on a phone, where someone's identity is asked for: opens the camera to scan the QR code of their invitation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan their code'**
+  String get inviteScan;
+
+  /// Helper text under the field that asks for someone's identity: it takes the identity itself or the invitation link they sent.
+  ///
+  /// In en, this message translates to:
+  /// **'An identity (did:…) or an invitation link'**
+  String get introduceToHint;
 }
 
 class _StringsDelegate extends LocalizationsDelegate<Strings> {

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../controller.dart';
+import 'invite.dart';
 
 /// Copy [did], someone's identity, to the clipboard and say so: to paste where a call is placed, or to share.
 Future<void> copyAddress(BuildContext context, String did) async {
@@ -22,7 +23,8 @@ Future<Uint8List?> Function() pickPicture = () async {
 /// Call [to], with video when [video] (asking for the camera first on a phone). The command's response.
 Future<Map<String, dynamic>> placeCall(Controller controller, String to, {bool video = false}) async {
   if (video) await controller.mobile?.requestCamera();
-  return controller.run({'command': 'call', 'to': to, if (video) 'video': true});
+  // an invitation link pasted where the call is placed is the identity it names
+  return controller.run({'command': 'call', 'to': identityIn(to), if (video) 'video': true});
 }
 
 /// Whether the window has room for a video button beside the call button in a list's row; a phone's width keeps it

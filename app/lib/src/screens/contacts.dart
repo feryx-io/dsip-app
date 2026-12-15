@@ -7,6 +7,7 @@ import 'address.dart';
 import 'avatar.dart';
 import 'confirm.dart';
 import 'form_dialog.dart';
+import 'invite.dart';
 import 'name_dialog.dart';
 import 'presence.dart';
 
@@ -34,10 +35,21 @@ class _ContactsScreenState extends State<ContactsScreen> {
     final s = Strings.of(context);
     final v = await showDialog<List<String>>(
       context: context,
-      builder: (_) => FormDialog(title: s.contactAddTitle, fields: [s.introduceTo, s.nameField], action: s.nameSave),
+      builder: (_) => FormDialog(
+        title: s.contactAddTitle,
+        fields: [s.introduceTo, s.nameField],
+        hints: [s.introduceToHint],
+        action: s.nameSave,
+        scanPrefix: inviteScanPrefix,
+        scanLabel: s.inviteScan,
+        onScan: (code) {
+          final who = parseInvite(code);
+          return [who?.did, who?.name];
+        },
+      ),
     );
     if (v == null) return;
-    await controller.run({'command': 'set_name', 'identity': v[0], 'name': v[1]});
+    await controller.run({'command': 'set_name', 'identity': identityIn(v[0]), 'name': v[1]});
   }
 
   Future<void> _message(BuildContext context, String did, String name) async {

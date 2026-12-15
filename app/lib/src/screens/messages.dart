@@ -11,6 +11,7 @@ import 'attachments.dart';
 import 'avatar.dart';
 import 'confirm.dart';
 import 'form_dialog.dart';
+import 'invite.dart';
 import 'name_dialog.dart';
 import 'presence.dart';
 import 'voice.dart';
@@ -111,7 +112,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       builder: (_) => FormDialog(title: s.actionNewMessage, fields: [s.newMessageTo, s.messageHint], action: s.send),
     );
     if (v == null) return;
-    final r = await c.run({'command': 'message', 'to': v[0], 'text': v[1]});
+    final r = await c.run({'command': 'message', 'to': identityIn(v[0]), 'text': v[1]});
     if (r['response'] == 'conversation') await _select(r['conversation'] as String);
   }
 
@@ -817,13 +818,22 @@ Future<void> introduce(BuildContext context, Controller c, {List<String> initial
     builder: (_) => FormDialog(
       title: s.introduceTitle,
       fields: [s.introduceTo, s.introducePurpose, s.introduceName],
-      hints: [null, s.introducePurposeHint, s.introduceNameHint],
+      hints: [s.introduceToHint, s.introducePurposeHint, s.introduceNameHint],
       optionalFields: const {2},
       initial: initial,
+      scanPrefix: inviteScanPrefix,
+      scanLabel: s.inviteScan,
+      onScan: (code) {
+        final who = parseInvite(code);
+        return [who?.did, null, who?.name];
+      },
     ),
   );
   if (v == null) return;
-  final response = await c.run({'command': 'introduce', 'to': v[0], 'purpose': v[1], if (v[2].isNotEmpty) 'name': v[2]});
+  // an invitation link pasted where the identity goes: the identity it names, and its name unless one was typed
+  final who = parseInvite(v[0]);
+  final name = v[2].isNotEmpty ? v[2] : who?.name ?? '';
+  final response = await c.run({'command': 'introduce', 'to': who?.did ?? v[0], 'purpose': v[1], if (name.isNotEmpty) 'name': name});
   if (response['response'] == 'ok') messenger.showSnackBar(SnackBar(content: Text(s.introduceSent)));
 }
 

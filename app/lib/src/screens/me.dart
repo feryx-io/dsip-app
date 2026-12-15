@@ -9,6 +9,7 @@ import '../client/models.dart';
 import '../controller.dart';
 import 'address.dart';
 import 'avatar.dart';
+import 'invite.dart';
 
 /// An image file's bytes as a picture a card can carry, or null when it is no image: off the screen's thread. Tests
 /// set it.
@@ -72,6 +73,18 @@ class MeScreen extends StatelessWidget {
         ),
         const Divider(),
         row(s.meIdentity, state.me.identity, copy: true),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton.tonalIcon(
+              key: const Key('invite'),
+              icon: const Icon(Icons.qr_code_2),
+              label: Text(s.inviteButton),
+              onPressed: () => showInvite(context, state.me.identity, name: state.me.displayName),
+            ),
+          ),
+        ),
         row(s.meDevice, state.me.device),
         row(s.meRelay, state.relay),
         row(

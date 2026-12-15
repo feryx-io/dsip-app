@@ -1041,5 +1041,19 @@
   "messageDelivered": "Delivered",
   "@messageDelivered": {"description": "Said for the double tick on a message of the user's own: a device of the other person has it."},
   "messageRead": "Read",
-  "@messageRead": {"description": "Said for the lit double tick on a message of the user's own: the other person has read it, and chose to say so."}
+  "@messageRead": {"description": "Said for the lit double tick on a message of the user's own: the other person has read it, and chose to say so."},
+  "inviteButton": "Invite someone",
+  "@inviteButton": {"description": "Button on the Me screen: shows the user's own identity as a link and a QR code, to send to someone so they can add the user."},
+  "inviteTitle": "Invite someone",
+  "@inviteTitle": {"description": "Title of the dialog showing the user's invitation: a QR code and a link."},
+  "inviteHint": "Send this link, or let them scan the code. They introduce themselves, and you choose whether to accept.",
+  "@inviteHint": {"description": "Explains the invitation dialog: the link and QR code lead to the user's identity; whoever uses them asks, and the user decides."},
+  "inviteCopy": "Copy link",
+  "@inviteCopy": {"description": "Button in the invitation dialog: copies the invitation link to the clipboard."},
+  "inviteClose": "Close",
+  "@inviteClose": {"description": "Button that closes the invitation dialog."},
+  "inviteScan": "Scan their code",
+  "@inviteScan": {"description": "Button on a phone, where someone's identity is asked for: opens the camera to scan the QR code of their invitation."},
+  "introduceToHint": "An identity (did:…) or an invitation link",
+  "@introduceToHint": {"description": "Helper text under the field that asks for someone's identity: it takes the identity itself or the invitation link they sent."}
 }
