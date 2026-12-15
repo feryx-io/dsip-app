@@ -143,6 +143,13 @@ class _HomeState extends State<Home> {
         (_) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text))),
       );
     }
+    final invite = widget.controller.takeInvite();
+    // an invitation the app was opened with: the user is asked, with who it names filled in; their own is passed over
+    if (invite != null && invite.did != widget.state.me.identity) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) introduce(context, widget.controller, initial: [invite.did, '', invite.name ?? '']);
+      });
+    }
     final voicemail = widget.controller.takeVoicemailOffer();
     if (voicemail != null) {
       WidgetsBinding.instance.addPostFrameCallback(

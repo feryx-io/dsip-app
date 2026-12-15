@@ -264,6 +264,32 @@ void main() {
     expect(client.commands.last, {'command': 'set_name', 'identity': 'did:key:z6MkErin', 'name': 'Erin'});
   });
 
+  testWidgets('the app opened with an invitation asks, with who it names filled in, and sends nothing by itself', (tester) async {
+    await open(tester, 'Contacts');
+    final before = client.commands.length;
+    controller.openAlert('link:${inviteAppLink('did:key:z6MkErin', name: 'Erin B')}');
+    await tester.pumpAndSettle();
+    expect(controller.tab, Tabs.messages);
+    String field(int i) => tester.widget<TextField>(find.byKey(Key('field-$i'))).controller!.text;
+    expect((field(0), field(1), field(2)), ('did:key:z6MkErin', '', 'Erin B'));
+    expect(client.commands.length, before, reason: 'a link is anyone\'s to write: the user sends');
+    await tester.enterText(find.byKey(const Key('field-1')), 'We met at the conference');
+    await tester.pump();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Introduce yourself')));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'introduce', 'to': 'did:key:z6MkErin', 'purpose': 'We met at the conference', 'name': 'Erin B'});
+  });
+
+  testWidgets('a link that is no invitation, or that names this identity, opens nothing', (tester) async {
+    await open(tester, 'Contacts');
+    final me = (state['me'] as Map<String, dynamic>)['identity'] as String;
+    for (final link in ['dsip:call?i=did:key:z6MkErin', 'dsip://add?i=did:key:z6MkErin', 'dsip:add?n=Erin', 'did:key:z6MkErin', inviteAppLink(me)]) {
+      controller.openLink(link);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('field-0')), findsNothing, reason: link);
+    }
+  });
+
   testWidgets('Me offers the invitation: this identity and its name as a link', (tester) async {
     await open(tester, 'Me');
     await tester.tap(find.byKey(const Key('invite')));

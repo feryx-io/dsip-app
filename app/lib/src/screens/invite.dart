@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../invite_link.dart';
 import 'scan.dart';
+
+export '../invite_link.dart';
 
 /// An invitation: this identity as a link, and the link as a QR code, to send by any means (a text, an email, a
 /// screen held up). It carries who to reach and what they call themselves, and grants nothing: whoever has it
@@ -10,40 +13,6 @@ import 'scan.dart';
 ///
 /// The identity and the name ride in the fragment, which a browser keeps to itself: the page the link opens never
 /// tells its server who is being invited.
-
-/// Where an invitation link points.
-const inviteBase = 'https://feryx.io/add';
-
-/// What a scanned QR code starts with when it is an invitation (as [ScanPage] compares: in capitals).
-const inviteScanPrefix = 'HTTPS://FERYX.IO/ADD#';
-
-/// The link that invites someone to [did], who calls themselves [name].
-String inviteLink(String did, {String? name}) {
-  final n = name?.trim() ?? '';
-  return '$inviteBase#i=${Uri.encodeQueryComponent(did)}${n.isEmpty ? '' : '&n=${Uri.encodeQueryComponent(n)}'}';
-}
-
-/// Who [text] names: an identity as typed (`did:…`), or an invitation link, with the name it claims. Null when it is
-/// neither.
-({String did, String? name})? parseInvite(String text) {
-  final t = text.trim();
-  if (t.startsWith('did:')) return t.contains(RegExp(r'\s')) ? null : (did: t, name: null);
-  final uri = Uri.tryParse(t);
-  if (uri == null || uri.scheme.toLowerCase() != 'https' || uri.host.toLowerCase() != 'feryx.io' || uri.path != '/add') return null;
-  final Map<String, String> parts;
-  try {
-    parts = Uri.splitQueryString(uri.fragment);
-  } on FormatException {
-    return null;
-  }
-  final did = parts['i']?.trim() ?? '';
-  if (!did.startsWith('did:') || did.contains(RegExp(r'\s'))) return null;
-  final name = parts['n']?.trim() ?? '';
-  return (did: did, name: name.isEmpty ? null : name);
-}
-
-/// [text] with an invitation link replaced by the identity it names: what a field that takes an identity sends on.
-String identityIn(String text) => parseInvite(text)?.did ?? text.trim();
 
 /// Show the invitation to [did] (who calls themselves [name]): the QR code, the link, and a button that copies it.
 Future<void> showInvite(BuildContext context, String did, {String? name}) {

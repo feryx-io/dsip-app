@@ -11,6 +11,15 @@ class Tray {
   static const _channel = MethodChannel('dsip/tray');
   static String? _told;
 
+  /// Hear the links Windows opens the app with while it runs (`link` on the channel: DSIP started again with a
+  /// `dsip:` link hands it to the one running, `windows/runner/main.cpp`), each given to [open].
+  static void links(void Function(String link) open) {
+    if (!Platform.isWindows) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'link' && call.arguments is String) open(call.arguments as String);
+    });
+  }
+
   /// Give the runner its words from [s], once a language. Nothing on other systems.
   static void labels(Strings s) {
     if (!Platform.isWindows || _told == s.localeName) return;

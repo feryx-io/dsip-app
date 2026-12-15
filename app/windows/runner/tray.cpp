@@ -182,6 +182,23 @@ std::optional<LRESULT> Tray::Handle(HWND window, UINT message, WPARAM wparam,
     Add();
     return 0;
   }
+  if (message == WM_COPYDATA) {
+    const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+    if (data == nullptr || data->dwData != kLinkData) {
+      return std::nullopt;
+    }
+    // A link DSIP was started with while this one runs. Dart reads it and
+    // asks the user: any program can send this message, so nothing is done
+    // with it here.
+    if (data->lpData != nullptr && data->cbData > 0 &&
+        data->cbData <= kLinkMax) {
+      std::string link(static_cast<const char*>(data->lpData), data->cbData);
+      channel_->InvokeMethod("link",
+                             std::make_unique<flutter::EncodableValue>(link));
+    }
+    Restore();
+    return TRUE;
+  }
   if (message == show_running_ && show_running_ != 0) {
     // DSIP was started while it runs: this one comes forward.
     Restore();
