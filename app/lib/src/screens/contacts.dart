@@ -12,11 +12,23 @@ import 'presence.dart';
 
 /// Contacts: the identities the user gave names to (`set_name`), the app's own address book, kept on this device only.
 /// Whoever accepts the user's introduction, and whoever the user accepts, is added. From here, call or message one,
-/// rename it, copy its identity, or delete it.
-class ContactsScreen extends StatelessWidget {
+/// rename it, copy its identity, or delete it. A row says who and, when followed, their presence; pressed, it opens to
+/// the identity and what they sent of themselves.
+class ContactsScreen extends StatefulWidget {
   const ContactsScreen({super.key, required this.controller, required this.state});
   final Controller controller;
   final AppState state;
+
+  @override
+  State<ContactsScreen> createState() => _ContactsScreenState();
+}
+
+class _ContactsScreenState extends State<ContactsScreen> {
+  Controller get controller => widget.controller;
+  AppState get state => widget.state;
+
+  /// The contact whose details are open.
+  String? _open;
 
   Future<void> _add(BuildContext context) async {
     final s = Strings.of(context);
@@ -76,10 +88,13 @@ class ContactsScreen extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         if (contacts.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(s.contactsNone)),
-        for (final MapEntry(key: did, value: name) in contacts)
-          ListTile(
+        for (final MapEntry(key: did, value: name) in contacts) ...[
+          Semantics(
+            expanded: _open == did,
+            child: ListTile(
             key: Key('contact-$did'),
             contentPadding: EdgeInsets.zero,
+            onTap: () => setState(() => _open = _open == did ? null : did),
             // their picture or initials; their presence, when followed, on its corner
             leading: Stack(
               clipBehavior: Clip.none,
@@ -96,22 +111,11 @@ class ContactsScreen extends StatelessWidget {
                   ),
               ],
             ),
-            title: Text(name, overflow: TextOverflow.ellipsis),
-            // selectable, like the user's own on Me: to copy a part, or all of it with the menu's entry
-            subtitle: state.cards[did] == null
-                ? SelectableText(did, key: Key('contact-address-$did'), maxLines: 2)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(did, key: Key('contact-address-$did'), maxLines: 2),
-                      // what they sent of themselves is their claim (core §19.4): said so, beside the identity
-                      Text(
-                        cardClaim(s, state.cards[did]!),
-                        key: Key('contact-card-$did'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            // their presence when followed; the identity and their card are in the details
+            subtitle: presence[did] == null
+                ? null
+                : Text(presenceLabel(s, presence[did], theirs: true), key: Key('contact-presence-$did'), maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Wrap(
               children: [
                 IconButton(
@@ -158,7 +162,27 @@ class ContactsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            ),
           ),
+          if (_open == did)
+            Padding(
+              key: Key('contact-details-$did'),
+              padding: const EdgeInsetsDirectional.only(start: 56, bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // selectable, like the user's own on Me: to copy a part, or all of it with the menu's entry
+                  SelectableText(did, key: Key('contact-address-$did'), style: Theme.of(context).textTheme.bodySmall),
+                  // what they sent of themselves is their claim (core §19.4): said so, beside the identity
+                  if (state.cards[did] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(cardClaim(s, state.cards[did]!), key: Key('contact-card-$did'), style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ],
     );
   }
