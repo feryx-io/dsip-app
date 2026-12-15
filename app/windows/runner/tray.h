@@ -14,6 +14,12 @@
 // The message a second DSIP posts to the one already running, which shows
 // its window (main.cpp, tray.cpp).
 constexpr const wchar_t kShowRunningMessage[] = L"com.feryx.dsip.show";
+// What a WM_COPYDATA carrying a dsip: link is marked with (its dwData): DSIP
+// started with a link while it runs hands the link, UTF-8, to the one
+// running.
+constexpr ULONG_PTR kLinkData = 0x44534950;  // "DSIP"
+// No link is longer; a longer one is not passed on or read.
+constexpr size_t kLinkMax = 2048;
 
 // The app in the notification area. Closing the window hides it there, so
 // calls still ring; the icon opens it again, and its menu's Quit is what

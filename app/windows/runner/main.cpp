@@ -2,6 +2,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <cstring>
+#include <string>
+#include <vector>
+
 #include "flutter_window.h"
 #include "tray.h"
 #include "utils.h"
@@ -24,8 +28,28 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       DWORD process = 0;
       ::GetWindowThreadProcessId(running, &process);
       ::AllowSetForegroundWindow(process);
-      ::PostMessageW(running, ::RegisterWindowMessageW(kShowRunningMessage),
-                     0, 0);
+      // Started with a dsip: link ("Open in DSIP" on an invitation's page):
+      // the one running is handed it, and comes forward.
+      bool handed = false;
+      for (const std::string& argument : GetCommandLineArguments()) {
+        if (argument.size() > 5 && argument.size() <= kLinkMax &&
+            ::_strnicmp(argument.c_str(), "dsip:", 5) == 0) {
+          COPYDATASTRUCT data{};
+          data.dwData = kLinkData;
+          data.cbData = static_cast<DWORD>(argument.size());
+          data.lpData = const_cast<char*>(argument.data());
+          DWORD_PTR result = 0;
+          handed = ::SendMessageTimeoutW(
+                       running, WM_COPYDATA, 0,
+                       reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
+                       5000, &result) != 0;
+          break;
+        }
+      }
+      if (!handed) {
+        ::PostMessageW(running,
+                       ::RegisterWindowMessageW(kShowRunningMessage), 0, 0);
+      }
     }
     return EXIT_SUCCESS;
   }

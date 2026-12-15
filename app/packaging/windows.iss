@@ -46,6 +46,14 @@ Source: "{#Bundle}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Name: "{autoprograms}\DSIP"; Filename: "{app}\dsip.exe"
 Name: "{autodesktop}\DSIP"; Filename: "{app}\dsip.exe"; Tasks: desktopicon
 
+[Registry]
+; dsip: links ("Open in DSIP" on an invitation's page) open the app, for this user. The app asks before it does
+; anything with one.
+Root: HKCU; Subkey: "Software\Classes\dsip"; ValueType: string; ValueName: ""; ValueData: "URL:DSIP"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\dsip"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\dsip\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\dsip.exe,0"
+Root: HKCU; Subkey: "Software\Classes\dsip\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\dsip.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\dsip.exe"; Description: "{cm:LaunchProgram,DSIP}"; Flags: nowait postinstall skipifsilent
 ; The app updating itself runs this setup silently with /relaunch=1 (anvil-update, app/rust/src/api/update.rs): it

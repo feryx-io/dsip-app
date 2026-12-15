@@ -8,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import 'alerts.dart';
 import 'client/client.dart';
 import 'client/models.dart';
+import 'invite_link.dart';
 import 'mobile/calls.dart';
 import 'mobile/platform.dart';
 import 'pictures.dart';
@@ -477,9 +478,31 @@ class Controller extends ChangeNotifier {
       showTab(Tabs.calls);
     } else if (payload.startsWith('conversation:')) {
       showConversation(payload.substring('conversation:'.length));
+    } else if (payload.startsWith('link:')) {
+      openLink(payload.substring('link:'.length));
     } else {
       showTab(payload == 'messages' ? Tabs.messages : Tabs.calls);
     }
+  }
+
+  /// The system opened the app with [link] (`dsip:add?…`, "Open in DSIP" on an invitation's page; or the invitation's
+  /// own link): who it names is kept for the home screen, which asks the user whether to introduce themselves. A link
+  /// does nothing by itself: anyone can write one. Anything else is passed over.
+  void openLink(String link) {
+    final who = parseInvite(link);
+    // an identity alone is not a link, and neither is what is not an invitation
+    if (who == null || link.trim().startsWith('did:')) return;
+    _invite = who;
+    showTab(Tabs.messages);
+  }
+
+  ({String did, String? name})? _invite;
+
+  /// The invitation the app was opened with, once: null when there is none.
+  ({String did, String? name})? takeInvite() {
+    final invite = _invite;
+    _invite = null;
+    return invite;
   }
 
   /// A voicemail to offer, after a call placed here went unanswered: cleared once read.

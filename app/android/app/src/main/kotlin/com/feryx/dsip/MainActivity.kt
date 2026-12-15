@@ -67,6 +67,21 @@ class MainActivity : FlutterActivity() {
      * something to take when it runs already, and asks by itself once it has started when it does not yet.
      */
     private fun openFrom(intent: Intent?) {
+        // A dsip: link opened (an invitation's page): Dart reads it and asks the user; nothing is done with it here.
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val link = intent.data
+            if (link != null && link.scheme.equals("dsip", ignoreCase = true)) {
+                val text = link.toString()
+                if (text.length <= 2048) {
+                    opened = "link:$text"
+                    CallSystem.channel?.invokeMethod("opened", null)
+                }
+            }
+            // the activity made again (a turn of the screen) does not open it twice
+            intent.action = null
+            intent.data = null
+            return
+        }
         if (intent?.action != MessageAlert.OPEN) return
         val conversation = intent.getStringExtra(MessageAlert.EXTRA_CONVERSATION)
         if (!conversation.isNullOrEmpty()) {

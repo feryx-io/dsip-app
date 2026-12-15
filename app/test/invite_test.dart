@@ -29,6 +29,18 @@ void main() {
     expect(link.toUpperCase().startsWith(inviteScanPrefix), isTrue);
   });
 
+  test('the link the system opens the app with names the same, in its query', () {
+    final link = inviteAppLink(did, name: 'José & Ana');
+    expect(link, startsWith('dsip:add?i='));
+    expect(parseInvite(link), (did: did, name: 'José & Ana'));
+    expect(parseInvite('DSIP:add?i=$did'), (did: did, name: null));
+    // as a browser's page writes it (encodeURIComponent: %20 for a space)
+    expect(parseInvite('dsip:add?i=${Uri.encodeComponent(did)}&n=James%20Windows'), (did: did, name: 'James Windows'));
+    for (final no in ['dsip:', 'dsip:add', 'dsip:call?i=$did', 'dsip://add?i=$did', 'dsip:add?i=nobody', 'dsip:add?i=$did${'x' * 2048}']) {
+      expect(parseInvite(no), isNull, reason: no);
+    }
+  });
+
   test('an identity as typed is itself; anything else is not an invitation', () {
     expect(parseInvite('  $did '), (did: did, name: null));
     expect(identityIn(' $did'), did);
