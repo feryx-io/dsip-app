@@ -194,6 +194,9 @@ void main() {
     await open(tester, 'Contacts');
     final row = find.byKey(const Key('contact-$carol'));
     expect(find.descendant(of: row, matching: find.text('Carol Jones')), findsOneWidget, reason: 'the name the user gave');
+    expect(find.byKey(const Key('contact-card-$carol')), findsNothing, reason: 'in the details');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('contact-card-$carol')), findsOneWidget);
     expect(find.text('They chose the name “Carol N.” and this picture'), findsOneWidget);
     expect(find.byKey(const Key('avatar-picture-$carol')), findsOneWidget, reason: "the card's picture");
@@ -258,6 +261,8 @@ void main() {
     };
     await open(tester, 'Contacts');
     expect(find.byKey(const Key('avatar-picture-$carol')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('contact-$carol')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('contact-card-$carol')), findsOneWidget);
     expect(find.byKey(const Key('avatar-claim-$carol')), findsNothing);
   });

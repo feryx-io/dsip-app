@@ -76,7 +76,16 @@ void main() {
     await open(tester, 'Contacts');
     final tile = find.byKey(const Key('contact-$carol'));
     expect(find.descendant(of: tile, matching: find.text('Carol Jones')), findsOneWidget);
-    expect(find.descendant(of: tile, matching: find.text(carol)), findsOneWidget, reason: 'the whole identity');
+    expect(find.text(carol), findsNothing, reason: 'the row is who; the identity is in its details');
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const Key('contact-details-$carol')), matching: find.text(carol)),
+      findsOneWidget,
+      reason: 'the whole identity',
+    );
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('contact-call-$carol')));
     await tester.pumpAndSettle();
@@ -130,7 +139,14 @@ void main() {
     await tester.tap(find.byKey(const Key('contact-copy-$carol')));
     await tester.pumpAndSettle();
     expect(copied, carol);
+    // the row says who; pressed, it opens to the identity
+    expect(find.byKey(const Key('contact-address-$carol')), findsNothing);
+    await tester.tap(find.byKey(const Key('contact-$carol')));
+    await tester.pumpAndSettle();
     expect(tester.widget(find.byKey(const Key('contact-address-$carol'))), isA<SelectableText>(), reason: 'selectable, as on Me');
+    await tester.tap(find.byKey(const Key('contact-$carol')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact-address-$carol')), findsNothing);
 
     // the history says which calls were video calls, and calls back either way
     await tester.tap(find.text('Calls').last);
