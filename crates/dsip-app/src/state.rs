@@ -296,9 +296,12 @@ pub struct MessageView {
     pub text: Option<String>,
     /// When it was sent (the sender's clock).
     pub sent_at: i64,
-    /// An `image` or `file`'s name (a file's own, M§8.2).
+    /// An `image` or `file`'s name (a file's own, M§8.2); a `contact`'s, as its sender shows it (a claim).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// A `contact`'s identity (M§8.2): shared for the receiver to introduce itself to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact: Option<String>,
     /// An attachment's media type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_type: Option<String>,
@@ -344,7 +347,8 @@ impl MessageView {
             kind: o["kind"].as_str().unwrap_or("").to_string(),
             text: o["text"].as_str().map(String::from),
             sent_at: o["sent_at"].as_i64().unwrap_or(0),
-            name: o["name"].as_str().map(String::from),
+            name: o["name"].as_str().or_else(|| o["display_name"].as_str()).map(String::from),
+            contact: o["did"].as_str().filter(|_| o["kind"] == "contact").map(String::from),
             content_type: o["blob"]["content_type"].as_str().map(String::from),
             size: o["blob"]["size"].as_u64(),
             path,

@@ -961,6 +961,48 @@ abstract class Strings {
   /// **'No messages yet.'**
   String get threadEmpty;
 
+  /// Under the name on a contact someone shared in a conversation: says what the card is.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact'**
+  String get sharedContact;
+
+  /// No description provided for @sharedContactYou.
+  ///
+  /// In en, this message translates to:
+  /// **'This is you'**
+  String get sharedContactYou;
+
+  /// On a shared contact the user already has as a contact.
+  ///
+  /// In en, this message translates to:
+  /// **'In your contacts'**
+  String get sharedContactKnown;
+
+  /// On a shared contact the user has already introduced themselves to, and who has not answered yet.
+  ///
+  /// In en, this message translates to:
+  /// **'You introduced yourself'**
+  String get sharedContactAsked;
+
+  /// The reason filled in when the user introduces themselves to a contact someone shared; name is who shared it. The user can change it.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} shared your contact with me'**
+  String sharedContactPurpose(String name);
+
+  /// No description provided for @contactShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share contact…'**
+  String get contactShare;
+
+  /// Title of the list of contacts to share a contact with; name is the contact shared.
+  ///
+  /// In en, this message translates to:
+  /// **'Share {name} with'**
+  String contactShareTitle(String name);
+
   /// No description provided for @threadNotText.
   ///
   /// In en, this message translates to:

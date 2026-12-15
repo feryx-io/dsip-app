@@ -109,6 +109,7 @@ pub(crate) enum Req {
     AcceptRequest { id: String, reply: oneshot::Sender<Response> },
     DeclineRequest { id: String, reply: oneshot::Sender<Response> },
     Message { to: String, text: String, reply: oneshot::Sender<Response> },
+    ShareContact { to: String, identity: String, name: Option<String>, reply: oneshot::Sender<Response> },
     SendFile { to: String, path: String, name: Option<String>, reply: oneshot::Sender<Response> },
     SendAudio { to: String, path: String, purpose: String, session: Option<String>, reply: oneshot::Sender<Response> },
     VoicemailOffer { to: String, reason: String, reply: oneshot::Sender<Response> },
@@ -524,7 +525,17 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             let _ = reply.send(r);
         }
         Req::Message { to, text, reply } => {
-            let _ = reply.send(message(mx, host, &to, &text).await.unwrap_or_else(Response::error));
+            let body = json!({"kind": "text", "content_type": "text/plain", "text": text});
+            let _ = reply.send(message(mx, host, &to, body).await.unwrap_or_else(Response::error));
+        }
+        Req::ShareContact { to, identity, name, reply } => {
+            // M§8.2: `did`, and optionally the name it is shown by
+            let mut body = json!({"kind": "contact", "did": identity});
+            if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
+                body["display_name"] = json!(n);
+            }
+            let r = if identity.starts_with("did:") { message(mx, host, &to, body).await } else { Err("not an identity".into()) };
+            let _ = reply.send(r.unwrap_or_else(Response::error));
         }
         Req::SendFile { to, path, name, reply } => {
             let _ = reply.send(send_file(mx, host, &to, &path, name).await.unwrap_or_else(Response::error));
@@ -1082,13 +1093,17 @@ async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost
     Ok(c)
 }
 
-async fn message(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &str, text: &str) -> Result<Response, String> {
+/// `body` is the content's `kind` and that kind's members (M§8.2).
+async fn message(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &str, body: Value) -> Result<Response, String> {
     let now = dsip_transport::now_s() as f64;
     let c = conversation_for(mx, host, to, now).await?;
     let group = c.group.clone();
     let id = mx.engine_mut().new_id(now);
-    let obj = json!({"object": "content", "id": id, "conversation": c.conversation, "sender": host.me, "sent_at": now as i64,
-                     "purpose": "message", "kind": "text", "content_type": "text/plain", "text": text});
+    let mut obj = json!({"object": "content", "id": id, "conversation": c.conversation, "sender": host.me, "sent_at": now as i64,
+                         "purpose": "message"});
+    for (k, v) in body.as_object().into_iter().flatten() {
+        obj[k.as_str()] = v.clone();
+    }
     let sent = mx.engine_mut().send(&group, &obj, now).map_err(|e| e.0)?;
     mx.save(host).map_err(|e| e.to_string())?; // M§9.2: pending, durably, before it goes out
     if !sent.send.is_empty() {

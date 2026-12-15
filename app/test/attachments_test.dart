@@ -78,9 +78,40 @@ void main() {
     expect(find.text('Saved.'), findsOneWidget);
   });
 
+  testWidgets('a contact shared is a card: introduce yourself from it, the identity filled in', (tester) async {
+    const id = '01M6EKRTVG3C55DFMQ401G3MC6';
+    // the fixture shares Carol, who is a contact already: no way to ask again
+    await open(tester);
+    final card = find.byKey(const Key('shared-contact-$id'));
+    expect(find.descendant(of: card, matching: find.text('Carol Jones')), findsOneWidget);
+    expect(find.byKey(const Key('shared-contact-known-$id')), findsOneWidget);
+    expect(find.byKey(const Key('shared-contact-introduce-$id')), findsNothing);
+  });
+
+  testWidgets('a shared contact not known yet is asked from its card, without handling its identity', (tester) async {
+    const id = '01M6EKRTVG3C55DFMQ401G3MC6';
+    final messages = [for (final x in thread['messages'] as List) Map<String, dynamic>.from(x as Map)];
+    messages.firstWhere((x) => x['id'] == id)
+      ..['contact'] = 'did:key:z6MkZed'
+      ..['name'] = 'Zed';
+    thread['messages'] = messages;
+    await open(tester);
+    expect(find.descendant(of: find.byKey(const Key('shared-contact-$id')), matching: find.text('Zed')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('shared-contact-introduce-$id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shared-contact-introduce-$id')));
+    await tester.pumpAndSettle();
+    // filled in: who, why (who shared it), and what to call them
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
+    await tester.pumpAndSettle();
+    final sent = client.commands.last;
+    expect((sent['command'], sent['to'], sent['name']), ('introduce', 'did:key:z6MkZed', 'Zed'));
+    expect(sent['purpose'], endsWith('shared your contact with me'));
+  });
+
   testWidgets('a file not here yet says so, and is filled in when it arrives', (tester) async {
     final messages = [for (final x in thread['messages'] as List) Map<String, dynamic>.from(x as Map)];
-    messages.last.remove('path');
+    messages.firstWhere((x) => x['id'] == fileId).remove('path');
     thread = {...thread, 'messages': messages};
     await open(tester);
     expect(find.text('Downloading…'), findsOneWidget);

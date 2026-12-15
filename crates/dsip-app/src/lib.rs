@@ -610,6 +610,11 @@ impl App {
             }
             Command::DeclineRequest { id } => self.ask(|reply| messaging::Req::DeclineRequest { id, reply }).await,
             Command::Message { to, text } => self.ask(|reply| messaging::Req::Message { to, text, reply }).await,
+            Command::ShareContact { to, identity, name } => {
+                // the name it goes by here, when none is given: what the user sees it as is what they mean to pass on
+                let name = name.or_else(|| self.state().names.get(&identity).cloned());
+                self.ask(|reply| messaging::Req::ShareContact { to, identity, name, reply }).await
+            }
             Command::SendFile { to, path, name } => self.ask(|reply| messaging::Req::SendFile { to, path, name, reply }).await,
             Command::Record { max_s } => self.record(max_s).await,
             Command::StopRecording => {

@@ -45,7 +45,8 @@ void main() {
 
   test('a message and a thread are read whole', () {
     final t = [for (final x in (m['thread'] as Map)['messages'] as List) MessageView.fromJson(x as Map<String, dynamic>)];
-    expect(t.map((x) => x.mine), [true, false, false, false]);
+    expect(t.map((x) => x.mine), [true, false, false, false, false]);
+    expect((t[4].kind, t[4].contact, t[4].name, t[4].attachment), ('contact', 'did:key:z6MkCarol', 'Carol Jones', false));
     expect((t[3].kind, t[3].name, t[3].contentType, t[3].size, t[3].attachment), ('file', 'plan.pdf', 'application/pdf', 48213, true));
     expect((t[1].audio, t[1].voicemail, t[1].durationMs, t[1].purpose), (true, false, 4200, 'voice-message'));
     expect(

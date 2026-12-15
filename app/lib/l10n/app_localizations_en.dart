@@ -513,6 +513,31 @@ class StringsEn extends Strings {
   String get threadEmpty => 'No messages yet.';
 
   @override
+  String get sharedContact => 'Contact';
+
+  @override
+  String get sharedContactYou => 'This is you';
+
+  @override
+  String get sharedContactKnown => 'In your contacts';
+
+  @override
+  String get sharedContactAsked => 'You introduced yourself';
+
+  @override
+  String sharedContactPurpose(String name) {
+    return '$name shared your contact with me';
+  }
+
+  @override
+  String get contactShare => 'Share contact…';
+
+  @override
+  String contactShareTitle(String name) {
+    return 'Share $name with';
+  }
+
+  @override
   String threadNotText(String kind) {
     return '($kind message)';
   }
@@ -1900,6 +1925,31 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get threadEmpty => '[Ñó ɱéššàĝéš ýéţ. one]';
+
+  @override
+  String get sharedContact => '[Çóñţàçţ o]';
+
+  @override
+  String get sharedContactYou => '[Ţĥíš íš ýóú on]';
+
+  @override
+  String get sharedContactKnown => '[Íñ ýóúŕ çóñţàçţš one]';
+
+  @override
+  String get sharedContactAsked => '[Ýóú íñţŕóđúçéđ ýóúŕšéĺƒ one tw]';
+
+  @override
+  String sharedContactPurpose(String name) {
+    return '[$name šĥàŕéđ ýóúŕ çóñţàçţ ŵíţĥ ɱé one two ]';
+  }
+
+  @override
+  String get contactShare => '[Šĥàŕé çóñţàçţ… one]';
+
+  @override
+  String contactShareTitle(String name) {
+    return '[Šĥàŕé $name ŵíţĥ one]';
+  }
 
   @override
   String threadNotText(String kind) {

@@ -63,6 +63,36 @@ class _ContactsScreenState extends State<ContactsScreen> {
     await controller.setPicture(did, null);
   }
 
+  /// Share this contact with another: sent in the conversation with them, where they can introduce themselves to it.
+  Future<void> _share(BuildContext context, String did, String name) async {
+    final s = Strings.of(context);
+    final others = state.names.entries.where((e) => e.key != did).toList()
+      ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+    final to = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(s.contactShareTitle(name)),
+        children: [
+          for (final MapEntry(key: other, value: otherName) in others)
+            SimpleDialogOption(
+              key: Key('contact-share-to-$other'),
+              onPressed: () => Navigator.pop(context, other),
+              child: Row(
+                children: [
+                  Avatar(controller: controller, did: other, name: otherName, cardPicture: state.cards[other]?.picture, radius: 16),
+                  const SizedBox(width: 12),
+                  Flexible(child: Text(otherName, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (to == null) return;
+    final r = await controller.run({'command': 'share_contact', 'to': to, 'identity': did, 'name': name});
+    if (r['response'] == 'conversation') controller.showConversation(r['conversation'] as String);
+  }
+
   Future<void> _picture(String did) async {
     final bytes = await pickPicture();
     if (bytes != null) await controller.setPicture(did, bytes);
@@ -144,6 +174,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                   onSelected: (what) => switch (what) {
                     'rename' => editName(context, controller, state, did),
                     'copy' => copyAddress(context, did),
+                    'share' => _share(context, did, name),
                     'video' => _call(did, video: true),
                     'picture' => _picture(did),
                     'no-picture' => controller.setPicture(did, null),
@@ -157,6 +188,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     if (controller.pictures.has(did))
                       PopupMenuItem(key: Key('contact-no-picture-$did'), value: 'no-picture', child: Text(s.contactPictureRemove)),
                     PopupMenuItem(key: Key('contact-copy-$did'), value: 'copy', child: Text(s.copyAddress)),
+                    if (state.messaging.mailbox != null && state.names.length > 1)
+                      PopupMenuItem(key: Key('contact-share-$did'), value: 'share', child: Text(s.contactShare)),
                     PopupMenuItem(value: 'delete', child: Text(s.deleteAction)),
                   ],
                 ),

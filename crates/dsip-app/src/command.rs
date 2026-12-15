@@ -105,6 +105,18 @@ pub enum Command {
         /// The text.
         text: String,
     },
+    /// Share a contact (M§8.2 `contact`): send `identity`, and the name it goes by here, to a conversation or an
+    /// identity as [`Command::Message`] sends a text. Who receives it can introduce themselves to `identity` without
+    /// handling its DID; it grants them nothing (§19.4: `identity` still accepts or declines).
+    ShareContact {
+        /// A group id or an identity DID.
+        to: String,
+        /// The identity shared.
+        identity: String,
+        /// The name to show for it: a claim of the sender's, as every name is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
     /// Send a file: to a conversation or an identity, as [`Command::Message`] sends a text. Sealed and uploaded to
     /// this identity's mailbox, and sent as an `image` (by its media type) or a `file` (M§8.2, M§8.4).
     SendFile {

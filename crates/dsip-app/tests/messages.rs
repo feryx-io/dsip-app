@@ -258,6 +258,24 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     assert_eq!(texts, vec![(true, "found you".to_string()), (false, "hi Alice".to_string())]);
     assert_eq!((messages[0].status.as_deref(), messages[1].status.as_deref()), (Some("delivered"), None));
 
+    // a contact (M§8.2): an identity and the name Alice has for it, for Bob to introduce himself to
+    let carol = "did:dsip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    assert_eq!(alice.command(Command::SetName { identity: carol.into(), name: Some("Carol Jones".into()) }).await, Response::Ok);
+    let r = alice.command(Command::ShareContact { to: bob_did.clone(), identity: carol.into(), name: None }).await;
+    assert_eq!(r, Response::Conversation { conversation: conversation.clone() });
+    let m = next(&mut b_changes, "Bob gets the contact", |c| match c {
+        Change::Message { message } if !message.mine && message.kind == "contact" => Some(message.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!((m.contact.as_deref(), m.name.as_deref()), (Some(carol), Some("Carol Jones")), "the name Alice gave it");
+    assert!(!bob.state().names.contains_key(carol), "shown, not added: Bob is no contact of Carol's by this");
+    let r = alice.command(Command::ShareContact { to: bob_did.clone(), identity: "Carol".into(), name: None }).await;
+    assert!(matches!(r, Response::Error { .. }), "not an identity: {r:?}");
+    for a in [&alice, &bob] {
+        assert_eq!(a.command(Command::DeleteMessage { conversation: conversation.clone(), id: m.id.clone() }).await, Response::Ok);
+    }
+
     // a file: sealed, uploaded to Alice's mailbox, sent; Bob's app fetches it, decrypts it and says where it is
     let file = dir.join("plan.pdf");
     let body: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
