@@ -280,6 +280,17 @@ void main() {
     expect(client.commands.last, {'command': 'introduce', 'to': 'did:key:z6MkErin', 'purpose': 'We met at the conference', 'name': 'Erin B'});
   });
 
+  testWidgets('an invitation from somebody already talked with opens that conversation, and asks nothing', (tester) async {
+    await open(tester, 'Contacts');
+    final before = client.commands.where((c) => c['command'] == 'introduce').length;
+    controller.openLink(inviteAppLink('did:key:z6MkBob', name: 'Bob'));
+    await tester.pumpAndSettle();
+    expect(controller.tab, Tabs.messages);
+    expect(find.byKey(const Key('field-0')), findsNothing, reason: 'no introduction to write');
+    expect(client.commands.where((c) => c['command'] == 'thread').last['conversation'], 'MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk');
+    expect(client.commands.where((c) => c['command'] == 'introduce').length, before);
+  });
+
   testWidgets('a link that is no invitation, or that names this identity, opens nothing', (tester) async {
     await open(tester, 'Contacts');
     final me = (state['me'] as Map<String, dynamic>)['identity'] as String;
