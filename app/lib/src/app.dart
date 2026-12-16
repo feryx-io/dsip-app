@@ -144,10 +144,19 @@ class _HomeState extends State<Home> {
       );
     }
     final invite = widget.controller.takeInvite();
-    // an invitation the app was opened with: the user is asked, with who it names filled in; their own is passed over
+    // an invitation the app was opened with: the user is asked, with who it names filled in; their own is passed
+    // over, and one from somebody they already talk with opens that conversation, there being nothing to ask
     if (invite != null && invite.did != widget.state.me.identity) {
+      final me = widget.state.me.identity;
+      final known = widget.state.messaging.conversations
+          .where((x) => x.kind != 'group' && (x.peer ?? x.members.where((m) => m != me).firstOrNull) == invite.did)
+          .firstOrNull;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) introduce(context, widget.controller, initial: [invite.did, '', invite.name ?? '']);
+        if (known != null) {
+          widget.controller.showConversation(known.group);
+        } else if (context.mounted) {
+          introduce(context, widget.controller, initial: [invite.did, '', invite.name ?? '']);
+        }
       });
     }
     final voicemail = widget.controller.takeVoicemailOffer();
