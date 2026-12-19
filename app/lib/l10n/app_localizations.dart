@@ -1189,6 +1189,24 @@ abstract class Strings {
   /// **'Stop sharing with them'**
   String get presenceStopSharing;
 
+  /// Menu item for someone we stopped sharing with: lets them call us and follow our presence again, without anyone introducing themselves again.
+  ///
+  /// In en, this message translates to:
+  /// **'Share with them again'**
+  String get presenceShareAgain;
+
+  /// No description provided for @presenceSharedAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'{who} can call you and follow your presence again.'**
+  String presenceSharedAgain(String who);
+
+  /// No description provided for @presenceShareAgainFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'That did not work. {who} has to introduce themselves to you again.'**
+  String presenceShareAgainFailed(String who);
+
   /// No description provided for @presenceStopSharingConfirm.
   ///
   /// In en, this message translates to:

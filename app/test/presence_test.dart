@@ -83,6 +83,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Stop following'), findsOneWidget);
     expect(find.text('Stop sharing with them'), findsNothing);
+    expect(find.text('Share with them again'), findsNothing, reason: 'nothing was withdrawn from Carol');
+  });
+
+  testWidgets('someone no longer shared with is shared with again', (tester) async {
+    (state['presence'] as Map<String, dynamic>)['again'] = ['did:key:z6MkCarol'];
+    await open(tester);
+    final more = find.descendant(of: find.byKey(const Key('following-did:key:z6MkCarol')), matching: find.byTooltip('More'));
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Stop sharing with them'), findsNothing);
+    await tester.tap(find.text('Share with them again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Carol Jones can call you and follow your presence again.'), findsOneWidget);
+    expect(client.commands, [
+      {'command': 'share_again', 'identity': 'did:key:z6MkCarol'},
+    ]);
+
+    // the grant withdrawn has since ended: they introduce themselves again
+    client.answer = (cmd) => {'response': 'error', 'message': 'nothing withdrawn'};
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share with them again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Carol Jones has to introduce themselves to you again'), findsOneWidget);
   });
 
   testWidgets('my presence is set from the menu, automatic without a state', (tester) async {

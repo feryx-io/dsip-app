@@ -51,6 +51,19 @@ class PresenceScreen extends StatelessWidget {
     }
   }
 
+  /// Give back what "stop sharing" withdrew: no one introduces themselves again.
+  Future<void> _shareAgain(BuildContext context, String identity) async {
+    final s = Strings.of(context);
+    final r = await controller.run({'command': 'share_again', 'identity': identity});
+    if (!context.mounted) return;
+    final who = state.nameOf(identity);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(r['response'] == 'ok' ? s.presenceSharedAgain(who) : s.presenceShareAgainFailed(who))),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
@@ -109,12 +122,14 @@ class PresenceScreen extends StatelessWidget {
               onSelected: (v) => switch (v) {
                 'unwatch' => controller.run({'command': 'unwatch_presence', 'identity': f.identity}),
                 'name' => editName(context, controller, state, f.identity),
+                'again' => _shareAgain(context, f.identity),
                 _ => _stopSharing(context, f.identity),
               },
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'name', child: Text(s.nameAction)),
                 PopupMenuItem(value: 'unwatch', child: Text(s.presenceUnfollow)),
                 if (p.sharing.contains(f.identity)) PopupMenuItem(value: 'revoke', child: Text(s.presenceStopSharing)),
+                if (p.again.contains(f.identity)) PopupMenuItem(value: 'again', child: Text(s.presenceShareAgain)),
               ],
             ),
           ),
