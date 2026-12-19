@@ -404,6 +404,26 @@
   "presenceMore": "More",
   "presenceUnfollow": "Stop following",
   "presenceStopSharing": "Stop sharing with them",
+  "presenceShareAgain": "Share with them again",
+  "@presenceShareAgain": {
+    "description": "Menu item for someone we stopped sharing with: lets them call us and follow our presence again, without anyone introducing themselves again."
+  },
+  "presenceSharedAgain": "{who} can call you and follow your presence again.",
+  "@presenceSharedAgain": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "presenceShareAgainFailed": "That did not work. {who} has to introduce themselves to you again.",
+  "@presenceShareAgainFailed": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
   "presenceStopSharingConfirm": "Withdraw what you granted {who}? They can no longer call you or follow your presence, and your presence keys change for everyone else who follows you.",
   "@presenceStopSharingConfirm": {
     "placeholders": {

@@ -195,6 +195,11 @@ pub struct PresenceState {
     /// "stop sharing" has something to withdraw from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sharing: Vec<String>,
+    /// The identities we stopped sharing with that can be given a grant again without introducing themselves
+    /// (§19.4 "Granting again after a revocation"), in order: those "share with them again" works for. None of them
+    /// is in `sharing`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<String>,
 }
 
 /// A followed identity's presence.
@@ -710,6 +715,9 @@ pub enum Change {
     Sharing {
         /// All of them.
         identities: Vec<String>,
+        /// Those that can be shared with again ([`PresenceState::again`]), all of them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        again: Vec<String>,
     },
     /// An identity is no longer followed.
     Unfollowed {
@@ -777,7 +785,10 @@ impl State {
                     Err(i) => f.insert(i, presence.clone()),
                 }
             }
-            Change::Sharing { identities } => self.presence.sharing = identities.clone(),
+            Change::Sharing { identities, again } => {
+                self.presence.sharing = identities.clone();
+                self.presence.again = again.clone();
+            }
             Change::Unfollowed { identity } => self.presence.following.retain(|p| &p.identity != identity),
             Change::Audio { audio } => self.audio = audio.clone(),
             Change::Push { push } => self.push = push.clone(),

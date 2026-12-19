@@ -106,6 +106,7 @@ dsip-app add <group id> did:dsip:…dave            # `remove <group id> <did>`,
 dsip-app presence busy                               # available, busy, away, dnd, offline (invisible), or auto
 dsip-app follow did:dsip:…carol                   # shown under presence.following once Carol has granted you
 dsip-app revoke did:dsip:…carol                   # withdraw what you granted Carol; the others get new keys
+dsip-app share-again did:dsip:…carol              # give it back: Carol introduces nothing again
 dsip-app picture me.jpg                              # your card's picture: a JPEG or PNG of at most 4,096 bytes
 dsip-app share-profile --introductions true          # send your card with introductions; `--grants true`: on accepting
 dsip-app audio --input <id> --output <id>            # ids from `state`'s audio.devices; `audio` alone looks again

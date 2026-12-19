@@ -732,6 +732,11 @@ impl App {
                     Err(e) => Response::error(e.to_string()),
                 }
             }
+            Command::ShareAgain { identity } => {
+                let r = self.ask(|reply| messaging::Req::ShareAgain { identity, reply }).await;
+                self.show_sharing().await;
+                r
+            }
             Command::ChooseAudio { input, output } => {
                 let Some(a) = &self.inner.audio else { return Response::error("calls have no sound (audio none)") };
                 let r = a.choose(input.as_deref(), output.as_deref());
@@ -995,11 +1000,13 @@ impl App {
         }
     }
 
-    /// Publish who holds a live grant of ours, when it is not what the state says.
+    /// Publish who holds a live grant of ours, and who can be given one again, when it is not what the state says.
     async fn show_sharing(&self) {
         let Ok(identities) = self.inner.phone.granted().await else { return };
-        if self.inner.state.lock().unwrap_or_else(|e| e.into_inner()).presence.sharing != identities {
-            self.publish(Change::Sharing { identities });
+        let Ok(again) = self.inner.phone.revoked().await else { return };
+        let shown = self.inner.state.lock().unwrap_or_else(|e| e.into_inner()).presence.clone();
+        if shown.sharing != identities || shown.again != again {
+            self.publish(Change::Sharing { identities, again });
         }
     }
 

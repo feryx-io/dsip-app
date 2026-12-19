@@ -652,6 +652,19 @@ class StringsEn extends Strings {
   String get presenceStopSharing => 'Stop sharing with them';
 
   @override
+  String get presenceShareAgain => 'Share with them again';
+
+  @override
+  String presenceSharedAgain(String who) {
+    return '$who can call you and follow your presence again.';
+  }
+
+  @override
+  String presenceShareAgainFailed(String who) {
+    return 'That did not work. $who has to introduce themselves to you again.';
+  }
+
+  @override
   String presenceStopSharingConfirm(String who) {
     return 'Withdraw what you granted $who? They can no longer call you or follow your presence, and your presence keys change for everyone else who follows you.';
   }
@@ -2087,6 +2100,19 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get presenceStopSharing => '[Šţóþ šĥàŕíñĝ ŵíţĥ ţĥéɱ one t]';
+
+  @override
+  String get presenceShareAgain => '[Šĥàŕé ŵíţĥ ţĥéɱ àĝàíñ one t]';
+
+  @override
+  String presenceSharedAgain(String who) {
+    return '[$who çàñ çàĺĺ ýóú àñđ ƒóĺĺóŵ ýóúŕ þŕéšéñçé àĝàíñ. one two thre]';
+  }
+
+  @override
+  String presenceShareAgainFailed(String who) {
+    return '[Ţĥàţ đíđ ñóţ ŵóŕķ. $who ĥàš ţó íñţŕóđúçé ţĥéɱšéĺṽéš ţó ýóú àĝàíñ. one two three fo]';
+  }
 
   @override
   String presenceStopSharingConfirm(String who) {

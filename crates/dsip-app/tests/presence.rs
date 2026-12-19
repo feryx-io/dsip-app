@@ -219,7 +219,18 @@ async fn revoking_a_grant_sends_the_others_new_keys_through_their_mailboxes() {
     until(&alice, "Alice reads Bob away", |_| shown(&alice, &bob_did).is_some_and(|p| p.state.as_deref() == Some("away") && p.unreadable == 0)).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_ne!(shown(&carol, &bob_did).and_then(|p| p.state).as_deref(), Some("away"), "Carol no longer reads Bob");
-    assert_eq!(bob.command(Command::RevokeGrants { identity: carol_did }).await, Response::Revoked { count: 0 });
+    assert_eq!(bob.command(Command::RevokeGrants { identity: carol_did.clone() }).await, Response::Revoked { count: 0 });
+
+    // §19.4 "Granting again after a revocation": Carol, who introduces nothing, is given a grant again; it follows
+    // the one she still holds, and with it she reads what Bob seals now and is shown as shared with
+    assert_eq!(bob.state().presence.again, vec![carol_did.clone()]);
+    assert!(matches!(bob.command(Command::ShareAgain { identity: alice_did.clone() }).await, Response::Error { .. }), "Alice's grant is live");
+    assert_eq!(bob.command(Command::ShareAgain { identity: carol_did.clone() }).await, Response::Ok);
+    let now = bob.state().presence;
+    assert!(now.sharing.contains(&carol_did) && now.sharing.contains(&alice_did), "shared with both again: {:?}", now.sharing);
+    assert_eq!(now.again, Vec::<String>::new());
+    until(&carol, "Carol reads Bob away, shared with again", |_| shown(&carol, &bob_did).is_some_and(|p| p.state.as_deref() == Some("away") && p.unreadable == 0)).await;
+    assert!(matches!(bob.command(Command::ShareAgain { identity: carol_did }).await, Response::Error { .. }), "given again once");
     for a in [&alice, &bob, &carol] {
         a.stop().await;
     }

@@ -291,6 +291,11 @@ enum Cmd {
         /// The identity.
         identity: String,
     },
+    /// Give an identity you withdrew from a grant again, without it introducing itself.
+    ShareAgain {
+        /// The identity.
+        identity: String,
+    },
     /// Call an identity or a device.
     Call {
         /// The DID.
@@ -580,6 +585,7 @@ async fn main() -> Result<ExitCode> {
         Cmd::Follow { identity } => Command::WatchPresence { identity },
         Cmd::Unfollow { identity } => Command::UnwatchPresence { identity },
         Cmd::Revoke { identity } => Command::RevokeGrants { identity },
+        Cmd::ShareAgain { identity } => Command::ShareAgain { identity },
         Cmd::Picture { path } => Command::SetPicture { path: path.map(|p| p.to_string_lossy().into_owned()) },
         Cmd::ShareProfile { introductions, grants } => Command::ShareProfile { introductions, grants },
         Cmd::Answer { call } => Command::Answer { call },

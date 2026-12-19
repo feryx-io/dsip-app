@@ -125,6 +125,8 @@ pub(crate) enum Req {
     Deliver { to: String, grant: String },
     /// Send this identity's card, changed, to those it granted ([`send_cards`]).
     SendCards,
+    /// Grant again an identity whose grant was withdrawn ([`share_again`]).
+    ShareAgain { identity: String, reply: oneshot::Sender<Response> },
     /// Register with the mailbox to be woken (A5d), or end the registration (`None`).
     Wake { ask: Option<crate::wake::MailboxAsk>, reply: oneshot::Sender<(crate::Registration, Option<crate::wake::Registered>)> },
     /// Present an admission code to the mailbox (M§4.1, spec-gap 185).
@@ -623,6 +625,9 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             deposit_grants(mx, &dir, vec![Undelivered { to, grant }]).await;
         }
         Req::SendCards => send_cards(mx, host).await,
+        Req::ShareAgain { identity, reply } => {
+            let _ = reply.send(share_again(mx, host, &identity).await.unwrap_or_else(Response::error));
+        }
         Req::Wake { ask, reply } => {
             let r = match ask {
                 Some(a) => crate::wake::at_mailbox(mx, host, a).await,
@@ -911,6 +916,30 @@ async fn hold_keys_of(host: &AppHost, identity: &str, now: i64) {
 
 /// The grants not yet deposited at their grantee's mailbox, in the messaging state: `[{"to", "grant"}]`.
 const UNDELIVERED_FILE: &str = "grants-undelivered.json";
+
+/// §19.4 "Granting again after a revocation" (spec-gap 216): give `identity`, whose grant this device withdrew, a
+/// grant again, of what an accepted request is granted and for as long, and deposit it at its mailbox (M§14.1). It
+/// follows the withdrawn grant, which `identity` still holds, so nobody introduces themselves. The grant carries
+/// this identity's card when the user shares it with the requests they accept and `identity` takes one.
+///
+/// Impl: the grant is made once and admits here from then on; one that could not be deposited is kept and tried
+/// again like a renewal ([`deposit_grants`]), and the command has still succeeded.
+async fn share_again(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, identity: &str) -> Result<Response, String> {
+    let now = dsip_transport::now_s();
+    hold_keys_of(host, identity, now).await;
+    let profile = if host.app.state().profile.with_grants && takes_cards(mx, identity).await { host.app.my_card() } else { None };
+    let again = dsip_phone::GrantAgain {
+        identity: identity.to_string(),
+        scope: GRANT_SCOPE.iter().map(|s| s.to_string()).collect(),
+        valid_until: now + host.app.inner.grants.valid_s,
+        profile,
+    };
+    let grant = host.app.inner.phone.grant_again(again).await.map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("nothing withdrawn from {identity} can be given again: they introduce themselves again"))?;
+    let dir = host.media.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    deposit_grants(mx, &dir, vec![Undelivered { to: identity.to_string(), grant }]).await;
+    Ok(Response::Ok)
+}
 
 /// A grant waiting to be deposited: a renewal, or one that follows a rotation of the presence keys.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

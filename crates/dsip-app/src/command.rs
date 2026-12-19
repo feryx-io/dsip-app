@@ -249,6 +249,14 @@ pub enum Command {
         /// The grantee.
         identity: String,
     },
+    /// Give an identity we stopped sharing with a grant again, without it introducing itself: the grant follows the
+    /// one withdrawn, which it still holds, and is deposited at its mailbox. It can call, message and follow us
+    /// again; for one never granted, or whose withdrawn grant has since ended, it is an error (they introduce
+    /// themselves again). Spec: §19.4 "Granting again after a revocation", P§7.
+    ShareAgain {
+        /// The identity ([`PresenceState::again`](crate::PresenceState) lists those it works for).
+        identity: String,
+    },
     /// Use these audio devices (their [`AudioDevice::id`](crate::AudioDevice)s; without one, the system's default of
     /// its kind) for calls from now on, and the call that has the devices moves to them. The platform's host only.
     ChooseAudio {
