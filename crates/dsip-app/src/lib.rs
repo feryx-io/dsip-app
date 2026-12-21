@@ -726,6 +726,9 @@ impl App {
             }
             Command::RevokeGrants { identity } => {
                 let r = self.inner.phone.revoke_grants_to(&identity).await;
+                // What was shared with them is withdrawn, and so is the standing yes an introduction of ours to
+                // them stood for: a request of theirs is the user's to accept from now on, not the app's.
+                self.forget_introduced(&identity);
                 self.show_sharing().await;
                 match r {
                     Ok(count) => Response::Revoked { count },
@@ -892,6 +895,16 @@ impl App {
         introduced.retain(|i| i.to != to);
         introduced.push(Introduced { to, name, purpose, sent_at: dsip_transport::now_s(), accepted: false });
         self.set_introduced(introduced);
+    }
+
+    /// Forget the introduction sent to `to`, if one is listed.
+    fn forget_introduced(&self, to: &str) {
+        let mut introduced = self.state().messaging.introduced;
+        let before = introduced.len();
+        introduced.retain(|i| i.to != to);
+        if introduced.len() != before {
+            self.set_introduced(introduced);
+        }
     }
 
     fn set_introduced(&self, introduced: Vec<Introduced>) {

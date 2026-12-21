@@ -41,10 +41,26 @@ class Controller extends ChangeNotifier {
         },
       );
       _opened = mobile.opened.listen((_) => _takeOpened());
+      _locked = mobile.locked.listen(_setLocked);
+      mobile.deviceLocked().then(_setLocked);
     }
   }
 
   StreamSubscription<void>? _opened;
+  StreamSubscription<bool>? _locked;
+
+  /// The phone is locked and the app shows over its lock screen, for a call: only the calls are shown, until the
+  /// user unlocks it.
+  bool locked = false;
+
+  void _setLocked(bool on) {
+    if (locked == on) return;
+    locked = on;
+    notifyListeners();
+  }
+
+  /// Ask the system to have the user unlock the phone.
+  Future<void> unlock() async => mobile?.unlock();
 
   /// Go where a notification of the system's, tapped to come here, points (Android: one the core's message was told
   /// of by while no screen of the app ran).
@@ -722,6 +738,7 @@ class Controller extends ChangeNotifier {
     _updates?.cancel();
     _system?.dispose();
     _opened?.cancel();
+    _locked?.cancel();
     super.dispose();
   }
 }

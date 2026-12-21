@@ -64,6 +64,20 @@ void main() {
     expect([sizeText(512), sizeText(48213), sizeText(3 * 1024 * 1024 + 200000)], ['512 B', '47 KB', '3.2 MB']);
   });
 
+  test('only pictures, sound, video, PDF and text are opened from the app; a long name keeps its ending', () {
+    for (final p in ['/m/a.pdf', '/m/b.JPG', r'C:\m\c.txt', '/m/d.tar.mp4']) {
+      expect(opensDirectly(p), isTrue, reason: p);
+    }
+    for (final p in ['/m/a.exe', '/m/b.pdf.lnk', '/m/Invoice.pdf${' ' * 80}.exe', '/m/c.desktop', '/m/noending', '/m/.pdf', '/m/d.pdf ']) {
+      expect(opensDirectly(p), p == '/m/d.pdf ', reason: p);
+    }
+    final long = shownName('Invoice 2026.pdf${' ' * 80}.exe');
+    expect(long, 'Invoice 2026.pdf .exe');
+    final name = shownName('${'a' * 60}.pdf.lnk');
+    expect(name.length, 40);
+    expect(name.endsWith('.pdf.lnk'), isTrue);
+  });
+
   testWidgets('a file received is a card with its name and size, opened or saved', (tester) async {
     await open(tester);
     final card = find.byKey(const Key('message-$fileId'));

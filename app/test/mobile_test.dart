@@ -62,6 +62,33 @@ void main() {
     expect(find.textContaining('may not use the microphone'), findsOneWidget);
   });
 
+  testWidgets('over a locked phone the app shows its calls and nothing else, until it is unlocked', (tester) async {
+    final mobile = FakeMobile();
+    final controller = await open(tester, mobile);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    // something open when the phone locks is closed with the rest
+    controller.tab = Tabs.me;
+    controller.notifyListeners();
+    await tester.pumpAndSettle();
+    showDialog<void>(context: tester.element(find.byType(NavigationBar)), builder: (_) => const AlertDialog(key: Key('open-dialog')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-dialog')), findsOneWidget);
+
+    await tester.runAsync(() async => mobile.lock(true));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('locked')), findsOneWidget);
+    expect(find.byKey(const Key('open-dialog')), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byKey(const Key('call-to')), findsNothing, reason: 'no call is placed from a locked phone');
+    await tester.tap(find.byKey(const Key('unlock')));
+    expect(mobile.log, contains('unlock'));
+
+    await tester.runAsync(() async => mobile.lock(false));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('locked')), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
   testWidgets('a phone has its tabs along the bottom, and no update check of its own', (tester) async {
     await open(tester, FakeMobile());
     expect(find.byType(NavigationBar), findsOneWidget);

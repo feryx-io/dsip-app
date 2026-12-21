@@ -449,6 +449,17 @@ async fn profile_cards_go_with_the_introduction_and_the_grant_when_shared() {
     assert_eq!(bob.command(Command::RevokeGrants { identity: alice_did.clone() }).await, Response::Revoked { count: 1 });
     until(&alice, "Bob's card is gone", |s| !s.cards.contains_key(&bob_did)).await;
     assert!(bob.state().cards.contains_key(&alice_did));
+
+    // Alice asks again. Bob introduced himself back when he accepted her, which made her requests ones his app
+    // accepts by itself; withdrawing ended that: this one waits for him, and nothing is shared with her meanwhile.
+    assert!(!bob.state().messaging.introduced.iter().any(|i| i.to == alice_did), "the introduction back is forgotten");
+    let r = alice.command(Command::Introduce { to: bob_did.clone(), purpose: "let me back in".into(), name: None }).await;
+    assert_eq!(r, Response::Ok);
+    until(&bob, "Bob sees her second request", |s| s.messaging.requests.iter().any(|q| q.purpose.as_deref() == Some("let me back in"))).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let s = bob.state();
+    assert!(s.messaging.requests.iter().any(|q| q.from == alice_did), "the request is still his to answer");
+    assert!(!s.presence.sharing.contains(&alice_did), "and no grant went to her by itself");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
