@@ -183,6 +183,7 @@
   "presenceStopSharing": "[Šţóþ šĥàŕíñĝ ŵíţĥ ţĥéɱ one t]",
   "presenceShareAgain": "[Šĥàŕé ŵíţĥ ţĥéɱ àĝàíñ one t]",
   "presenceSharedAgain": "[{who} çàñ çàĺĺ ýóú àñđ ƒóĺĺóŵ ýóúŕ þŕéšéñçé àĝàíñ. one two thre]",
+  "lockedUnlock": "[Úñĺóçķ ţó úšé ĐŠÍÞ one ]",
   "presenceShareAgainFailed": "[Ţĥàţ đíđ ñóţ ŵóŕķ. {who} ĥàš ţó íñţŕóđúçé ţĥéɱšéĺṽéš ţó ýóú àĝàíñ. one two three fo]",
   "presenceStopSharingConfirm": "[Ŵíţĥđŕàŵ ŵĥàţ ýóú ĝŕàñţéđ {who}? Ţĥéý çàñ ñó ĺóñĝéŕ çàĺĺ ýóú óŕ ƒóĺĺóŵ ýóúŕ þŕéšéñçé, àñđ ýóúŕ þŕéšéñçé ķéýš çĥàñĝé ƒóŕ éṽéŕýóñé éĺšé ŵĥó ƒóĺĺóŵš ýóú. one two three four five six seven eight]",
   "presenceRevoked": "[{count, plural, =0{{who} ĥéĺđ ñó ĝŕàñţ óƒ ýóúŕš.} =1{Ŵíţĥđŕéŵ 1 ĝŕàñţ ƒŕóɱ {who}.} other{Ŵíţĥđŕéŵ {count} ĝŕàñţš ƒŕóɱ {who}.}} one two three four five si]",

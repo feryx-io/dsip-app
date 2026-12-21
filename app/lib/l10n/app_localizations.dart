@@ -1201,6 +1201,12 @@ abstract class Strings {
   /// **'{who} can call you and follow your presence again.'**
   String presenceSharedAgain(String who);
 
+  /// Button shown under the calls while the phone is locked; pressing it asks the system for the PIN, pattern or fingerprint
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock to use DSIP'**
+  String get lockedUnlock;
+
   /// No description provided for @presenceShareAgainFailed.
   ///
   /// In en, this message translates to:

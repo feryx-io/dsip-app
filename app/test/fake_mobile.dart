@@ -17,6 +17,24 @@ class FakeMobile implements MobilePlatform {
   final log = <String>[];
   final _events = StreamController<SystemCallEvent>.broadcast();
   final _routes = StreamController<AudioRoutes>.broadcast();
+  final _locked = StreamController<bool>.broadcast();
+
+  /// Whether the phone is locked; [lock] changes it and tells the app.
+  bool isLocked = false;
+
+  void lock(bool on) {
+    isLocked = on;
+    _locked.add(on);
+  }
+
+  @override
+  Future<bool> deviceLocked() async => isLocked;
+
+  @override
+  Stream<bool> get locked => _locked.stream;
+
+  @override
+  Future<void> unlock() async => log.add('unlock');
 
   /// Where the call's audio goes, as the system would say when asked (null: it does not know).
   AudioRoutes? routes;

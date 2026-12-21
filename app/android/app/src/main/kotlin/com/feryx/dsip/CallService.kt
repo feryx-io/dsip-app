@@ -41,6 +41,13 @@ class CallService : Service() {
         const val ANSWER = "com.feryx.dsip.ANSWER"
         const val END = "com.feryx.dsip.END"
         const val EXTRA_CALL = "call"
+        const val EXTRA_TOKEN = "token"
+
+        /** Rides on the Answer action, which opens the activity: an intent from anywhere else does not carry it. */
+        private val token: Long = java.security.SecureRandom().nextLong()
+
+        /** Whether `intent` is the Answer action this process put on its own notification. */
+        fun ours(intent: Intent): Boolean = intent.hasExtra(EXTRA_TOKEN) && intent.getLongExtra(EXTRA_TOKEN, 0L) == token
 
         var appContext: Context? = null
         private var running = false
@@ -139,6 +146,7 @@ class CallService : Service() {
                 val intent = Intent(context, MainActivity::class.java)
                     .setAction(action)
                     .putExtra(EXTRA_CALL, call)
+                    .putExtra(EXTRA_TOKEN, token)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 PendingIntent.getActivity(context, code, intent, flags)
             } else {

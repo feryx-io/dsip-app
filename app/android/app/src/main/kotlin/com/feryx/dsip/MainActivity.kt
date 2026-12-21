@@ -1,13 +1,18 @@
 package com.feryx.dsip
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
@@ -50,8 +55,32 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** Whether the phone is locked behind a PIN, pattern, password or biometric: the app then shows its calls only. */
+    private fun deviceLocked(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+
+    private fun tellLocked() {
+        CallSystem.channel?.invokeMethod("locked", deviceLocked())
+    }
+
+    /** The user unlocked the phone while the app showed over the lock screen. */
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = tellLocked()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        tellLocked()
+    }
+
+    override fun onStop() {
+        unregisterReceiver(unlocked)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
+        tellLocked()
         // what the system told of messages while the app's screens were away is on them now
         MessageAlert.clear(this)
     }
@@ -95,6 +124,11 @@ class MainActivity : FlutterActivity() {
     /** Answer pressed on the call's notification opens the app here. */
     private fun answerFrom(intent: Intent?) {
         if (intent?.action != CallService.ANSWER) return
+        // The activity is exported (the launcher, links): only the notification's own action answers a call.
+        if (!CallService.ours(intent)) {
+            intent.action = null
+            return
+        }
         // A pushed call's id is below zero (CallSystem.reportPushed).
         val call = intent.getLongExtra(CallService.EXTRA_CALL, Long.MIN_VALUE)
         if (call != Long.MIN_VALUE) CallSystem.emit("answer", call)
@@ -140,6 +174,13 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 // The calls Telecom has now, by id (a pushed call's below zero): what the app's tests look at.
+                "deviceLocked" -> result.success(deviceLocked())
+                "unlock" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).requestDismissKeyguard(this, null)
+                    }
+                    result.success(null)
+                }
                 "takeOpened" -> {
                     result.success(opened)
                     opened = null
@@ -182,8 +223,9 @@ class MainActivity : FlutterActivity() {
         } catch (e: IllegalArgumentException) {
             return false // not under the app's files or cache
         }
-        val mime = type?.takeIf { it.isNotBlank() }
-            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+        // By the file's own ending where the system knows it: `type` is what its sender called it.
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+            ?: type?.takeIf { it.isNotBlank() }
             ?: "application/octet-stream"
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mime)

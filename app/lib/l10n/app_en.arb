@@ -416,6 +416,10 @@
       }
     }
   },
+  "lockedUnlock": "Unlock to use DSIP",
+  "@lockedUnlock": {
+    "description": "Button shown under the calls while the phone is locked; pressing it asks the system for the PIN, pattern or fingerprint"
+  },
   "presenceShareAgainFailed": "That did not work. {who} has to introduce themselves to you again.",
   "@presenceShareAgainFailed": {
     "placeholders": {

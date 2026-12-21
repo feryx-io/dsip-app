@@ -33,6 +33,30 @@ Future<bool> Function(String path, String? type) openAttachment = (path, type) a
     ? await const MethodChannel('dsip/mobile').invokeMethod<bool>('openFile', {'path': path, 'type': type}) ?? false
     : launchUrl(Uri.file(path));
 
+/// The kinds of file "Open" hands to the system's app for them: pictures, sound, video, PDF and plain text. A file's
+/// name is its sender's, and so is its ending: anything else (a program, a script, a shortcut, an installer) is saved
+/// where the user chooses and opened from there, by them, as a file they put there.
+const _opened = {
+  'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic',
+  'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'flac',
+  'mp4', 'm4v', 'mov', 'webm', 'mkv',
+  'pdf', 'txt',
+};
+
+/// Whether the file at [path] is one "Open" hands to the system ([_opened]), by the ending of its name.
+bool opensDirectly(String path) {
+  final name = path.split(RegExp(r'[\\/]')).last.trimRight();
+  final dot = name.lastIndexOf('.');
+  return dot > 0 && _opened.contains(name.substring(dot + 1).toLowerCase());
+}
+
+/// [name] in at most [max] characters with its ending kept: a long name loses its middle, never what kind of file it
+/// says it is.
+String shownName(String name, {int max = 40}) {
+  final n = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+  return n.length <= max ? n : '${n.substring(0, max - 15)}…${n.substring(n.length - 14)}';
+}
+
 /// Save the file at [path] where the user chooses, offered as [name]; whether it was saved. Tests set it.
 Future<bool> Function(String name, String path) saveAttachment = (name, path) async =>
     await FilePicker.saveFile(fileName: name, bytes: await File(path).readAsBytes()) != null;
@@ -57,7 +81,7 @@ class AttachmentView extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     bool opened;
     try {
-      opened = await openAttachment(path, message.contentType);
+      opened = await openAttachment(path, null);
     } catch (_) {
       opened = false;
     }
@@ -104,7 +128,7 @@ class AttachmentView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(name, style: style.copyWith(fontSize: 14, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis, maxLines: 1),
+                Text(shownName(name), style: style.copyWith(fontSize: 14, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis, maxLines: 1),
                 Text(
                   path == null ? s.attachmentFetching : (m.size == null ? '' : sizeText(m.size!)),
                   style: style.copyWith(fontSize: 12, color: color.withValues(alpha: 0.75)),
@@ -114,8 +138,10 @@ class AttachmentView extends StatelessWidget {
           ),
           if (path != null) ...[
             const SizedBox(width: 8),
-            TextButton(key: Key('open-${m.id}'), style: button, onPressed: () => _open(context, path), child: Text(s.attachmentOpen)),
-            const SizedBox(width: 4),
+            if (opensDirectly(path)) ...[
+              TextButton(key: Key('open-${m.id}'), style: button, onPressed: () => _open(context, path), child: Text(s.attachmentOpen)),
+              const SizedBox(width: 4),
+            ],
             TextButton(key: Key('save-${m.id}'), style: button, onPressed: () => _save(context, name, path), child: Text(s.attachmentSave)),
           ],
         ],
@@ -126,7 +152,7 @@ class AttachmentView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         GestureDetector(
-          onTap: () => _open(context, path),
+          onTap: opensDirectly(path) ? () => _open(context, path) : null,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: ConstrainedBox(
@@ -134,6 +160,8 @@ class AttachmentView extends StatelessWidget {
               child: Image.file(
                 File(path),
                 key: Key('image-${m.id}'),
+                // decoded at the size it is shown, whatever size the file says it is
+                cacheWidth: 640,
                 fit: BoxFit.contain,
                 semanticLabel: name,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
