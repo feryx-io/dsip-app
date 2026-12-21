@@ -660,6 +660,9 @@ class StringsEn extends Strings {
   }
 
   @override
+  String get lockedUnlock => 'Unlock to use DSIP';
+
+  @override
   String presenceShareAgainFailed(String who) {
     return 'That did not work. $who has to introduce themselves to you again.';
   }
@@ -2108,6 +2111,9 @@ class StringsEnXa extends StringsEn {
   String presenceSharedAgain(String who) {
     return '[$who çàñ çàĺĺ ýóú àñđ ƒóĺĺóŵ ýóúŕ þŕéšéñçé àĝàíñ. one two thre]';
   }
+
+  @override
+  String get lockedUnlock => '[Úñĺóçķ ţó úšé ĐŠÍÞ one ]';
 
   @override
   String presenceShareAgainFailed(String who) {

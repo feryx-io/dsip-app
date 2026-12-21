@@ -248,6 +248,19 @@ class _CallsScreenState extends State<CallsScreen> {
   }
 }
 
+/// The calls there are now and nothing else: what the app shows over a locked phone's lock screen.
+class LiveCalls extends StatelessWidget {
+  const LiveCalls({super.key, required this.controller, required this.state});
+  final Controller controller;
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [for (final c in state.live) _LiveCall(call: c, controller: controller, state: state)],
+  );
+}
+
 class _LiveCall extends StatelessWidget {
   const _LiveCall({required this.call, required this.controller, required this.state});
   final CallView call;

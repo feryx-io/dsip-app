@@ -145,6 +145,16 @@ abstract class MobilePlatform {
 
   /// Each time there is something for [takeOpened] while the app runs.
   Stream<void> get opened;
+
+  /// Whether the phone is locked (behind a PIN, pattern, password or biometric) while the app shows, as it does over
+  /// the lock screen for a call: the app then shows its calls and nothing else.
+  Future<bool> deviceLocked();
+
+  /// Each time [deviceLocked] may have changed, with what it is now.
+  Stream<bool> get locked;
+
+  /// Ask the system to have the user unlock the phone.
+  Future<void> unlock();
 }
 
 /// The app's own channel to `MainActivity` (Kotlin) and `AppDelegate` (Swift).
@@ -161,6 +171,7 @@ class NativeMobile implements MobilePlatform {
   final _events = StreamController<SystemCallEvent>.broadcast();
   final _routes = StreamController<AudioRoutes>.broadcast();
   final _opened = StreamController<void>.broadcast();
+  final _locked = StreamController<bool>.broadcast();
 
   static bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -221,7 +232,28 @@ class NativeMobile implements MobilePlatform {
   @override
   Stream<void> get opened => _opened.stream;
 
-  /// From the native side: `opened` (there is something for [takeOpened]), `audioRoutes` (`{current, available, bluetoothName}`) at each change of route, and
+  @override
+  Future<bool> deviceLocked() async {
+    try {
+      return await _channel.invokeMethod<bool>('deviceLocked') ?? false;
+    } on MissingPluginException {
+      return false; // a system that does not show the app over its lock screen (iOS: CallKit's own screen does)
+    }
+  }
+
+  @override
+  Stream<bool> get locked => _locked.stream;
+
+  @override
+  Future<void> unlock() async {
+    try {
+      await _channel.invokeMethod<void>('unlock');
+    } on MissingPluginException {
+      // nothing to ask
+    }
+  }
+
+  /// From the native side: `locked` (what [deviceLocked] is now), `opened` (there is something for [takeOpened]), `audioRoutes` (`{current, available, bluetoothName}`) at each change of route, and
   /// `callEvent` (`{action, id, on?, reason?}`).
   Future<void> _fromSystem(MethodCall call) async {
     if (call.method == 'audioRoutes') {
@@ -231,6 +263,10 @@ class NativeMobile implements MobilePlatform {
     }
     if (call.method == 'opened') {
       _opened.add(null);
+      return;
+    }
+    if (call.method == 'locked') {
+      _locked.add(call.arguments == true);
       return;
     }
     if (call.method != 'callEvent') return;

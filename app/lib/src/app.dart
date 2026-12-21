@@ -129,6 +129,32 @@ class _HomeState extends State<Home> {
     final s = Strings.of(context);
     widget.controller.strings = s;
     Tray.labels(s);
+    // Over a locked phone's lock screen the app is there for its calls: they are all it shows, whatever was open
+    // (a dialog, a conversation) is closed, and what waits to be shown waits for the phone to be unlocked.
+    if (widget.controller.locked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+      });
+      return CallKeys(controller: widget.controller, state: widget.state, child: Scaffold(
+        key: const Key('locked'),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(child: LiveCalls(controller: widget.controller, state: widget.state)),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: OutlinedButton.icon(
+                  key: const Key('unlock'),
+                  onPressed: widget.controller.unlock,
+                  icon: const Icon(Icons.lock_open_outlined),
+                  label: Text(s.lockedUnlock),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ));
+    }
     final error = widget.controller.takeError();
     final notice = widget.controller.takeNotice();
     final popup = widget.controller.takePopup();
