@@ -38,7 +38,7 @@ fn answered(app: &App) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_video_call_carries_frames_both_ways() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     assert!(alice.video_frames().is_some(), "the synthetic host gives the app video");
@@ -80,7 +80,7 @@ async fn a_video_call_carries_frames_both_ways() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plain_call_carries_no_video() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
@@ -102,7 +102,7 @@ async fn a_plain_call_carries_no_video() {
 /// 0.2.1). Seen on devices: after the first video call, each side saw its own camera, neither the other's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_video_call_carries_frames_too() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     for round in 1..=2 {
@@ -128,7 +128,7 @@ async fn a_second_video_call_carries_frames_too() {
 /// its own camera stays off until it turns it on.
 #[tokio::test(flavor = "multi_thread")]
 async fn video_is_added_to_an_audio_call() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     assert!(matches!(alice.command(Command::AddVideo { call: None }).await, Response::Error { .. }), "no call to add it to");
@@ -191,7 +191,7 @@ impl dsip_transport::conn::Dialer for Unheard {
 /// 30 s on; the call's view says it was not taken, and the call goes on as the audio call it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn video_asked_and_never_answered_is_not_taken_when_the_asking_lapses() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let net = Network::new();
     let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let alice = app(&net, "Alice").await;
