@@ -27,12 +27,12 @@ jobs:
     name: build, clippy, test (two apps on an in-process relay, sound both ways), docs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # cpal's ALSA backend
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
       - name: Rust, as pinned in rust-toolchain.toml
         run: rustup toolchain install && rustup default "$(rustup show active-toolchain | cut -d' ' -f1)" && rustc --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --workspace --all-targets --locked
       - name: clippy, warnings are errors
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -44,10 +44,10 @@ jobs:
     name: build and test on macOS (CoreAudio)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust, as pinned in rust-toolchain.toml
         run: rustup toolchain install && rustup default "$(rustup show active-toolchain | cut -d' ' -f1)" && rustc --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
   windows:
     name: build, clippy and test on Windows (WASAPI, the control pipe)
@@ -57,10 +57,10 @@ jobs:
     env:
       OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust, as pinned in rust-toolchain.toml
         run: rustup toolchain install && rustup default "$(rustup show active-toolchain | cut -d' ' -f1)" && rustc --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --workspace --all-targets --locked
       - name: clippy, warnings are errors
         run: cargo clippy --workspace --all-targets -- -D warnings
