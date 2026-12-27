@@ -554,6 +554,8 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     refresh(&app, mx.engine());
     let mut clock = tokio::time::interval(Duration::from_secs(1));
     let mut hint_due = tokio::time::Instant::now();
+    // the hints of the coming days on their way to the mailbox, and what they say ([`schedule_sent`])
+    let mut leaving = None;
     // the grants are looked over shortly after the start, when the mailbox is bound, then at the policy's pace
     let mut renew_due = tokio::time::Instant::now() + Duration::from_secs(app.inner.grants.check_s.min(20));
     hand_over(&mut mx, &mut host, &cfg.state_dir).await;
@@ -597,14 +599,8 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                     let credentials = dsip_transport::hints::credentials(&identity, &id.device, &delegation, ka);
                     let ahead = dsip_transport::hints::schedule(&identity, &id.device, &credentials, &endpoints, now, SCHEDULE_HINTS, until,
                                                                  &[dsip_core::profile_card::PROFILE_CARD_EXT]);
-                    match mx.hint_schedule(&mut host, &ahead, Some(&credentials)).await {
-                        Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
-                            tracing::info!("hint schedule: {} hints left with the mailbox", ahead.len());
-                            schedule_sent(&cfg.state_dir, &says, now);
-                        }
-                        Ok(other) => tracing::warn!("hint schedule: the mailbox refused it: {other:?}"),
-                        Err(e) => tracing::warn!("hint schedule: {e}"),
-                    }
+                    // some megabytes: a message of it each time round the loop, with everything else in between
+                    leaving = Some((dsip_messenger::ScheduleUpload::new(&ahead, Some(&credentials)), says));
                 }
             }
         }
@@ -637,6 +633,19 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             Ok(()) = held.changed() => {
                 let now = held.borrow_and_update().clone();
                 mx.engine_mut().note_grants(&now);
+            }
+            () = std::future::ready(()), if leaving.is_some() && mx.connection().is_some() => {
+                let (mut upload, says) = leaving.take().expect("checked");
+                match mx.hint_schedule_part(&mut host, &mut upload).await {
+                    Ok(None) => leaving = Some((upload, says)),
+                    Ok(Some(dsip_transport::wake::Answer::Accepted { .. })) => {
+                        tracing::info!("hint schedule: the coming days' hints are left with the mailbox");
+                        schedule_sent(&cfg.state_dir, &says, dsip_transport::now_s());
+                    }
+                    Ok(Some(other)) => tracing::warn!("hint schedule: the mailbox refused it: {other:?}"),
+                    // begun anew when the mailbox is bound again: it was not noted as sent
+                    Err(e) => tracing::warn!("hint schedule: {e}"),
+                }
             }
             _ = clock.tick() => {
                 if tokio::time::Instant::now() >= renew_due {
