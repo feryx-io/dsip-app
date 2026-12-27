@@ -6,6 +6,7 @@ import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/settings.dart';
 import 'package:dsip_app/src/screens/settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
@@ -171,5 +172,26 @@ void main() {
     await tester.tap(find.byKey(const Key('check-updates')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not update: Exception: no network'), findsOneWidget);
+  });
+
+  testWidgets('the settings link the questions and answers, in the browser', (tester) async {
+    final opened = <Object?>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      opened.add((call.arguments as Map)['url']);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await open(tester);
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('faq')), 300, scrollable: settingsList());
+    await tester.ensureVisible(find.byKey(const Key('faq')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('faq')));
+    await tester.pumpAndSettle();
+    expect(opened, ['https://feryx.io/dsip/faq/']);
   });
 }

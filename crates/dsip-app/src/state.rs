@@ -483,6 +483,10 @@ pub struct CallView {
     /// as the call lasts; its sound and pictures are encrypted all the same.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_clear: bool,
+    /// Placed here a few seconds ago ([`crate::WAITING_AFTER`]), and nothing came from the callee's phone yet: it may be
+    /// asleep, with a push on its way to it, or out of reach. False from when it rings, is answered or ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
     /// This side chose video for the call: it placed it as a video call, answered it with video
     /// ([`crate::Command::AnswerVideo`]), or added video to it ([`crate::Command::AddVideo`]). Its camera goes on with
     /// the video; otherwise the camera stays off until it is turned on.
@@ -900,6 +904,7 @@ mod tests {
             far_video: false,
             video_offered: false,
             in_clear: false,
+            waiting: false,
             camera_wanted: false,
             video_asked: false,
             video_refused: false,

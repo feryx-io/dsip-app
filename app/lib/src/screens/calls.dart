@@ -268,7 +268,7 @@ class _LiveCall extends StatelessWidget {
   final AppState state;
 
   String _status(Strings s) => switch (call.state.name) {
-    'calling' => s.callCalling,
+    'calling' => call.waiting ? s.callWaiting : s.callCalling,
     'ringing' when call.direction == Direction.incoming => call.videoOffered ? s.callRingingHereVideo : s.callRingingHere,
     'ringing' => s.callRingingThere,
     'answered' => call.state.answeredBy == null || call.state.answeredBy == 'user'

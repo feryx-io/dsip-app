@@ -213,6 +213,9 @@ class StringsEn extends Strings {
   String get callCalling => 'Calling…';
 
   @override
+  String get callWaiting => 'Still trying to reach them…';
+
+  @override
   String get callRingingThere => 'Ringing…';
 
   @override
@@ -972,6 +975,9 @@ class StringsEn extends Strings {
   String get updateCheck => 'Check for updates';
 
   @override
+  String get settingsFaq => 'Questions and answers';
+
+  @override
   String get updateChecking => 'Checking…';
 
   @override
@@ -1705,6 +1711,9 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get callCalling => '[Çàĺĺíñĝ… o]';
+
+  @override
+  String get callWaiting => '[Šţíĺĺ ţŕýíñĝ ţó ŕéàçĥ ţĥéɱ… one tw]';
 
   @override
   String get callRingingThere => '[Ŕíñĝíñĝ… o]';
@@ -2468,6 +2477,9 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get updateCheck => '[Çĥéçķ ƒóŕ úþđàţéš one ]';
+
+  @override
+  String get settingsFaq => '[Ǫúéšţíóñš àñđ àñšŵéŕš one t]';
 
   @override
   String get updateChecking => '[Çĥéçķíñĝ… o]';

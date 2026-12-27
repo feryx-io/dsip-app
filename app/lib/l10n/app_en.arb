@@ -85,6 +85,7 @@
   "callMute": "Mute",
   "callUnmute": "Unmute",
   "callCalling": "Calling…",
+  "callWaiting": "Still trying to reach them…",
   "callRingingThere": "Ringing…",
   "callRingingHere": "Incoming call",
   "callRingingHereVideo": "Incoming video call",
@@ -601,6 +602,7 @@
     }
   },
   "updateCheck": "Check for updates",
+  "settingsFaq": "Questions and answers",
   "updateChecking": "Checking…",
   "updateLatest": "This is the latest version.",
   "updateAvailable": "DSIP {version} is out.",

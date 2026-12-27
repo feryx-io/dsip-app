@@ -468,6 +468,7 @@ mod tests {
             far_video: false,
             video_offered: false,
             in_clear: false,
+            waiting: false,
             camera_wanted: false,
             video_asked: false,
             video_refused: false,

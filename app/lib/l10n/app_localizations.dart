@@ -462,6 +462,12 @@ abstract class Strings {
   /// **'Calling…'**
   String get callCalling;
 
+  /// No description provided for @callWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Still trying to reach them…'**
+  String get callWaiting;
+
   /// No description provided for @callRingingThere.
   ///
   /// In en, this message translates to:
@@ -1722,6 +1728,12 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Check for updates'**
   String get updateCheck;
+
+  /// No description provided for @settingsFaq.
+  ///
+  /// In en, this message translates to:
+  /// **'Questions and answers'**
+  String get settingsFaq;
 
   /// No description provided for @updateChecking.
   ///

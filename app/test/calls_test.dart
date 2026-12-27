@@ -64,4 +64,27 @@ void main() {
     expect(find.byKey(const Key('in-clear-2')), findsOneWidget);
     expect(find.byKey(const Key('in-clear-3')), findsNothing);
   });
+
+  testWidgets('a call that reaches nobody yet says so, and rings once it does', (tester) async {
+    final client = await open(tester, (_) => {'response': 'ok'});
+    Future<void> show(Map<String, dynamic> call) async {
+      final state = fixture()['state'] as Map<String, dynamic>;
+      final two = (state['calls'] as List).cast<Map<String, dynamic>>().firstWhere((c) => c['id'] == 2);
+      client.push({
+        ...state,
+        'calls': [
+          {...two, 'direction': 'outgoing', ...call},
+        ],
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await show({'state': {'state': 'calling'}});
+    expect(find.text('Calling…'), findsOneWidget);
+    await show({'state': {'state': 'calling'}, 'waiting': true});
+    expect(find.text('Still trying to reach them…'), findsOneWidget);
+    await show({'state': {'state': 'ringing'}});
+    expect(find.text('Ringing…'), findsOneWidget);
+  });
 }

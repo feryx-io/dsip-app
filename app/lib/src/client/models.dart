@@ -49,6 +49,7 @@ class CallView {
     this.farVideo = false,
     this.videoOffered = false,
     this.inClear = false,
+    this.waiting = false,
     this.cameraWanted = false,
     this.videoAsked = false,
     this.videoRefused = false,
@@ -91,6 +92,9 @@ class CallView {
   /// whom. Shown for as long as the call lasts; its sound and pictures are encrypted all the same.
   final bool inClear;
 
+  /// Placed here a few seconds ago, with nothing from the other side's phone yet.
+  final bool waiting;
+
   /// This side chose video for the call (placed it as a video call, answered it with video, or added video to it): its camera
   /// goes on with the video. Where the far end added the video, the camera stays off until it is turned on.
   final bool cameraWanted;
@@ -124,6 +128,7 @@ class CallView {
     farVideo: j['far_video'] as bool? ?? false,
     videoOffered: j['video_offered'] as bool? ?? false,
     inClear: j['in_clear'] as bool? ?? false,
+    waiting: j['waiting'] as bool? ?? false,
     cameraWanted: j['camera_wanted'] as bool? ?? false,
     videoAsked: j['video_asked'] as bool? ?? false,
     videoRefused: j['video_refused'] as bool? ?? false,

@@ -215,6 +215,13 @@ impl Config {
     }
 }
 
+/// How long a call placed waits for the callee's phone to say anything (§12.9 T-Establish, 5 to 60 s).
+///
+/// Impl: longer than the default of 15 s, since a phone that sleeps is woken by a push first, and one may take that long.
+pub const REACH_WITHIN: Duration = Duration::from_secs(45);
+/// How long a call placed says only that it is calling, before it says that it still waits ([`CallView::waiting`]).
+pub const WAITING_AFTER: Duration = Duration::from_secs(3);
+
 /// What a call's task is asked to do.
 enum Action {
     Accept { video: bool },
@@ -340,7 +347,8 @@ impl App {
             .delegation_lifetime(dsip_phone::DelegationLifetime::Optional)
             .grant_claims(dsip_phone::GrantClaims::Omitted)
             // video the far end adds is shown without a question, as before; this side's camera stays off
-            .added_media(dsip_phone::AddedMedia::Receive);
+            .added_media(dsip_phone::AddedMedia::Receive)
+            .establish_timeout(REACH_WITHIN);
         if let Some(t) = cfg.tls {
             b = b.tls(t);
         }
@@ -1227,6 +1235,7 @@ impl App {
             far_video: false,
             video_offered: false,
             in_clear: false,
+            waiting: false,
             camera_wanted: false,
             video_asked: false,
             video_refused: false,
@@ -1250,6 +1259,8 @@ impl App {
             let mut has_audio = false;
             let mut has_video = false;
             let mut was_answered = false;
+            // placed here, with nothing from the callee's phone yet: until when that is not worth saying
+            let mut quiet_until = (direction == Direction::Outgoing).then(|| tokio::time::Instant::now() + WAITING_AFTER);
             // when it was answered, for how long it was up
             let mut answered_at: Option<std::time::Instant> = None;
             // whether the camera was turned on for the video this side chose
@@ -1275,7 +1286,11 @@ impl App {
                         let ended = state.ended();
                         let ringing_here = rings(&state);
                         let err = call.error();
-                        app.update(id, |v| { v.state = state; v.error = err; });
+                        let calling = state == CallState::Calling;
+                        if !calling {
+                            quiet_until = None;
+                        }
+                        app.update(id, |v| { v.waiting &= calling; v.state = state; v.error = err; });
                         app.auto_presence();
                         // the caller hears it ring (§12.4: the callee's `ringing` progress), until the answer or the end
                         if let Some(a) = &app.inner.audio {
@@ -1283,7 +1298,7 @@ impl App {
                                 if let Err(e) = a.ringback(id) {
                                     tracing::warn!("call {id}: no ringback: {e}");
                                 }
-                            } else if !ringing_there {
+                            } else if !ringing_there && !calling {
                                 a.stop_ringback(id);
                             }
                             if ringing_here && !a.ringing(id) {
@@ -1351,6 +1366,13 @@ impl App {
                                 if let Err(e) = v.send(id) {
                                     tracing::warn!("call {id}: no camera: {e}");
                                 }
+                            }
+                        }
+                        if quiet_until.is_some_and(|t| t <= tokio::time::Instant::now()) {
+                            quiet_until = None;
+                            app.update(id, |v| v.waiting = true);
+                            if let Some(Err(e)) = app.inner.audio.as_ref().map(|a| a.waiting(id)) {
+                                tracing::warn!("call {id}: no waiting tone: {e}");
                             }
                         }
                         // where this side's asking for video is (§12.8): waiting on the far end, or not taken

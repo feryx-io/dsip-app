@@ -53,6 +53,7 @@ fn state() -> State {
         far_video: id == 2,
         video_offered: id == 3,
         in_clear: id == 2,
+        waiting: false,
         camera_wanted: id == 2,
         video_asked: id == 1,
         video_refused: false,
