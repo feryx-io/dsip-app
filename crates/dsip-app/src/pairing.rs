@@ -309,7 +309,7 @@ fn open(dir: &Path, welcome_code: &str) -> Result<Opened, Error> {
         dsip_schema::key_agreement::verify_with(&ka_value, &ctx, &presented, None, Some(&identity))
             .map_err(|why| bad(format!("the key agreement delegation does not verify: {why}")))?;
     }
-    let ka = dsip_transport::identity::KeyAgreement { secret, delegation: ka_delegation };
+    let ka = dsip_transport::identity::KeyAgreement { secret, delegation: ka_delegation, retired: vec![], withheld: Default::default(), due: Default::default() };
     Ok(Opened { identity, name: s("name"), device, delegation, ka })
 }
 

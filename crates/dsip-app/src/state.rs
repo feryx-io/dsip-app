@@ -239,6 +239,10 @@ pub struct Messaging {
     /// `rate-limited` (too many codes refused: try later) or `full` (it serves as many as its operator allows).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admission: Option<String>,
+    /// This device's place in its identity runs out then, unix seconds, and has not been renewed (§7.4): a device that
+    /// was added to the identity has to be added again unless the device with the identity key comes online first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_expires: Option<i64>,
     /// The conversations this device is in (its identity's personal group left out).
     pub conversations: Vec<ConversationView>,
     /// Introductions waiting for an answer (M§14.1).
@@ -247,6 +251,16 @@ pub struct Messaging {
     /// ([`crate::INTRODUCED_FILE`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub introduced: Vec<Introduced>,
+}
+
+/// An attachment not fetched by itself (M§8.4): it is at a host other than the mailboxes in use, or nobody in the
+/// conversation is known here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileWaits {
+    /// The host it is at.
+    pub host: String,
+    /// The size its message declares, bytes.
+    pub size: u64,
 }
 
 /// An introduction this identity sent (M§14.1).
@@ -316,6 +330,12 @@ pub struct MessageView {
     /// An attachment's file on this device, once fetched and decrypted ([`Change::MessageFile`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// An attachment that is fetched only when the user asks ([`Command::FetchFile`](crate::Command::FetchFile)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<FileWaits>,
+    /// The attachment is a picture whose size is known and not too large to show; others are offered as files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub showable: bool,
     /// Why it was sent (M§8.2): an `audio`'s `voice` (a voice message) or `voicemail` (after an unanswered call,
     /// M§13), an attachment's `attachment`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,9 +361,10 @@ impl MessageView {
         let from = o["sender"].as_str().unwrap_or("").to_string();
         let has_blob = o.get("blob").is_some_and(|b| b.is_object());
         let path = has_blob
-            .then(|| media.join(dsip_messaging_device::blob::file_name(o)))
+            .then(|| media.join(dsip_messaging_device::blob::file_name(group, &from, o)))
             .filter(|p| p.is_file())
             .map(|p| p.to_string_lossy().into_owned());
+        let picture = o["kind"] == "image" || o["blob"]["content_type"].as_str().is_some_and(|t| t.starts_with("image/"));
         MessageView {
             conversation: group.to_string(),
             id: o["id"].as_str().unwrap_or("").to_string(),
@@ -356,6 +377,8 @@ impl MessageView {
             contact: o["did"].as_str().filter(|_| o["kind"] == "contact").map(String::from),
             content_type: o["blob"]["content_type"].as_str().map(String::from),
             size: o["blob"]["size"].as_u64(),
+            waits: None,
+            showable: picture && path.as_deref().is_some_and(|p| crate::pixels::showable(std::path::Path::new(p))),
             path,
             purpose: o["purpose"].as_str().map(String::from),
             duration_ms: o["duration_ms"].as_u64(),
@@ -452,9 +475,17 @@ pub struct CallView {
     /// This side's camera sends to it ([`crate::Command::Camera`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camera: bool,
-    /// This side chose video for the call: it placed or answered it as a video call, or added video to it
-    /// ([`crate::Command::AddVideo`]). Its camera goes on with the video; where the far end added the video, the
-    /// camera stays off until it is turned on.
+    /// The caller offers video: said while the call rings, before it is answered ([`crate::Command::AnswerVideo`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video_offered: bool,
+    /// What was sent for this call before it was answered went out unsealed (§10.4 "A key that was not found"): who
+    /// runs the relays on the way can read who calls whom, the caller's name and network addresses. Shown for as long
+    /// as the call lasts; its sound and pictures are encrypted all the same.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_clear: bool,
+    /// This side chose video for the call: it placed it as a video call, answered it with video
+    /// ([`crate::Command::AnswerVideo`]), or added video to it ([`crate::Command::AddVideo`]). Its camera goes on with
+    /// the video; otherwise the camera stays off until it is turned on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camera_wanted: bool,
     /// This side asked to add video and the far end has not answered yet (§12.8 rule 2).
@@ -645,6 +676,12 @@ pub enum Change {
         /// The call as it is now.
         call: CallView,
     },
+    /// A call that came in was refused without ringing: nobody who may call here (§19.4). Not a call of the state's;
+    /// a screen that rings for it, woken by a push that named its session, stops.
+    CallRefused {
+        /// The DSIP session id.
+        session: String,
+    },
     /// Messaging bound to its mailbox, or lost it.
     Messaging {
         /// The mailbox DID.
@@ -655,6 +692,9 @@ pub enum Change {
         /// Why the mailbox does not serve this identity yet, where it enrols by admission code ([`Messaging::admission`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         admission: Option<String>,
+        /// When this device's place in its identity runs out, not renewed ([`Messaging::device_expires`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device_expires: Option<i64>,
     },
     /// The conversations changed (one added, its members, its pending count).
     Conversations {
@@ -666,6 +706,15 @@ pub enum Change {
         /// The message.
         message: MessageView,
     },
+    /// A message's attachment is not fetched before the user asks for it, or could not be fetched when they did.
+    FileWaits {
+        /// The conversation's group id.
+        conversation: String,
+        /// The message's id.
+        id: String,
+        /// Where it is, and how large.
+        waits: FileWaits,
+    },
     /// A message's attachment was fetched and decrypted: its file on this device.
     MessageFile {
         /// The conversation's group id.
@@ -674,6 +723,9 @@ pub enum Change {
         id: String,
         /// The file.
         path: String,
+        /// Whether it is a picture to show ([`MessageView::showable`]).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        showable: bool,
     },
     /// Messages sent from this identity got further (M§9.2): accepted by the hub, delivered, read.
     MessageStatus {
@@ -770,7 +822,8 @@ impl State {
             Change::CallAdded { call } | Change::CallChanged { call } => {
                 self.calls.insert(call.id, call.clone());
             }
-            Change::Messaging { mailbox, connected, admission } => {
+            Change::Messaging { mailbox, connected, admission, device_expires } => {
+                self.messaging.device_expires = *device_expires;
                 self.messaging.mailbox = mailbox.clone();
                 self.messaging.connected = *connected;
                 self.messaging.admission = admission.clone();
@@ -798,7 +851,7 @@ impl State {
             Change::Voice { voice } => self.voice = voice.clone(),
             Change::Profile { profile } => self.profile = profile.clone(),
             Change::Cards { cards } => self.cards = cards.clone(),
-            Change::Message { .. } | Change::MessageFile { .. } | Change::MessageStatus { .. } | Change::Granted { .. } | Change::Removed { .. } | Change::Stopped => {}
+            Change::CallRefused { .. } | Change::Message { .. } | Change::MessageFile { .. } | Change::FileWaits { .. } | Change::MessageStatus { .. } | Change::Granted { .. } | Change::Removed { .. } | Change::Stopped => {}
         }
     }
 }
@@ -845,6 +898,8 @@ mod tests {
             video: false,
             camera: false,
             far_video: false,
+            video_offered: false,
+            in_clear: false,
             camera_wanted: false,
             video_asked: false,
             video_refused: false,

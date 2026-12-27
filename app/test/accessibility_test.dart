@@ -153,7 +153,7 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(SystemChannels.accessibility, null));
     await open(tester, const Size(1100, 760), Brightness.light, 'Calls', null);
     // the fixture's call 3 rings here
-    expect(said.where((m) => m.startsWith('Incoming call: ')), isNotEmpty, reason: '$said');
+    expect(said.where((m) => m.startsWith('Incoming video call: ')), isNotEmpty, reason: '$said');
   });
 
   testWidgets('the first run is done from the keyboard: Tab reaches each field and Start', (tester) async {

@@ -44,7 +44,7 @@ class _CallsScreenState extends State<CallsScreen> {
   Future<void> _call({bool video = false}) async {
     final to = _to.text.trim();
     if (to.isEmpty) return;
-    final r = await placeCall(widget.controller, to, video: video);
+    final r = await placeCall(context, widget.controller, to, video: video);
     if (r['response'] == 'call') _to.clear();
   }
 
@@ -111,13 +111,13 @@ class _CallsScreenState extends State<CallsScreen> {
             key: Key('call-back-video-${c.session}'),
             tooltip: s.callBackVideo,
             icon: const Icon(Icons.videocam_outlined),
-            onPressed: () => placeCall(widget.controller, c.peer, video: true),
+            onPressed: () => placeCall(context, widget.controller, c.peer, video: true),
           ),
         PopupMenuButton<String>(
           key: Key('history-menu-${c.session}'),
           onSelected: (what) => switch (what) {
             'name' => editName(context, widget.controller, widget.state, c.peer),
-            'video' => placeCall(widget.controller, c.peer, video: true),
+            'video' => placeCall(context, widget.controller, c.peer, video: true),
             'copy' => copyAddress(context, c.peer),
             _ => widget.controller.run({'command': 'forget_call', 'session': c.session}),
           },
@@ -236,7 +236,7 @@ class _CallsScreenState extends State<CallsScreen> {
                   key: Key('call-back-${c.session}'),
                   tooltip: s.callBack,
                   icon: const Icon(Icons.call_outlined),
-                  onPressed: () => placeCall(widget.controller, c.peer),
+                  onPressed: () => placeCall(context, widget.controller, c.peer),
                 ),
               ),
             ),
@@ -269,7 +269,8 @@ class _LiveCall extends StatelessWidget {
 
   String _status(Strings s) => switch (call.state.name) {
     'calling' => s.callCalling,
-    'ringing' => call.direction == Direction.incoming ? s.callRingingHere : s.callRingingThere,
+    'ringing' when call.direction == Direction.incoming => call.videoOffered ? s.callRingingHereVideo : s.callRingingHere,
+    'ringing' => s.callRingingThere,
     'answered' => call.state.answeredBy == null || call.state.answeredBy == 'user'
         ? s.callAnswered
         : s.callAnsweredBy(call.state.answeredBy!),
@@ -331,6 +332,18 @@ class _LiveCall extends StatelessWidget {
                   Signal(key: Key('call-via-${call.id}'), icon: Icons.hub_outlined, label: s.signalRelay, tooltip: s.callVia(via)),
               ],
             ),
+            if (call.inClear) ...[
+              const SizedBox(height: 8),
+              Row(
+                key: Key('in-clear-${call.id}'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.warning_amber_outlined, size: 18, color: Theme.of(context).colorScheme.error),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(s.callInClearNotice, style: Theme.of(context).textTheme.bodySmall)),
+                ],
+              ),
+            ],
             if (call.state.answered && !call.media) Text(s.callNoSound, style: Theme.of(context).textTheme.bodySmall),
             // what encrypts the call's sound and picture, as the two apps agreed it, once the keys are in
             if (call.encryption case final e?)
@@ -379,6 +392,17 @@ class _LiveCall extends StatelessWidget {
               children: call.ringingHere
                   ? [
                       keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(s.callAnswer))),
+                      // a video call: the camera goes on only when the user says so
+                      if (state.video && call.videoOffered)
+                        FilledButton.tonalIcon(
+                          key: Key('answer-video-${call.id}'),
+                          onPressed: () async {
+                            await controller.mobile?.requestCamera();
+                            act('answer_video');
+                          },
+                          icon: const Icon(Icons.videocam_outlined),
+                          label: Text(s.callAnswerVideo),
+                        ),
                       keyed('Backspace', OutlinedButton.icon(onPressed: () => act('decline'), icon: const Icon(Icons.call_end), label: Text(s.callDecline))),
                     ]
                   : [
@@ -414,7 +438,12 @@ class _LiveCall extends StatelessWidget {
                       if (call.video && call.state.answered)
                         OutlinedButton.icon(
                           key: Key('camera-${call.id}'),
-                          onPressed: () => controller.run({'command': 'camera', 'call': call.id, 'on': !call.camera}),
+                          onPressed: call.videoAsked && !call.camera
+                              ? null
+                              : () async {
+                                  if (!call.camera) await controller.mobile?.requestCamera();
+                                  controller.run({'command': 'camera', 'call': call.id, 'on': !call.camera});
+                                },
                           icon: Icon(call.camera ? Icons.videocam_off_outlined : Icons.videocam_outlined),
                           label: Text(call.camera ? s.callCameraOff : s.callCameraOn),
                         ),

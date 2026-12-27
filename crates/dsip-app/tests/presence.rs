@@ -53,11 +53,13 @@ async fn app_with(net: &Network, identity: dsip_phone::Identity, dir: &Path, nam
 #[allow(clippy::too_many_arguments)]
 async fn app_granting(net: &Network, identity: dsip_phone::Identity, dir: &Path, name: &str, mailbox: (String, String), hints: &str, first_contact: bool,
                       grants: dsip_app::GrantPolicy) -> App {
-    let mut cfg = Config::new(identity, "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(identity, net.url());
     cfg.first_contact = first_contact;
     cfg.grants = grants;
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
+    // the phone looks callees up where the messenger does, as the app's settings have it
+    cfg.hints = Some(dsip_transport::hints::HintsClient::new(vec![hints.into()], None).unwrap());
     cfg.messaging = Some(MessagingConfig {
         mailbox,
         hints_nodes: vec![hints.into()],

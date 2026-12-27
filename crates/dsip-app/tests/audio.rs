@@ -9,7 +9,7 @@ use dsip_app::{App, Change, Command, Config, HostKind, Response};
 use dsip_testkit::Network;
 
 async fn app(net: &Network, audio: Option<HostKind>, devices: (Option<String>, Option<String>)) -> App {
-    let mut cfg = Config::new(net.identity("Alice"), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity("Alice"), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = audio;
     cfg.audio_devices = devices;

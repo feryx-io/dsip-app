@@ -19,8 +19,8 @@
 //! and follows it. A grant the phone issues later, carrying new presence keys when a grant was withdrawn (P§12.5),
 //! is deposited at its grantee's mailbox the same way: there it is an unsolicited grant (M§14.1).
 //!
-//! Impl: the hint is re-signed every [`HINT_REFRESH_S`], two thirds of its life; `seq` is the issue time, never at or
-//! below the last one published.
+//! Impl: the hint is re-signed every [`HINT_REFRESH_S`], two thirds of its life, and at once when the delegation or the
+//! key agreement key it carries changes.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -28,6 +28,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
+use dsip_core::delegation::DelegationLifetime;
 use dsip_messaging_device::{Event, Ui};
 use dsip_messenger::{Engine, Host, Messenger, Output};
 use dsip_mls::sqlite::SqliteProvider;
@@ -67,6 +68,11 @@ pub(crate) fn schedule_sent(state: &std::path::Path, says: &str, now: i64) {
     if let Err(e) = std::fs::write(state.join(SCHEDULE_FILE), serde_json::json!({"says": says, "at": now}).to_string()) {
         tracing::warn!("hint schedule: {}: {e}", state.join(SCHEDULE_FILE).display());
     }
+}
+
+/// When a delegation was issued, read from its payload; 0 when it does not say.
+pub(crate) fn issued_at(delegation: &dsip_core::envelope::Envelope) -> i64 {
+    dsip_core::delegation::times(delegation).map_or(0, |(issued, _)| issued)
 }
 
 /// When a delegation ends (§7.4), read from its payload.
@@ -114,6 +120,8 @@ pub(crate) enum Req {
     SendAudio { to: String, path: String, purpose: String, session: Option<String>, reply: oneshot::Sender<Response> },
     VoicemailOffer { to: String, reason: String, reply: oneshot::Sender<Response> },
     Thread { conversation: String, reply: oneshot::Sender<Response> },
+    /// Fetch the attachment of message `id`, which waits for the user.
+    FetchFile { conversation: String, id: String, reply: oneshot::Sender<Response> },
     CreateGroup { members: Vec<String>, reply: oneshot::Sender<Response> },
     AddMember { conversation: String, identity: String, reply: oneshot::Sender<Response> },
     RemoveMember { conversation: String, identity: String, reply: oneshot::Sender<Response> },
@@ -123,6 +131,8 @@ pub(crate) enum Req {
     Forget { conversation: String, id: Option<String>, reply: oneshot::Sender<Response> },
     /// Deposit a grant the phone issued at its grantee's mailbox.
     Deliver { to: String, grant: String },
+    /// Every grant to `identity` was revoked: none waiting for its mailbox goes any more.
+    Withdraw { identity: String },
     /// Send this identity's card, changed, to those it granted ([`send_cards`]).
     SendCards,
     /// Grant again an identity whose grant was withdrawn ([`share_again`]).
@@ -149,6 +159,36 @@ struct AppHost {
     /// The device's key and the mailbox's DID, for the `mailbox-config` that presents an admission code (M§5.7).
     device: dsip_core::keys::KeyPair,
     mailbox: String,
+    /// Identities a grant could not be delivered to before it ended ([`reissue`]).
+    undelivered: Vec<String>,
+    /// The attachments not fetched before the user asks (M§8.4), by conversation and content id; kept across restarts.
+    waits: std::collections::BTreeMap<String, Waits>,
+    /// Those the user asked for, until they are here or given up.
+    asked: std::collections::BTreeMap<String, Waits>,
+}
+
+/// An attachment the messenger did not fetch by itself, with what fetching it takes ([`Messenger::fetch_blob`]).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct Waits {
+    group: String,
+    sender: String,
+    object: Value,
+    blobs: Value,
+    host: String,
+    size: u64,
+}
+
+impl AppHost {
+    /// Where an attachment is listed in [`AppHost::waits`].
+    fn place(group: &str, id: &str) -> String {
+        format!("{group} {id}")
+    }
+
+    /// `m` with its attachment's place and size, when it waits for the user.
+    fn with_waits(&self, mut m: MessageView) -> MessageView {
+        m.waits = self.waits.get(&Self::place(&m.conversation, &m.id)).map(|w| crate::state::FileWaits { host: w.host.clone(), size: w.size });
+        m
+    }
 }
 
 impl Host<SqliteProvider> for AppHost {
@@ -162,6 +202,13 @@ impl Host<SqliteProvider> for AppHost {
                 self.app.publish(Change::Message { message });
             }
             Output::Event(Event::Ui(Ui::Granted { by, profile, .. })) => {
+                // §19.4: anyone may sign a grant and leave it here. It says what they allow us, not that we know them:
+                // only one from an identity we asked, granted, or have as a contact becomes a contact's
+                let ours = self.app.inner.phone.granted().await.unwrap_or_default().contains(&by);
+                if !ours && !self.app.knows(&by) && !self.app.state().messaging.introduced.iter().any(|i| i.to == by) {
+                    tracing::info!("a grant from {by}, whom we did not ask: nothing is made of it");
+                    return;
+                }
                 // §19.4 "Keeping it": the grantor's card replaces the one held; a grant without one leaves it
                 let until = engine.grant_held(&by).and_then(crate::profile::grant_until);
                 match (&profile, until) {
@@ -182,7 +229,6 @@ impl Host<SqliteProvider> for AppHost {
                 // anew: the contact is there already, and the user is told of no acceptance. They are there already when
                 // they accepted our introduction before, or when it was we who accepted theirs (we hold a grant we issued
                 // them: what they send after that answers nothing we asked)
-                let ours = self.app.inner.phone.granted().await.unwrap_or_default().contains(&by);
                 let known = ours || self.app.state().messaging.introduced.iter().any(|i| i.to == by && i.accepted);
                 self.app.introduction_accepted(&by);
                 if !known {
@@ -204,13 +250,62 @@ impl Host<SqliteProvider> for AppHost {
             Output::Event(Event::Ui(Ui::Removed { group, by, left: false, .. })) => {
                 self.app.publish(Change::Removed { conversation: group, by });
             }
+            // M§12.3 "After": another device of the identity renewed this one's delegation: the phone presents it too
+            Output::Event(Event::Ui(Ui::DelegationRenewed { .. })) => {
+                self.app.set_messaging(|m| m.device_expires = None);
+                if let Err(e) = self.app.inner.phone.adopt_delegation(engine.delegation().clone()).await {
+                    tracing::warn!("messaging: the renewal of this device's delegation: {e}");
+                }
+            }
+            Output::Event(Event::Ui(Ui::DelegationExpiring { expires_at })) => {
+                self.app.set_messaging(|m| m.device_expires = Some(expires_at));
+            }
+            Output::Event(Event::Ui(Ui::DelegationRenewalSent { device, .. })) => {
+                tracing::info!("messaging: this device renewed {device}");
+            }
+            // M§12.4: another device passed on the identity's key agreement key
+            Output::Event(Event::Ui(Ui::KeyAgreementKey { .. })) => {
+                if let Some(ka) = engine.key_agreement().cloned() {
+                    if let Err(e) = self.app.inner.phone.adopt_key_agreement(ka).await {
+                        tracing::warn!("messaging: the key agreement key passed on: {e}");
+                    }
+                }
+            }
+            Output::GrantDelivered { to, grant } => {
+                tracing::info!("the grant for {to} is at its mailbox");
+                self.app.inner.phone.grant_delivered(&grant);
+            }
+            Output::GrantUndelivered { to, error, .. } => {
+                tracing::warn!("the grant for {to} was not delivered: {error}");
+                self.undelivered.push(to);
+            }
+            // M§8.4: an attachment not fetched by itself: the message says where it is and how large
+            Output::BlobWaits { group, sender, object, blobs, host, size } => {
+                let id = object["id"].as_str().unwrap_or("").to_string();
+                self.waits.insert(Self::place(&group, &id), Waits { group: group.clone(), sender, object, blobs, host: host.clone(), size });
+                self.app.publish(Change::FileWaits { conversation: group, id, waits: crate::state::FileWaits { host, size } });
+            }
+            Output::BlobGaveUp { id, why } => {
+                tracing::info!("messaging: attachment {id} not fetched: {why}");
+                // one the user asked for can be asked for again
+                let again: Vec<String> = self.asked.iter().filter(|(_, w)| w.object["id"] == id).map(|(k, _)| k.clone()).collect();
+                for k in again {
+                    let Some(w) = self.asked.remove(&k) else { continue };
+                    let waits = crate::state::FileWaits { host: w.host.clone(), size: w.size };
+                    let id = w.object["id"].as_str().unwrap_or("").to_string();
+                    self.app.publish(Change::FileWaits { conversation: w.group.clone(), id, waits });
+                    self.waits.insert(k, w);
+                }
+            }
             Output::Blob { object, path, .. } => {
                 // an attachment fetched and decrypted (M§8.4 rule 7): its conversation's group, for the screen
                 let now = dsip_transport::now_s() as f64;
                 let group = engine.conversations(now).into_iter().find(|c| object["conversation"] == c.conversation.as_str()).map(|c| c.group);
                 if let Some(conversation) = group {
                     let id = object["id"].as_str().unwrap_or("").to_string();
-                    self.app.publish(Change::MessageFile { conversation, id, path: path.to_string_lossy().into_owned() });
+                    self.asked.remove(&Self::place(&conversation, &id));
+                    self.waits.remove(&Self::place(&conversation, &id));
+                    self.app.publish(Change::MessageFile { conversation, id, showable: crate::pixels::showable(&path), path: path.to_string_lossy().into_owned() });
                 }
             }
             Output::Connected { mailbox, .. } => {
@@ -229,7 +324,13 @@ impl Host<SqliteProvider> for AppHost {
     }
 
     fn saved(&self) -> Value {
-        json!({})
+        // one asked for and not here yet waits again after a restart
+        let waits: std::collections::BTreeMap<_, _> = self.waits.iter().chain(&self.asked).collect();
+        json!({"waits": waits})
+    }
+
+    fn knows(&self, identity: &str) -> bool {
+        self.app.knows(identity)
     }
 }
 
@@ -299,15 +400,22 @@ fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
     }
 }
 
+/// The messaging thread's stack. Everything the messenger does for one frame is one future driven here, group
+/// cryptography included, and the 2 MiB a thread gets by default were not enough for it in a debug build. It is address
+/// space: only what is used takes memory.
+const STACK: usize = 16 * 1024 * 1024;
+
 /// Start the messaging thread for the identity in `identity_dir`, whose relay is `relay`.
 pub(crate) fn spawn(app: App, cfg: MessagingConfig, identity_dir: PathBuf, relay: String) -> Result<mpsc::UnboundedSender<Req>, String> {
     let id = crate::keys::load_identity(&identity_dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&cfg.state_dir).map_err(|e| format!("{}: {e}", cfg.state_dir.display()))?;
+    crate::owners_alone(&cfg.state_dir);
     let (tx, rx) = mpsc::unbounded_channel();
     // the store is a SQLite connection, which stays on the thread that opened it: opened there, its failure sent back
     let (opened, open_result) = std::sync::mpsc::channel::<Result<(), String>>();
     std::thread::Builder::new()
         .name("dsip-app messaging".into())
+        .stack_size(STACK)
         .spawn(move || {
             let store = match SqliteProvider::open(&cfg.state_dir.join("device.sqlite")) {
                 Ok(s) => s,
@@ -348,6 +456,7 @@ async fn mailbox_now(cfg: &MessagingConfig, id: &dsip_phone::Identity) -> Result
             device: &id.device,
             on_behalf_of: Some(id.meta.identity.clone()),
             delegations: vec![id.delegation.clone()],
+            revocations: vec![],
             supported: dsip_core::version::Supported::all_known(),
         };
         let asked = dsip_transport::conn::Connection::connect(&params, &dsip_core::did::StaticResolver::default(), &mut Default::default()).await;
@@ -375,9 +484,11 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
         saved["resume"] = resume; // spec-gap 44: the item transactions keep the delivery state under its own key
     }
     // the identity's key agreement key opens sealed introductions first (§7.3, spec-gap 179)
-    let ka_secret = id.key_agreement.as_ref().map(|k| k.secret);
-    let engine_identity = dsip_messenger::engine_identity_with(&identity, &id.device, id.controller.as_ref(), &id.delegation, &id.meta.display_name, ka_secret.as_ref());
-    let engine = Engine::open(&engine_identity, &cfg.mailbox.0, &cfg.mailbox.1, store, &saved, now as f64).map_err(|e| err(&e.0))?;
+    let engine_identity = dsip_messenger::engine_identity_with(&identity, &id.device, id.controller.as_ref(), &id.delegation, &id.meta.display_name, id.key_agreement.as_ref());
+    let mut engine = Engine::open(&engine_identity, &cfg.mailbox.0, &cfg.mailbox.1, store, &saved, now as f64).map_err(|e| err(&e.0))?;
+    // Impl: for the time apps before 0.12.0 are in use, whose delegations last a year (§7.4 "Lifetime")
+    engine.set_delegation_lifetime(DelegationLifetime::Optional);
+    let kept = saved["dsip-app"].clone();
     let mcfg = dsip_messenger::Config {
         identity: identity.clone(),
         device: id.device.clone(),
@@ -392,16 +503,35 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
         Some(p) => Some(std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?),
         None => None,
     };
-    let hints = dsip_transport::hints::HintsClient::new(cfg.hints_nodes.clone(), pem.as_deref()).map_err(|e| err(&e))?;
-    let mut mx = Messenger::new(engine, mcfg, vec![]).map_err(|e| err(&e))?.with_hints(hints.clone());
+    let hints = dsip_transport::hints::HintsClient::new(cfg.hints_nodes.clone(), pem.as_deref()).map_err(|e| err(&e))?
+        .with_delegation_lifetime(DelegationLifetime::Optional);
+    let mut mx = Messenger::new(engine, mcfg, kept["pending_blobs"].as_array().cloned().unwrap_or_default()).map_err(|e| err(&e))?.with_hints(hints.clone());
     if cfg.fetch_did_web {
-        if let Some(web) = dsip_transport::resolver::web_documents(true, dsip_transport::DidWebResolver::TTL_S, cfg.ca.as_deref()).map_err(|e| err(&e))? {
+        if let Some(web) = dsip_transport::resolver::web_documents(true, dsip_transport::DidWebResolver::TTL_S, cfg.ca.as_deref(), dsip_transport::outbound::Addresses::Any).map_err(|e| err(&e))? {
             mx = mx.with_did_web(web);
         }
     }
     let mut host = AppHost { app: app.clone(), me: identity.clone(), bound: false, auto_tried: Default::default(),
                              media: cfg.state_dir.join("media"), hints: hints.clone(), device: id.device.clone(),
-                             mailbox: cfg.mailbox.0.clone() };
+                             mailbox: cfg.mailbox.0.clone(), undelivered: vec![],
+                             waits: serde_json::from_value(kept["waits"].clone()).unwrap_or_default(), asked: Default::default() };
+    // M§12.3, M§12.4: what another device of the identity passed on while the phone was not told, and what the phone
+    // changed while the messenger was not running
+    let phone = &app.inner.phone;
+    let (mut delegations, mut keys, mut held) = (phone.delegation(), phone.key_agreement(), phone.held_grants());
+    if phone.adopt_delegation(mx.engine().delegation().clone()).await.is_err() {
+        let own = delegations.borrow().clone();
+        mx.set_delegation(own).map_err(|e| err(&e))?;
+    }
+    if let Some(ka) = mx.engine().key_agreement().cloned() {
+        if let Err(e) = phone.adopt_key_agreement(ka).await {
+            tracing::warn!("messaging: the key agreement key held here: {e}");
+        }
+    }
+    mx.engine_mut().note_grants(&held.borrow_and_update().clone());
+    // M§5.7 (spec-gap 240): the contacts from before the messenger kept whom the user deals with
+    let contacts: Vec<String> = app.state().names.into_keys().collect();
+    mx.engine_mut().dealt_with(&contacts);
     app.set_messaging(|m| m.mailbox = Some(cfg.mailbox.0.clone()));
     if let Err(e) = mx.connect(&mut host).await {
         tracing::warn!("messaging: mailbox {}: {e}; redialling", cfg.mailbox.1);
@@ -409,10 +539,10 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     }
     refresh(&app, mx.engine());
     let mut clock = tokio::time::interval(Duration::from_secs(1));
-    let mut last_seq = 0i64;
     let mut hint_due = tokio::time::Instant::now();
     // the grants are looked over shortly after the start, when the mailbox is bound, then at the policy's pace
     let mut renew_due = tokio::time::Instant::now() + Duration::from_secs(app.inner.grants.check_s.min(20));
+    hand_over(&mut mx, &mut host, &cfg.state_dir).await;
     loop {
         if host.bound {
             host.bound = false;
@@ -424,19 +554,21 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             hint_due = tokio::time::Instant::now();
         }
         if tokio::time::Instant::now() >= hint_due && mx.connection().is_some() && !cfg.hints_nodes.is_empty() {
-            let seq = dsip_transport::now_s().max(last_seq + 1);
-            last_seq = seq;
+            // §7.3, §7.4: what the hint's credential bundle says is the phone's, as it is now
+            let delegation = delegations.borrow_and_update().clone();
+            let ka = keys.borrow_and_update().as_ref().map(|k| k.delegation.clone());
+            let ka = ka.as_ref();
+            let issued = dsip_transport::now_s();
             let mut endpoints = dsip_transport::hints::endpoints(Some(&relay), Some((&cfg.mailbox.0, &cfg.mailbox.1)));
             // M§4.2: this identity takes voicemail (M§13), up to VOICEMAIL_MAX_S
             for e in endpoints.iter_mut().filter(|e| e.extra.get("service") == Some(&serde_json::json!("DSIPMailbox"))) {
                 e.extra.insert("voicemail".into(), serde_json::json!({"max_duration_s": VOICEMAIL_MAX_S}));
             }
-            let ka = id.key_agreement.as_ref().map(|k| &k.delegation);
             // §19.4 (spec-gap 189): the hint says this identity takes profile cards, whether or not it sends its own
-            let hint = dsip_transport::hints::reachability_listing(&identity, &id.device, &id.delegation, &endpoints, seq, dsip_transport::now_s(), HINT_TTL_S, ka,
+            let hint = dsip_transport::hints::reachability_listing(&identity, &id.device, &delegation, &endpoints, issued, HINT_TTL_S, ka,
                                                                     &[dsip_core::profile_card::PROFILE_CARD_EXT]);
             for (node, r) in hints.publish(&hint).await {
-                tracing::info!("hint seq {seq} → {node}: {r:?}");
+                tracing::info!("hint {issued} → {node}: {r:?}");
             }
             hint_due = tokio::time::Instant::now() + Duration::from_secs(HINT_REFRESH_S);
             // W§4.5: the hints of the days to come, left with the mailbox for while this device sleeps. Once a day,
@@ -444,11 +576,11 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             // which the one above was; the mailbox's next scheduled hint is at least an hour away from its issue).
             if mx.mailbox_keeps_schedules() {
                 let now = dsip_transport::now_s();
-                let says = schedule_says(&identity, &id.device.did(), &id.delegation, ka, &serde_json::json!(endpoints));
+                let says = schedule_says(&identity, &id.device.did(), &delegation, ka, &serde_json::json!(endpoints));
                 if schedule_due(&cfg.state_dir, &says, now) {
-                    let until = [Some(&id.delegation), ka].into_iter().flatten().filter_map(expires_at).min().unwrap_or(now);
+                    let until = [Some(&delegation), ka].into_iter().flatten().filter_map(expires_at).min().unwrap_or(now);
                     // the credential bundle the hints name goes to the mailbox with them (DHT Hints Profile §2.1)
-                    let credentials = dsip_transport::hints::credentials(&identity, &id.device, &id.delegation, ka);
+                    let credentials = dsip_transport::hints::credentials(&identity, &id.device, &delegation, ka);
                     let ahead = dsip_transport::hints::schedule(&identity, &id.device, &credentials, &endpoints, now, SCHEDULE_HINTS, until,
                                                                  &[dsip_core::profile_card::PROFILE_CARD_EXT]);
                     match mx.hint_schedule(&mut host, &ahead, Some(&credentials)).await {
@@ -468,10 +600,34 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                 Some(r) => request(&mut mx, &mut host, r).await,
             },
             Some(frame) = mx.recv() => mx.received(&mut host, frame).await,
+            // the phone renewed its delegation, or was given its renewal (§7.4)
+            Ok(()) = delegations.changed() => {
+                let now = delegations.borrow().clone();
+                if let Err(e) = mx.set_delegation(now) {
+                    tracing::warn!("messaging: the renewed delegation: {e}");
+                }
+                hint_due = tokio::time::Instant::now() + Duration::from_secs(1);
+            }
+            // the identity's key agreement key was replaced (§7.3), here or on another device
+            Ok(()) = keys.changed() => {
+                let now = keys.borrow().clone();
+                if let Some(ka) = now {
+                    let out = mx.engine_mut().set_key_agreement(ka, dsip_transport::now_s() as f64);
+                    if let Err(e) = mx.handle(&mut host, out).await {
+                        tracing::warn!("messaging: the new key agreement key: {e}");
+                    }
+                }
+                hint_due = tokio::time::Instant::now() + Duration::from_secs(1);
+            }
+            // M§5.7: the grants the phone holds, listed at the mailbox
+            Ok(()) = held.changed() => {
+                let now = held.borrow_and_update().clone();
+                mx.engine_mut().note_grants(&now);
+            }
             _ = clock.tick() => {
                 if tokio::time::Instant::now() >= renew_due {
                     renew_due = tokio::time::Instant::now() + Duration::from_secs(app.inner.grants.check_s.max(1));
-                    renew_grants(&mut mx, &mut host, &cfg.state_dir).await;
+                    renew_grants(&mut mx, &mut host).await;
                 }
                 mx.tick(&mut host).await;
                 if let Err(e) = mx.check_reconnect(&mut host).await {
@@ -484,6 +640,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
         }
         mx.settle(&mut host).await;
         auto_accept(&mut mx, &mut host).await;
+        reissue(&mut mx, &mut host).await;
         if let Err(e) = mx.save(&host) {
             tracing::warn!("messaging: saving: {e}");
         }
@@ -557,10 +714,23 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 .map(|m| {
                     let mut m = MessageView::of(&conversation, &m["object"], &host.me, &host.media);
                     m.status = statuses.remove(&m.id);
-                    m
+                    host.with_waits(m)
                 })
                 .collect();
             let _ = reply.send(Response::Thread { messages });
+        }
+        Req::FetchFile { conversation, id, reply } => {
+            let place = AppHost::place(&conversation, &id);
+            let r = match host.waits.remove(&place) {
+                Some(w) => {
+                    mx.fetch_blob(&w.group, &w.sender, &w.object, &w.blobs);
+                    host.asked.insert(place, w);
+                    Response::Ok
+                }
+                None if host.asked.contains_key(&place) => Response::Ok,
+                None => Response::error("no attachment of that message waits"),
+            };
+            let _ = reply.send(r);
         }
         Req::CreateGroup { members, reply } => {
             let _ = reply.send(create_group(mx, host, &members).await.unwrap_or_else(Response::error));
@@ -621,8 +791,12 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
         }
         Req::Deliver { to, grant } => {
             // P§12.5: new presence keys; kept until it is at their mailbox, as a renewal is
-            let dir = host.media.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-            deposit_grants(mx, &dir, vec![Undelivered { to, grant }]).await;
+            let _ = deliver(mx, host, &to, &grant).await;
+        }
+        Req::Withdraw { identity } => {
+            if let Err(e) = mx.withdraw_grants_to(host, &identity) {
+                tracing::warn!("messaging: {e}");
+            }
         }
         Req::SendCards => send_cards(mx, host).await,
         Req::ShareAgain { identity, reply } => {
@@ -790,13 +964,8 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
     // did:web's keys are in its document.
     hold_keys_of(host, &requester, now).await;
     let grant = host.app.inner.phone.grant_request(request).await.map_err(|e| e.to_string())?.ok_or("the phone issued no grant")?;
-    let mut conn = mx.peer_connect(&requester).await.map_err(|e| e.to_string())?;
-    let did = conn.relay.did.clone();
-    let frame = mx.engine_mut().first_contact_frame(&did, "grant", &requester, &grant, now as f64);
-    let answer = dsip_messenger::peer_exchange(&mut conn, &frame).await.map_err(|e| e.to_string())?;
-    if answer["type"] != "accepted" {
-        return Err(format!("grant refused: {}", answer["reason"]));
-    }
+    // Impl: one kept because their mailbox is away has been given all the same: it goes by itself once it is back
+    deliver(mx, host, &requester, &grant).await?;
     // §19.4 "Keeping it": the introduction's card stays with the contact
     if let Some(card) = asked.get("profile").filter(|c| c.is_object()) {
         host.app.keep_card(&requester, card, None);
@@ -914,7 +1083,8 @@ async fn hold_keys_of(host: &AppHost, identity: &str, now: i64) {
     }
 }
 
-/// The grants not yet deposited at their grantee's mailbox, in the messaging state: `[{"to", "grant"}]`.
+/// Where versions before 0.12.0 kept the grants not yet deposited at their grantee's mailbox, in the messaging state:
+/// `[{"to", "grant"}]`. The messenger keeps them now ([`hand_over`]).
 const UNDELIVERED_FILE: &str = "grants-undelivered.json";
 
 /// §19.4 "Granting again after a revocation" (spec-gap 216): give `identity`, whose grant this device withdrew, a
@@ -923,7 +1093,7 @@ const UNDELIVERED_FILE: &str = "grants-undelivered.json";
 /// this identity's card when the user shares it with the requests they accept and `identity` takes one.
 ///
 /// Impl: the grant is made once and admits here from then on; one that could not be deposited is kept and tried
-/// again like a renewal ([`deposit_grants`]), and the command has still succeeded.
+/// again like a renewal ([`deliver`]), and the command has still succeeded.
 async fn share_again(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, identity: &str) -> Result<Response, String> {
     let now = dsip_transport::now_s();
     hold_keys_of(host, identity, now).await;
@@ -936,13 +1106,12 @@ async fn share_again(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, ide
     };
     let grant = host.app.inner.phone.grant_again(again).await.map_err(|e| e.to_string())?
         .ok_or_else(|| format!("nothing withdrawn from {identity} can be given again: they introduce themselves again"))?;
-    let dir = host.media.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    deposit_grants(mx, &dir, vec![Undelivered { to: identity.to_string(), grant }]).await;
+    let _ = deliver(mx, host, identity, &grant).await;
     Ok(Response::Ok)
 }
 
-/// A grant waiting to be deposited: a renewal, or one that follows a rotation of the presence keys.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// A grant in [`UNDELIVERED_FILE`].
+#[derive(Debug, Clone, serde::Deserialize)]
 struct Undelivered {
     to: String,
     grant: String,
@@ -956,79 +1125,77 @@ struct Undelivered {
 ///
 /// Impl: a renewal is made once and admits here from then on, whether or not its grantee has it (§19.4: an invite
 /// needs no `grant` reference); the grantee needs it to go on watching. One that could not be deposited (its mailbox
-/// away, or its limit met) is kept in `dir` and tried again at each look, until the grant it carries has ended.
-async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, dir: &std::path::Path) {
+/// away, or its limit met) is kept by the messenger and tried again ([`deliver`]).
+async fn renew_grants(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
     let now = dsip_transport::now_s();
     let policy = host.app.inner.grants;
-    let mut made: Vec<Undelivered> = vec![];
     match host.app.inner.phone.grants_until().await {
         Ok(issued) => {
             for (identity, until) in issued.into_iter().filter(|(_, until)| until - now < policy.renew_s) {
-                hold_keys_of(host, &identity, now).await;
-                let card = if host.app.state().profile.with_grants && takes_cards(mx, &identity).await { host.app.my_card() } else { None };
-                match host.app.inner.phone.renew_grants_to(&identity, now + policy.valid_s, card).await {
-                    Ok(grants) => {
-                        tracing::info!("the grant to {identity}, ending in {} s, is renewed for {} s", until - now, policy.valid_s);
-                        made.extend(grants.into_iter().map(|grant| Undelivered { to: identity.clone(), grant }));
-                    }
-                    Err(e) => tracing::warn!("renewing the grant to {identity}: {e}"),
-                }
+                tracing::info!("the grant to {identity} ends in {} s: renewed for {} s", until - now, policy.valid_s);
+                renew_to(mx, host, &identity, now).await;
             }
         }
         Err(e) => tracing::warn!("the grants not looked over: {e}"),
     }
-    deposit_grants(mx, dir, made).await;
 }
 
-/// Deposit at their grantees' mailboxes (M§14.1) the grants waiting in `dir` and those just `made`: a renewal
-/// ([`renew_grants`]), or a grant that follows a rotation of the presence keys (P§12.5).
-///
-/// Impl: such a grant is made once, and its grantee reads our presence only once it has it. So it is kept in `dir`
-/// before it goes, and one that could not be deposited (the mailbox away, or its limit met) is tried again at each
-/// look over the grants, until the grant it carries has ended.
-async fn deposit_grants(mx: &mut Messenger<SqliteProvider>, dir: &std::path::Path, made: Vec<Undelivered>) {
-    let now = dsip_transport::now_s();
-    let file = dir.join(UNDELIVERED_FILE);
-    let mut waiting: Vec<Undelivered> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let had = waiting.len();
-    waiting.retain(|u| crate::profile::grant_until(&u.grant).is_some_and(|until| until > now));
-    waiting.extend(made);
-    // kept before they go: each is made once
-    if waiting.len() != had || !waiting.is_empty() {
-        crate::save_json(&file, &waiting);
-    }
-    // in the order made: a grantee takes a grant that follows only one it holds (§19.4), so once one for it waits,
-    // those made after it wait behind it
-    let mut left: Vec<Undelivered> = vec![];
-    for u in waiting {
-        if left.iter().any(|l| l.to == u.to) {
-            left.push(u);
-            continue;
-        }
-        match deliver(mx, &u.to, &u.grant).await {
-            Ok(()) => tracing::info!("the grant that follows the one {} holds is at its mailbox", u.to),
-            Err(e) => {
-                tracing::warn!("the grant that follows the one {} holds is not at its mailbox yet: {e}", u.to);
-                left.push(u);
+/// Renew the live grants to `identity`, and deposit the renewals.
+async fn renew_to(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, identity: &str, now: i64) {
+    hold_keys_of(host, identity, now).await;
+    let card = if host.app.state().profile.with_grants && takes_cards(mx, identity).await { host.app.my_card() } else { None };
+    match host.app.inner.phone.renew_grants_to(identity, now + host.app.inner.grants.valid_s, card).await {
+        Ok(grants) => {
+            for grant in grants {
+                let _ = deliver(mx, host, identity, &grant).await;
             }
         }
-    }
-    if left.is_empty() {
-        let _ = std::fs::remove_file(&file);
-    } else {
-        crate::save_json(&file, &left);
+        Err(e) => tracing::warn!("renewing the grant to {identity}: {e}"),
     }
 }
 
-/// Deposit `grant` at `to`'s mailbox (M§14.1), as [`accept_request`] deposits the first.
-async fn deliver(mx: &mut Messenger<SqliteProvider>, to: &str, grant: &str) -> Result<(), String> {
-    let mut conn = mx.peer_connect(to).await.map_err(|e| e.to_string())?;
-    let did = conn.relay.did.clone();
-    let frame = mx.engine_mut().first_contact_frame(&did, "grant", to, grant, dsip_transport::now_s() as f64);
-    let answer = dsip_messenger::peer_exchange(&mut conn, &frame).await.map_err(|e| e.to_string())?;
-    match answer["type"].as_str() {
-        Some("accepted") => Ok(()),
-        _ => Err(format!("refused: {} (retry after {})", answer["reason"], answer["retry_after"])),
+/// The grants a version before 0.12.0 left waiting in `dir`, given to the messenger, which deposits them and tries
+/// again itself; the file goes once it holds them.
+async fn hand_over(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, dir: &std::path::Path) {
+    let file = dir.join(UNDELIVERED_FILE);
+    let Ok(text) = std::fs::read(&file) else { return };
+    let now = dsip_transport::now_s();
+    let waiting: Vec<Undelivered> = serde_json::from_slice(&text).unwrap_or_default();
+    for u in waiting.into_iter().filter(|u| crate::profile::grant_until(&u.grant).is_some_and(|until| until > now)) {
+        let _ = deliver(mx, host, &u.to, &u.grant).await;
+    }
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Deposit `grant` at `to`'s mailbox (M§14.1). Whether it is there: one the mailbox could not be reached for, or could
+/// not store, is kept by the messenger and deposited again (M§9.3), [`Output::GrantDelivered`] saying when.
+async fn deliver(mx: &mut Messenger<SqliteProvider>, host: &AppHost, to: &str, grant: &str) -> Result<bool, String> {
+    match mx.deposit_grant(host, to, grant).await {
+        Ok(true) => {
+            tracing::info!("a grant for {to} is at its mailbox");
+            host.app.inner.phone.grant_delivered(grant);
+            Ok(true)
+        }
+        Ok(false) => {
+            tracing::info!("a grant for {to} is not at its mailbox yet: kept, and tried again");
+            Ok(false)
+        }
+        Err(e) => {
+            tracing::warn!("a grant for {to}: {e}");
+            Err(e.to_string())
+        }
+    }
+}
+
+/// Issue again the grants the messenger could not deliver before they ended (M§9.3, spec-gap 241), to the identities
+/// that still hold a live one of ours.
+async fn reissue(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
+    for identity in std::mem::take(&mut host.undelivered) {
+        if !host.app.inner.phone.granted().await.unwrap_or_default().contains(&identity) {
+            continue;
+        }
+        let now = dsip_transport::now_s();
+        renew_to(mx, host, &identity, now).await;
     }
 }
 
@@ -1042,7 +1209,7 @@ async fn deliver(mx: &mut Messenger<SqliteProvider>, to: &str, grant: &str) -> R
 /// (5 an hour from one sender at the reference mailbox).
 ///
 /// Impl: no conversation is made for a card: an empty one would appear in both parties' lists. A grant that could not
-/// be deposited (the mailbox away, or its limit met) is not tried again until the card next changes.
+/// be deposited (the mailbox away, or its limit met) is kept and tried again ([`deliver`]).
 async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
     if !host.app.state().profile.with_grants {
         return;
@@ -1079,9 +1246,7 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
         match host.app.inner.phone.send_card(&identity, card.clone()).await {
             Ok(grants) => {
                 for grant in grants {
-                    if let Err(e) = deliver(mx, &identity, &grant).await {
-                        tracing::warn!("the card for {identity} not deposited at its mailbox: {e}");
-                    }
+                    let _ = deliver(mx, host, &identity, &grant).await;
                 }
             }
             Err(e) => tracing::warn!("the card for {identity}: {e}"),
@@ -1262,7 +1427,7 @@ async fn voicemail_offer(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost,
 async fn send_content(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, c: &dsip_messaging_device::Conversation, obj: serde_json::Value,
                  plain: &[u8], now: f64) -> Result<Response, String> {
     // the sender's copy, where a fetched one would be
-    let kept = host.media.join(dsip_messaging_device::blob::file_name(&obj));
+    let kept = host.media.join(dsip_messaging_device::blob::file_name(&c.group, &host.me, &obj));
     if let Err(e) = std::fs::create_dir_all(&host.media).and_then(|()| std::fs::write(&kept, plain)) {
         tracing::warn!("keeping {}: {e}", kept.display());
     }

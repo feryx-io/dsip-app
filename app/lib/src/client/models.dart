@@ -47,6 +47,8 @@ class CallView {
     this.video = false,
     this.camera = false,
     this.farVideo = false,
+    this.videoOffered = false,
+    this.inClear = false,
     this.cameraWanted = false,
     this.videoAsked = false,
     this.videoRefused = false,
@@ -82,7 +84,14 @@ class CallView {
   /// The far end's pictures are coming in. Without, no picture of theirs is shown (not the last one that came).
   final bool farVideo;
 
-  /// This side chose video for the call (placed or answered it as a video call, or added video to it): its camera
+  /// The caller offers video: known while the call rings.
+  final bool videoOffered;
+
+  /// What was sent for the call before its answer went out unsealed: who runs the relays on the way can read who calls
+  /// whom. Shown for as long as the call lasts; its sound and pictures are encrypted all the same.
+  final bool inClear;
+
+  /// This side chose video for the call (placed it as a video call, answered it with video, or added video to it): its camera
   /// goes on with the video. Where the far end added the video, the camera stays off until it is turned on.
   final bool cameraWanted;
 
@@ -113,6 +122,8 @@ class CallView {
     video: j['video'] as bool? ?? false,
     camera: j['camera'] as bool? ?? false,
     farVideo: j['far_video'] as bool? ?? false,
+    videoOffered: j['video_offered'] as bool? ?? false,
+    inClear: j['in_clear'] as bool? ?? false,
     cameraWanted: j['camera_wanted'] as bool? ?? false,
     videoAsked: j['video_asked'] as bool? ?? false,
     videoRefused: j['video_refused'] as bool? ?? false,
@@ -366,7 +377,11 @@ class Messaging {
     required this.requests,
     this.introduced = const [],
     this.admission,
+    this.deviceExpires,
   });
+
+  /// When this device's place in its identity runs out, unix seconds, while it has not been renewed.
+  final int? deviceExpires;
   final String? mailbox;
   final bool connected;
 
@@ -388,6 +403,7 @@ class Messaging {
     requests: [for (final r in j['requests'] as List? ?? const []) RequestView.fromJson(r as Map<String, dynamic>)],
     introduced: [for (final i in j['introduced'] as List? ?? const []) Introduced.fromJson(i as Map<String, dynamic>)],
     admission: j['admission'] as String?,
+    deviceExpires: j['device_expires'] as int?,
   );
 }
 
@@ -622,7 +638,15 @@ class MessageView {
     this.session,
     this.status,
     this.contact,
+    this.waits,
+    this.showable = false,
   });
+
+  /// The attachment is fetched only when the user asks for it.
+  final FileWaits? waits;
+
+  /// The attachment is a picture, here, and not too large to show.
+  final bool showable;
 
   /// The conversation's group id.
   final String conversation;
@@ -670,11 +694,14 @@ class MessageView {
   /// Whether it carries a file (an `image`, a `file`, or a kind with a media type).
   bool get attachment => contentType != null || kind == 'image' || kind == 'file';
 
-  MessageView withPath(String path) => _with(path: path);
+  MessageView withPath(String path, {bool showable = false}) => _with(path: path, showable: showable);
+
+  /// Waiting for the user to ask for its attachment, or with null being fetched.
+  MessageView withWaits(FileWaits? waits) => _with(waits: () => waits);
 
   MessageView withStatus(String status) => _with(status: status);
 
-  MessageView _with({String? path, String? status}) => MessageView(
+  MessageView _with({String? path, String? status, bool? showable, FileWaits? Function()? waits}) => MessageView(
     conversation: conversation,
     id: id,
     from: from,
@@ -691,6 +718,8 @@ class MessageView {
     session: session,
     status: status ?? this.status,
     contact: contact,
+    waits: path != null ? null : (waits == null ? this.waits : waits()),
+    showable: showable ?? this.showable,
   );
 
   factory MessageView.fromJson(Map<String, dynamic> j) => MessageView(
@@ -710,7 +739,18 @@ class MessageView {
     session: j['session'] as String?,
     status: j['status'] as String?,
     contact: j['contact'] as String?,
+    waits: j['waits'] == null ? null : FileWaits.fromJson(j['waits'] as Map<String, dynamic>),
+    showable: j['showable'] as bool? ?? false,
   );
+}
+
+/// An attachment not fetched by itself (`dsip-app`'s `FileWaits`): where it is, and its size in bytes.
+class FileWaits {
+  const FileWaits({required this.host, required this.size});
+  final String host;
+  final int size;
+
+  factory FileWaits.fromJson(Map<String, dynamic> j) => FileWaits(host: j['host'] as String, size: j['size'] as int);
 }
 
 /// A DID short enough for a list: its method and the start and end of its key.

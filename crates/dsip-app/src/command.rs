@@ -19,6 +19,15 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         video: bool,
     },
+    /// Call `to` although its key was not found ([`Response::KeyNotFound`]), after the user was told what that means
+    /// and chose it, for this one call (§10.4 "A key that was not found").
+    CallInClear {
+        /// The DID called.
+        to: String,
+        /// A video call, as [`Command::Call`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        video: bool,
+    },
     /// Turn the camera on or off in a video call (B§3.4); without `call`, the one whose video is shown.
     Camera {
         /// The app's call id.
@@ -34,7 +43,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         call: Option<u64>,
     },
-    /// Answer a call ringing here; without `call`, the one ringing longest.
+    /// Answer a video call ringing here with this side's camera too; without `call`, the one ringing longest.
+    AnswerVideo {
+        /// The app's call id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<u64>,
+    },
+    /// Answer a call ringing here, the camera off; without `call`, the one ringing longest.
     Answer {
         /// The app's call id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -161,6 +176,14 @@ pub enum Command {
     },
     /// Stop playing.
     StopPlaying,
+    /// Fetch the attachment of a message that waits for the user ([`FileWaits`](crate::FileWaits)).
+    /// [`Change::MessageFile`](crate::Change) follows, or [`Change::FileWaits`](crate::Change) again when it could not be.
+    FetchFile {
+        /// The conversation's group id.
+        conversation: String,
+        /// The message's id.
+        id: String,
+    },
     /// After a call to `to` ended with `reason`, whether to offer to leave a voicemail (M§13.2): `to`'s mailbox
     /// entry takes voicemail, this identity can message them, and the outcome is one that offers. Answers
     /// [`Response::Voicemail`].
@@ -356,6 +379,12 @@ pub enum Response {
     Call {
         /// The app's call id.
         call: u64,
+    },
+    /// The call was not placed: the key it would be sealed to was not found (§10.4, spec-gap 257). The user is asked:
+    /// give up, try again, or [`Command::CallInClear`]. The app never chooses for them, nor remembers the choice.
+    KeyNotFound {
+        /// The DID called.
+        to: String,
     },
     /// The conversation a message went to.
     Conversation {

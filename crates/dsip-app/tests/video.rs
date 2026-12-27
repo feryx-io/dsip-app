@@ -8,7 +8,7 @@ use dsip_app::{App, CallState, Command, Config, HostKind, Response};
 use dsip_testkit::Network;
 
 async fn app(net: &Network, name: &str) -> App {
-    let mut cfg = Config::new(net.identity(name), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity(name), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = Some(HostKind::Tone);
     cfg.video = Some(HostKind::Tone);
@@ -42,9 +42,10 @@ async fn a_video_call_carries_frames_both_ways() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     assert!(alice.video_frames().is_some(), "the synthetic host gives the app video");
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: true }).await);
     until("Bob's call rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
-    call_of(bob.command(Command::Answer { call: None }).await);
+    call_of(bob.command(Command::AnswerVideo { call: None }).await);
     until("answered", || answered(&alice) && answered(&bob)).await;
     // both views say video, and each camera's frames reach the other's decoder
     until("a video call on both sides", || alice.state().calls[&id].video && bob.state().calls.values().any(|c| c.video)).await;
@@ -78,11 +79,38 @@ async fn a_video_call_carries_frames_both_ways() {
     alice.command(Command::Hangup { call: Some(id) }).await;
 }
 
+/// A video call answered without the camera: the caller is seen, and nothing of the callee's goes out until they turn
+/// their camera on, which the caller then sees (§12.8, B§5.3).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_call_answered_without_the_camera_sends_none() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let net = Network::new();
+    let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
+    let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: true }).await);
+    until("Bob's call rings, and says it is a video call", || {
+        bob.state().calls.values().any(|c| c.state == CallState::Ringing && c.video_offered)
+    })
+    .await;
+    let theirs = call_of(bob.command(Command::Answer { call: None }).await);
+    until("answered", || answered(&alice) && answered(&bob)).await;
+    until("Bob sees Alice", || bob.state().calls[&theirs].far_video).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let view = bob.state().calls[&theirs].clone();
+    assert!(view.video && !view.camera && !view.camera_wanted, "{view:?}");
+    assert_eq!(bob.video_frames().unwrap().0, 0, "nothing of Bob's camera went out");
+    assert_eq!(bob.command(Command::Camera { call: None, on: true }).await, Response::Ok);
+    until("Alice sees Bob", || alice.state().calls[&id].far_video).await;
+    assert!(bob.state().calls[&theirs].camera);
+    alice.command(Command::Hangup { call: Some(id) }).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plain_call_carries_no_video() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until("Bob's call rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
     call_of(bob.command(Command::Answer { call: None }).await);
@@ -106,9 +134,10 @@ async fn a_second_video_call_carries_frames_too() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     for round in 1..=2 {
+        alice.hold_key_records(net.key_records()); // as an introduction would have given them
         let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: true }).await);
         until("Bob's call rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
-        call_of(bob.command(Command::Answer { call: None }).await);
+        call_of(bob.command(Command::AnswerVideo { call: None }).await);
         until("answered", || answered(&alice) && answered(&bob)).await;
         let (a0, b0) = (alice.video_frames().unwrap(), bob.video_frames().unwrap());
         until(&format!("call {round}: frames both ways"), || {
@@ -132,6 +161,7 @@ async fn video_is_added_to_an_audio_call() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     assert!(matches!(alice.command(Command::AddVideo { call: None }).await, Response::Error { .. }), "no call to add it to");
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until("Bob's call rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
     assert!(matches!(alice.command(Command::AddVideo { call: Some(id) }).await, Response::Error { .. }), "not before the answer");
@@ -196,12 +226,13 @@ async fn video_asked_and_never_answered_is_not_taken_when_the_asking_lapses() {
     let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let alice = app(&net, "Alice").await;
     let bob = {
-        let mut cfg = Config::new(net.identity("Bob"), "wss://relay.invalid/dsip");
+        let mut cfg = Config::new(net.identity("Bob"), net.url());
         cfg.dialer = Some(std::sync::Arc::new(Unheard { to: net.dialer(), mute: std::sync::Arc::clone(&mute) }));
         cfg.audio = Some(HostKind::Tone);
         cfg.video = Some(HostKind::Tone);
         App::start(cfg).await.expect("the app starts")
     };
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until("Bob's call rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
     call_of(bob.command(Command::Answer { call: None }).await);
@@ -213,13 +244,13 @@ async fn video_asked_and_never_answered_is_not_taken_when_the_asking_lapses() {
     assert_eq!(alice.command(Command::AddVideo { call: Some(id) }).await, Response::Call { call: id });
     until("Alice's view says she is asking", || alice.state().calls[&id].video_asked).await;
     until("the update reached Bob, who took it", || bob.state().calls.values().any(|c| c.video)).await;
-    tokio::time::sleep(Duration::from_secs(20)).await;
+    tokio::time::sleep(Duration::from_secs(45)).await;
     let a = alice.state().calls[&id].clone();
     assert!(a.video_asked && !a.video_refused && !a.video, "still asking before the update expires: {a:?}");
     until("the asking lapses", || alice.state().calls[&id].video_refused).await;
     let (a, took) = (alice.state().calls[&id].clone(), asked.elapsed());
     // on time, though the phone wakes its agent every second for presence (dsip-transport's fix of that)
-    assert!(took >= Duration::from_millis(28_500) && took < Duration::from_secs(34), "it lapsed at the update's expiry, not {took:?} on");
+    assert!(took >= Duration::from_millis(58_500) && took < Duration::from_secs(64), "it lapsed at the update's expiry, not {took:?} on");
     assert!(!a.video_asked && !a.video && !a.camera && !a.camera_wanted, "{a:?}");
     assert!(matches!(a.state, CallState::Answered { .. }) && a.media, "the call goes on: {a:?}");
     assert_eq!(alice.video_frames().unwrap().0, 0, "no camera frame was sent");

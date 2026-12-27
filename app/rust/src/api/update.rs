@@ -72,10 +72,38 @@ pub async fn check_for_update() -> anyhow::Result<String> {
 pub async fn download_update() -> anyhow::Result<()> {
     let updater = updater()?;
     let available = AVAILABLE.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| anyhow::anyhow!("no update has been found"))?;
-    let dir = std::env::temp_dir().join("dsip-update");
+    let dir = private_folder()?;
     let path = crate::api::app::runtime().spawn(async move { updater.download(&available, &dir).await }).await??;
     *DOWNLOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
     Ok(())
+}
+
+/// Where an update is fetched to: a folder that nobody else on the machine can write to between the check of the file
+/// and its installation.
+///
+/// Impl: Linux has one temporary folder for everybody, so there it is the user's own cache folder, made and kept its
+/// owner's alone; elsewhere the temporary folder is the user's already.
+fn private_folder() -> anyhow::Result<std::path::PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let cache = std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+            .ok_or_else(|| anyhow::anyhow!("no folder of the user's own to fetch the update to"))?;
+        std::fs::create_dir_all(&cache)?;
+        let dir = cache.join("com.feryx.dsip-update");
+        // what an update before left; a link in its place goes, not what it points to
+        match std::fs::symlink_metadata(&dir) {
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(&dir)?,
+            Ok(_) => std::fs::remove_file(&dir)?,
+            Err(_) => {}
+        }
+        std::fs::DirBuilder::new().mode(0o700).create(&dir)?; // refused when it exists
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        Ok(dir)
+    }
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    Ok(std::env::temp_dir().join("dsip-update"))
 }
 
 /// Install the release fetched once this process has gone, and start the app again: the caller stops the app and

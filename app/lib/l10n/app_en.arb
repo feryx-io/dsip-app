@@ -79,6 +79,7 @@
   "callToHint": "did:dsip:… or did:web:…",
   "callButton": "Call",
   "callAnswer": "Answer",
+  "callAnswerVideo": "Answer with video",
   "callDecline": "Decline",
   "callHangUp": "Hang up",
   "callMute": "Mute",
@@ -86,6 +87,20 @@
   "callCalling": "Calling…",
   "callRingingThere": "Ringing…",
   "callRingingHere": "Incoming call",
+  "callRingingHereVideo": "Incoming video call",
+  "callLookingUp": "Looking them up…",
+  "keyNotFoundTitle": "{name}'s key was not found",
+  "@keyNotFoundTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "keyNotFoundBody": "The app could not find the key that hides who is calling whom. It may be found if you try again in a moment.\n\nIf you call without it, whoever runs the servers the call goes through can read your name, who you call and your network address. What you say and show stays encrypted.",
+  "callInClear": "Call without it",
+  "tryAgain": "Try again",
+  "callInClearNotice": "The servers this call went through could read who called whom. What you say and show is encrypted.",
   "callAnswered": "In call",
   "callAnsweredBy": "Answered by {by}",
   "@callAnsweredBy": {
@@ -996,6 +1011,27 @@
     }
   },
   "attachmentFetching": "Downloading…",
+  "attachmentFetch": "Download",
+  "attachmentWaits": "{size} at {host}",
+  "@attachmentWaits": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceExpires": "This device stops working on {date} unless your main device renews it. Open the app on your main device before then.",
+  "@deviceExpires": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceExpired": "This device is no longer part of your identity: it was not renewed in time. Add it again from your main device.",
   "attachmentOpen": "Open",
   "attachmentSave": "Save",
   "attachmentSaved": "Saved.",

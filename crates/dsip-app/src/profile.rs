@@ -86,7 +86,8 @@ pub(crate) fn load_cards(dir: &Path) -> BTreeMap<String, Kept> {
 /// `card`, as taken from a message, for a screen: its name, and its picture as a file in `dir`'s [`CARDS_DIR`],
 /// written when it is not there yet. The file is named by the picture's hash, so a changed picture is a new file.
 pub(crate) fn view(dir: &Path, card: &Value) -> Card {
-    let picture = card["picture"]["data"].as_str().and_then(dsip_core::b64::decode).and_then(|bytes| {
+    // one that says it is larger than a card's can be is left out: a screen would take its word
+    let picture = card["picture"]["data"].as_str().and_then(dsip_core::b64::decode).filter(|b| crate::pixels::card_showable(b)).and_then(|bytes| {
         let ext = extension(card["picture"]["content_type"].as_str().unwrap_or_default());
         let hash: String = Sha256::digest(&bytes).iter().take(12).map(|b| format!("{b:02x}")).collect();
         let path = dir.join(CARDS_DIR).join(format!("{hash}.{ext}"));
@@ -146,6 +147,10 @@ impl App {
             let max = dsip_core::profile_card::CARD_PICTURE_MAX_BYTES;
             if bytes.len() > max {
                 return Err(format!("the picture is {} bytes: a card carries at most {max}", bytes.len()));
+            }
+            // what the others would not show is refused here, where the user can choose another
+            if !crate::pixels::card_showable(&bytes) {
+                return Err(format!("the picture must be one of at most {0} by {0} pixels", crate::pixels::MAX_CARD_SIDE));
             }
             // a new name each time: a screen that cached the last one shows this one
             let hash: String = Sha256::digest(&bytes).iter().take(6).map(|b| format!("{b:02x}")).collect();
@@ -262,7 +267,7 @@ mod tests {
     fn a_card_is_viewed_with_its_picture_as_a_file_named_by_its_hash() {
         let dir = std::env::temp_dir().join(format!("dsip-app-cards-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let bytes = [0xff, 0xd8, 0xff, 1, 2, 3];
+        let bytes = [0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 64, 0, 64];
         let card = json!({"display_name": "Carol", "picture": {"content_type": "image/jpeg", "data": dsip_core::b64::encode(&bytes)}});
         let v = view(&dir, &card);
         assert_eq!(v.name.as_deref(), Some("Carol"));

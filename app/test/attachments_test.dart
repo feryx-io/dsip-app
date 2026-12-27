@@ -3,7 +3,9 @@
 
 import 'dart:io';
 
+import 'package:dsip_app/l10n/app_localizations.dart';
 import 'package:dsip_app/src/app.dart';
+import 'package:dsip_app/src/client/models.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/screens/attachments.dart';
 import 'package:dsip_app/src/settings.dart';
@@ -159,5 +161,38 @@ void main() {
     await tester.tap(find.byKey(const Key('attach')));
     await tester.pumpAndSettle();
     expect(client.commands.length, before, reason: 'nothing picked, nothing sent');
+  });
+
+  testWidgets('an attachment that waits says where it is and how large, and is fetched only when asked', (tester) async {
+    await open(tester);
+    const id = '01M6EKRTVG3C55DFMQ401G3MC7';
+    expect(find.text('70.0 MB at files.example.net'), findsOneWidget);
+    expect(client.commands.where((c) => c['command'] == 'fetch_file'), isEmpty);
+    await tester.ensureVisible(find.byKey(const Key('fetch-$id')));
+    await tester.tap(find.byKey(const Key('fetch-$id')));
+    await tester.pump();
+    expect(client.commands.last, {'command': 'fetch_file', 'conversation': group, 'id': id});
+    expect(find.byKey(const Key('fetch-$id')), findsNothing, reason: 'on its way');
+    // it could not be had: it waits again
+    client.push(fixture()['state'] as Map<String, dynamic>, m['file_waits'] as Map<String, dynamic>);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('fetch-$id')), findsOneWidget);
+  });
+
+  testWidgets('a picture is shown only when the core says it may be', (tester) async {
+    final file = File('${dir.path}/p.png')..writeAsBytesSync([0]);
+    MessageView picture(bool showable) => MessageView(
+      conversation: group, id: 'P', from: 'did:key:z6MkBob', mine: false, kind: 'image', sentAt: 1, name: 'p.png', path: file.path, showable: showable,
+    );
+    for (final showable in [false, true]) {
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: Strings.localizationsDelegates,
+        home: Scaffold(body: AttachmentView(key: ValueKey(showable), message: picture(showable), color: Colors.black)),
+      ));
+      expect(find.byType(Image), showable ? findsOneWidget : findsNothing);
+      expect(find.text('p.png'), findsWidgets);
+      tester.takeException();
+    }
   });
 }

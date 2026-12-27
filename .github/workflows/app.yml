@@ -175,7 +175,7 @@ jobs:
       # google-services.json holds); without them (a fork's pull request) the app builds with push off.
       - run: flutter build apk --release --target-platform android-arm,android-arm64,android-x64
         env:
-          DSIP_PUSH_GATEWAY: did:web:172-238-48-78.ip.linodeusercontent.com%3A8445
+          DSIP_PUSH_GATEWAY: did:web:push-dsip.feryx.io
           DSIP_FCM_APP_ID: ${{ secrets.DSIP_FCM_APP_ID }}
           DSIP_FCM_SENDER_ID: ${{ secrets.DSIP_FCM_SENDER_ID }}
           DSIP_FCM_API_KEY: ${{ secrets.DSIP_FCM_API_KEY }}

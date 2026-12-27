@@ -18,12 +18,13 @@
 //!
 //! Spec: none (infrastructure). §7.3 names the keys; where a device keeps them is its own.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use dsip_core::envelope::Envelope;
 use dsip_core::keys::KeyPair;
-use dsip_transport::identity::IdentityMeta;
+use dsip_transport::identity::{IdentityMeta, KeyAgreement};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -61,6 +62,15 @@ struct Seeds {
     key_agreement: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_agreement_delegation: Option<String>,
+    /// The secrets the key agreement key replaced, hex, the latest first: they open what was sealed to them (§7.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    key_agreement_retired: Vec<String>,
+    /// The revoked devices the key was made to exclude, each with its `revoked_at` (§7.3, spec-gap 236).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    key_agreement_withheld: BTreeMap<String, i64>,
+    /// The revoked devices the key is still to be replaced for (M§12.4, spec-gap 251).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    key_agreement_due: BTreeMap<String, i64>,
 }
 
 impl Seeds {
@@ -71,6 +81,9 @@ impl Seeds {
             device: id.device.secret_hex(),
             key_agreement: id.key_agreement.as_ref().map(|k| hex(&k.secret)),
             key_agreement_delegation: id.key_agreement.as_ref().map(|k| k.delegation.frame()),
+            key_agreement_retired: id.key_agreement.iter().flat_map(|k| &k.retired).map(|s| hex(s)).collect(),
+            key_agreement_withheld: id.key_agreement.as_ref().map(|k| k.withheld.clone()).unwrap_or_default(),
+            key_agreement_due: id.key_agreement.as_ref().map(|k| k.due.clone()).unwrap_or_default(),
         }
     }
 }
@@ -340,13 +353,46 @@ pub fn load_identity(dir: &Path) -> Result<dsip_phone::Identity, Error> {
         return Err(Error::Keys(format!("the stored device key is not {}'s", meta.device)));
     }
     let key_agreement = match (&seeds.key_agreement, &seeds.key_agreement_delegation) {
-        (Some(secret), Some(frame)) => Some(dsip_transport::identity::KeyAgreement {
+        (Some(secret), Some(frame)) => Some(KeyAgreement {
             secret: unhex(secret).ok_or_else(|| Error::Keys("the stored key agreement key is not a key".into()))?,
             delegation: Envelope::from_frame(frame).map_err(|e| Error::Keys(format!("the stored key agreement delegation: {e:?}")))?,
+            retired: seeds.key_agreement_retired.iter().map(|s| unhex(s)).collect::<Option<_>>()
+                .ok_or_else(|| Error::Keys("a stored key agreement key that was replaced is not a key".into()))?,
+            withheld: seeds.key_agreement_withheld.clone(),
+            due: seeds.key_agreement_due.clone(),
         }),
         _ => None,
     };
+    let key_agreement = later_of(key_agreement, left_in_file(dir)?);
     Ok(dsip_phone::Identity { dir: dir.to_path_buf(), controller, device, delegation, meta, key_agreement })
+}
+
+/// The key agreement key in the file dsip-rs writes one to, when there is one: a running phone replaces its key there
+/// first (`Phone::key_agreement`), and [`keep_key_agreement`] moves it into the store. An app that stopped in between
+/// finds it here.
+fn left_in_file(dir: &Path) -> Result<Option<KeyAgreement>, Error> {
+    match std::fs::read_to_string(dir.join(KEY_AGREEMENT_FILE)) {
+        Ok(text) => serde_json::from_str(&text).map(Some).map_err(|e| Error::Keys(format!("{KEY_AGREEMENT_FILE}: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Error::Keys(format!("{KEY_AGREEMENT_FILE}: {e}"))),
+    }
+}
+
+/// The one of the two whose delegation was issued later (§7.3 "A sender never goes back"); the file's when they are
+/// as old, since it holds at least what the store does.
+fn later_of(stored: Option<KeyAgreement>, file: Option<KeyAgreement>) -> Option<KeyAgreement> {
+    let issued = |k: &KeyAgreement| crate::messaging::issued_at(&k.delegation);
+    match (stored, file) {
+        (Some(s), Some(f)) => Some(if issued(&f) >= issued(&s) { f } else { s }),
+        (s, f) => f.or(s),
+    }
+}
+
+/// Keep `ka`, the key agreement key the running phone replaced its own with, where the identity's keys are ([`keep`]).
+pub(crate) fn keep_key_agreement(dir: &Path, ka: KeyAgreement) -> Result<(), Error> {
+    let mut id = load_identity(dir)?;
+    id.key_agreement = Some(ka);
+    keep(dir, &id)
 }
 
 /// The key files readable by their owner alone (Unix; dsip-rs writes them under the umask).
@@ -372,8 +418,11 @@ pub fn secure_identity(dir: &Path) -> Result<bool, Error> {
         return Ok(false);
     }
     if !in_files(dir) {
-        // moved already: they must be there
-        load_identity(dir)?;
+        // moved already: they must be there, and a key agreement key left in its file since goes to them
+        let id = load_identity(dir)?;
+        if dir.join(KEY_AGREEMENT_FILE).exists() {
+            keep(dir, &id)?;
+        }
         return Ok(true);
     }
     let id = dsip_phone::Identity::load(dir)?;

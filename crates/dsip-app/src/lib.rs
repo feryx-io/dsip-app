@@ -29,6 +29,7 @@ pub mod control;
 pub mod keys;
 pub mod messaging;
 pub mod pairing;
+mod pixels;
 pub mod profile;
 pub mod servers;
 pub mod video;
@@ -52,7 +53,7 @@ pub use messaging::MessagingConfig;
 pub use settings::{init_identity, Mailbox, Settings};
 pub use wake::WakeConfig;
 pub use state::{
-    Audio as AudioState, AudioDevice, CallEncryption, CallPictures, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, Introduced, Me,
+    Audio as AudioState, AudioDevice, CallEncryption, CallPictures, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, FileWaits, Introduced, Me,
     MessageView, Messaging, PresenceState, PresenceView, Profile, Push, RecordingView, Registration, RequestView, State, Voice,
 };
 
@@ -216,10 +217,46 @@ impl Config {
 
 /// What a call's task is asked to do.
 enum Action {
-    Accept,
+    Accept { video: bool },
     Decline,
     HangUp,
     AddVideo,
+}
+
+/// A call as its task holds it: one ringing here can still be answered, with this side's camera or without.
+enum Held {
+    Call(dsip_phone::Call),
+    Ringing(dsip_phone::IncomingCall),
+}
+
+impl Held {
+    fn accept(self, video: bool) -> Held {
+        Held::Call(match self {
+            Held::Ringing(c) if video => c.accept_with_video(),
+            Held::Ringing(c) => c.accept(),
+            Held::Call(c) => c, // answered already, or placed here: nothing to answer
+        })
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = dsip_phone::Call;
+
+    fn deref(&self) -> &dsip_phone::Call {
+        match self {
+            Held::Call(c) => c,
+            Held::Ringing(c) => &c.call,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Held {
+    fn deref_mut(&mut self) -> &mut dsip_phone::Call {
+        match self {
+            Held::Call(c) => c,
+            Held::Ringing(c) => &mut c.call,
+        }
+    }
 }
 
 /// The app's hold on one call.
@@ -291,17 +328,19 @@ impl App {
             display_name: cfg.identity.meta.display_name.clone(),
         };
         let identity_dir = cfg.identity.dir.clone();
+        owners_alone(&identity_dir);
         // the relay-only hint, when no messaging thread publishes one with the mailbox
         let relay_hint = match (&cfg.hints, cfg.messaging.is_none()) {
-            (Some(h), true) => Some((
-                h.clone(),
-                cfg.identity.device.clone(),
-                cfg.identity.delegation.clone(),
-                cfg.identity.key_agreement.as_ref().map(|k| k.delegation.clone()),
-            )),
+            (Some(h), true) => Some((h.clone(), cfg.identity.device.clone())),
             _ => None,
         };
-        let mut b = dsip_phone::Phone::builder().identity(cfg.identity).relay(&cfg.relay).answer(dsip_phone::AnswerPolicy::Ring);
+        let mut b = dsip_phone::Phone::builder().identity(cfg.identity).relay(&cfg.relay).answer(dsip_phone::AnswerPolicy::Ring)
+            // Impl: for the time apps before 0.12.0 are in use. Their delegations last a year (§7.4 "Lifetime"), and they
+            // refuse an invite that presents a grant (W§5.1 "Whose call"): the phone names its grant by id only.
+            .delegation_lifetime(dsip_phone::DelegationLifetime::Optional)
+            .grant_claims(dsip_phone::GrantClaims::Omitted)
+            // video the far end adds is shown without a question, as before; this side's camera stays off
+            .added_media(dsip_phone::AddedMedia::Receive);
         if let Some(t) = cfg.tls {
             b = b.tls(t);
         }
@@ -391,22 +430,23 @@ impl App {
         if let Some(w) = cfg.wake {
             let _ = app.inner.wake.set(wake::spawn(app.clone(), w, &identity_dir));
         }
-        if let Some((hints, device, delegation, key_agreement)) = relay_hint {
+        if let Some((hints, device)) = relay_hint {
             let (identity, mut stopped) = (app.state().me.identity, app.inner.stopped.subscribe());
             let (phone, schedule_dir) = (app.clone(), identity_dir.clone());
             tokio::spawn(async move {
                 let phone = &phone.inner.phone;
-                let mut last_seq = 0i64;
+                // §7.3, §7.4: what the hint's credential bundle says is the phone's, as it is now
+                let (mut delegations, mut keys) = (phone.delegation(), phone.key_agreement());
                 loop {
                     let now = dsip_transport::now_s();
-                    let seq = now.max(last_seq + 1);
-                    last_seq = seq;
+                    let delegation = delegations.borrow_and_update().clone();
+                    let key_agreement = keys.borrow_and_update().as_ref().map(|k| k.delegation.clone());
                     let endpoints = dsip_transport::hints::endpoints(Some(&relay), None);
                     // with the identity's key agreement delegation: senders seal to its key (§7.3, spec-gap 179)
-                    let hint = dsip_transport::hints::reachability_with(&identity, &device, &delegation, &endpoints, seq, now, messaging::HINT_TTL_S,
+                    let hint = dsip_transport::hints::reachability_with(&identity, &device, &delegation, &endpoints, now, messaging::HINT_TTL_S,
                                                                          key_agreement.as_ref());
                     for (node, r) in hints.publish(&hint).await {
-                        tracing::info!("hint seq {seq} → {node}: {r:?}");
+                        tracing::info!("hint {now} → {node}: {r:?}");
                     }
                     // W§4.5: with no mailbox to leave them with, the hints of the days to come are left with the relay,
                     // for while this device sleeps: once a day, and at once when what they would say has changed
@@ -427,13 +467,34 @@ impl App {
                             }
                         }
                     }
-                    tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs(messaging::HINT_REFRESH_S)) => {}
+                    let changed = tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(messaging::HINT_REFRESH_S)) => false,
+                        Ok(()) = delegations.changed() => true,
+                        Ok(()) = keys.changed() => true,
                         _ = stopped.wait_for(|s| *s) => return,
+                    };
+                    if changed {
+                        // a hint that replaces another is issued later: `seq` is its `issued_at`, in seconds
+                        tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                 }
             });
         }
+        // §7.3: the key agreement key, when the phone replaces it or takes another device's, kept where the keys are
+        let (mut keys, mut stopped, dir) = (app.inner.phone.key_agreement(), app.inner.stopped.subscribe(), identity_dir.clone());
+        tokio::spawn(async move {
+            keys.mark_unchanged();
+            loop {
+                tokio::select! {
+                    changed = keys.changed() => if changed.is_err() { return },
+                    _ = stopped.wait_for(|s| *s) => return,
+                }
+                let now = keys.borrow_and_update().clone();
+                if let Some(Err(e)) = now.map(|ka| keys::keep_key_agreement(&dir, ka)) {
+                    tracing::warn!("keys: the new key agreement key stays in its file: {e}");
+                }
+            }
+        });
         // the followed identities' presence, as the phone shows it, into the state
         let (a, mut shown, mut stopped) = (app.clone(), app.inner.phone.presence(), app.inner.stopped.subscribe());
         tokio::spawn(async move {
@@ -491,10 +552,16 @@ impl App {
                 // none without `dsip.invite`, and gives its phone no other allow list).
                 if first_contact && !a.inner.phone.granted().await.unwrap_or_default().contains(&inc.from) {
                     tracing::info!("a call from {} is refused: no grant of ours admits it (policy.first-contact-required)", inc.from);
+                    // a push may have had the system ring for it already
+                    a.publish(Change::CallRefused { session: inc.call.session().to_string() });
                     continue;
                 }
                 tracing::info!("incoming call from {}", inc.from);
-                a.track(inc.call, Direction::Incoming, inc.from, inc.display_name);
+                let (video, from, name) = (inc.video(), inc.from.clone(), inc.display_name.clone());
+                let id = a.track(Held::Ringing(inc), Direction::Incoming, from, name);
+                if video {
+                    a.update(id, |v| v.video_offered = true);
+                }
             }
         });
         Ok(app)
@@ -509,6 +576,20 @@ impl App {
     /// ([`broadcast::error::RecvError::Lagged`]) and should read the [`State`] again.
     pub fn subscribe(&self) -> broadcast::Receiver<Change> {
         self.inner.changes.subscribe()
+    }
+
+    /// Hold the key records of identities (§7.2, unpadded base64url) that reached this device some other way than their
+    /// hints or an introduction: what is sent to them can be sealed from then on (§10.4). A record counts only for the
+    /// DID it hashes to, whoever gave it.
+    pub fn hold_key_records(&self, records: Vec<String>) {
+        self.inner.phone.hold_key_records(records);
+    }
+
+    /// Hold an identity's key agreement delegation (its envelope as JSON) that reached this device some other way than
+    /// its hint: what is sealed to the identity then opens on each of its devices, not only on the one with its
+    /// identity key (§7.3, §10.4 rule 3). It is held when it verifies as the identity's own, its key record held first.
+    pub fn hold_key_agreement(&self, credential: serde_json::Value) {
+        self.inner.phone.hold_key_agreement(credential);
     }
 
     /// With the tone host ([`HostKind::Tone`]): how many frames reached the speaker, and their peak level (0–1).
@@ -533,20 +614,21 @@ impl App {
             Command::State => Response::State { state: Box::new(self.state()) },
             Command::Call { to, video } => {
                 let video = video && self.inner.video.is_some();
-                match if video { self.inner.phone.video_call(&to).await } else { self.inner.phone.call(&to).await } {
-                    Ok(call) => {
-                        let id = self.track(call, Direction::Outgoing, to, None);
-                        if video {
-                            self.inner.placed_video.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
-                        }
-                        Response::Call { call: id }
-                    }
-                    Err(e) => Response::error(e.to_string()),
-                }
+                let placed = if video { self.inner.phone.video_call(&to).await } else { self.inner.phone.call(&to).await };
+                self.placed(placed, to, video)
+            }
+            Command::CallInClear { to, video } => {
+                let video = video && self.inner.video.is_some();
+                let placed = self.inner.phone.call_in_clear(&to, video).await;
+                self.placed(placed, to, video)
             }
             Command::Camera { call, on } => self.camera(call, on),
             Command::AddVideo { call } => self.add_video(call),
-            Command::Answer { call } => self.act(call, Pick::Ringing, Action::Accept),
+            Command::Answer { call } => self.act(call, Pick::Ringing, Action::Accept { video: false }),
+            Command::AnswerVideo { call } => {
+                let video = self.inner.video.is_some();
+                self.act(call, Pick::Ringing, Action::Accept { video })
+            }
             Command::Decline { call } => self.act(call, Pick::Ringing, Action::Decline),
             Command::Hangup { call } => self.act(call, Pick::Latest, Action::HangUp),
             Command::Mute { call } => self.mute(call, true),
@@ -665,6 +747,7 @@ impl App {
                 Response::Ok
             }
             Command::VoicemailOffer { to, reason } => self.ask(|reply| messaging::Req::VoicemailOffer { to, reason, reply }).await,
+            Command::FetchFile { conversation, id } => self.ask(|reply| messaging::Req::FetchFile { conversation, id, reply }).await,
             Command::Thread { conversation } => self.ask(|reply| messaging::Req::Thread { conversation, reply }).await,
             Command::CreateGroup { members } => self.ask(|reply| messaging::Req::CreateGroup { members, reply }).await,
             Command::AddMember { conversation, identity } => {
@@ -729,6 +812,10 @@ impl App {
                 // What was shared with them is withdrawn, and so is the standing yes an introduction of ours to
                 // them stood for: a request of theirs is the user's to accept from now on, not the app's.
                 self.forget_introduced(&identity);
+                // and one still waiting for their mailbox is not deposited any more
+                if let Some(m) = self.inner.messaging.get() {
+                    let _ = m.send(messaging::Req::Withdraw { identity });
+                }
                 self.show_sharing().await;
                 match r {
                     Ok(count) => Response::Revoked { count },
@@ -857,6 +944,11 @@ impl App {
     fn save_names(&self) {
         let path = self.inner.names_file.lock().unwrap_or_else(|e| e.into_inner());
         save_json(&path, &self.state().names);
+    }
+
+    /// Whether `did` is one of the user's contacts: they have a name here.
+    pub(crate) fn knows(&self, did: &str) -> bool {
+        self.inner.state.lock().unwrap_or_else(|e| e.into_inner()).names.contains_key(did)
     }
 
     /// Make `did` a contact, named `offered` (else its DID, shortened), unless it has a name already; the shortened DID
@@ -1053,12 +1145,12 @@ impl App {
 
     /// Change the messaging state with `f` and publish it.
     pub(crate) fn set_messaging(&self, f: impl FnOnce(&mut Messaging)) {
-        let (mailbox, connected, admission) = {
+        let (mailbox, connected, admission, device_expires) = {
             let mut s = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             f(&mut s.messaging);
-            (s.messaging.mailbox.clone(), s.messaging.connected, s.messaging.admission.clone())
+            (s.messaging.mailbox.clone(), s.messaging.connected, s.messaging.admission.clone(), s.messaging.device_expires)
         };
-        let _ = self.inner.changes.send(Change::Messaging { mailbox, connected, admission });
+        let _ = self.inner.changes.send(Change::Messaging { mailbox, connected, admission, device_expires });
     }
 
     fn act(&self, call: Option<u64>, pick: Pick, action: Action) -> Response {
@@ -1095,8 +1187,23 @@ impl App {
         }
     }
 
+    /// What placing a call to `to` came to.
+    fn placed(&self, placed: dsip_phone::Result<dsip_phone::Call>, to: String, video: bool) -> Response {
+        match placed {
+            Ok(call) => {
+                let id = self.track(Held::Call(call), Direction::Outgoing, to, None);
+                if video {
+                    self.inner.placed_video.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+                }
+                Response::Call { call: id }
+            }
+            Err(dsip_phone::Error::KeyNotFound(to)) => Response::KeyNotFound { to },
+            Err(e) => Response::error(e.to_string()),
+        }
+    }
+
     /// Follow `call`: add it to the state, then publish its every change until it ends. Returns its id.
-    fn track(&self, mut call: dsip_phone::Call, direction: Direction, peer: String, peer_name: Option<String>) -> u64 {
+    fn track(&self, mut call: Held, direction: Direction, peer: String, peer_name: Option<String>) -> u64 {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (actions, mut rx) = mpsc::unbounded_channel();
         let muted = Arc::new(AtomicBool::new(false));
@@ -1118,6 +1225,8 @@ impl App {
             video: false,
             camera: false,
             far_video: false,
+            video_offered: false,
+            in_clear: false,
             camera_wanted: false,
             video_asked: false,
             video_refused: false,
@@ -1127,6 +1236,8 @@ impl App {
         let app = self.clone();
         tokio::spawn(async move {
             let mut poll = tokio::time::interval(Duration::from_millis(250));
+            // §10.4 "Who seals": whether what went out for it was sealed
+            let bodies = call.bodies_sealed();
             let mut ticks: u64 = 0;
             // the sound's last counts, a second apart, and whether they were the call's (not the ringback's); the stage stalled
             let mut counted: (bool, std::collections::VecDeque<CallSound>) = (false, std::collections::VecDeque::new());
@@ -1141,10 +1252,8 @@ impl App {
             let mut was_answered = false;
             // when it was answered, for how long it was up
             let mut answered_at: Option<std::time::Instant> = None;
-            // whether the call was audio only when it got its devices, and whether this side then asked for video: the
-            // camera goes on with video this side chose, and stays off with video the far end added
-            let mut began_audio_only: Option<bool> = None;
-            let mut asked_video = false;
+            // whether the camera was turned on for the video this side chose
+            let mut camera_begun = false;
             // a call ringing here rings on the speaker, where the system does not ring for it, until it is answered,
             // declined or gone
             let rings = |state: &CallState| app.inner.ring.load(Ordering::Relaxed) && direction == Direction::Incoming && *state == CallState::Ringing;
@@ -1207,11 +1316,10 @@ impl App {
                         }
                     }
                     action = rx.recv() => match action {
-                        Some(Action::Accept) => call.command(dsip_endpoint::CallCommand::Accept { session: call.session().to_string() }),
+                        Some(Action::Accept { video }) => call = call.accept(video),
                         Some(Action::Decline) => call.command(dsip_endpoint::CallCommand::Decline { session: call.session().to_string() }),
                         Some(Action::HangUp) | None => call.hang_up(),
                         Some(Action::AddVideo) => {
-                            asked_video = true;
                             call.add_video();
                             app.update(id, |v| { v.video_asked = true; v.video_refused = false; });
                         }
@@ -1228,20 +1336,20 @@ impl App {
                         // a video call's camera and picture, once it has the devices (what the answer accepted is known
                         // only then, B§2.1)
                         let video = call.video();
-                        if has_audio {
-                            began_audio_only.get_or_insert(!video);
-                        }
-                        let camera_wanted = video && (asked_video || began_audio_only != Some(true));
+                        // the camera goes on with video this side chose, and stays off with video it only receives
+                        let camera_wanted = video && call.sends_video();
+                        let in_clear = *bodies.borrow() == Some(false);
                         if let Some(v) = &app.inner.video {
                             if has_audio && video && !has_video {
                                 has_video = true;
                                 if let Err(e) = v.show(id) {
                                     tracing::warn!("call {id}: its video not shown: {e}");
                                 }
-                                if camera_wanted {
-                                    if let Err(e) = v.send(id) {
-                                        tracing::warn!("call {id}: no camera: {e}");
-                                    }
+                            }
+                            if has_video && camera_wanted && !camera_begun {
+                                camera_begun = true;
+                                if let Err(e) = v.send(id) {
+                                    tracing::warn!("call {id}: no camera: {e}");
                                 }
                             }
                         }
@@ -1302,7 +1410,7 @@ impl App {
                         };
                         let differs = app.inner.state.lock().unwrap_or_else(|e| e.into_inner()).calls.get(&id)
                             .is_some_and(|v| v.media != media || v.pq_media != pq_media || v.encryption != encryption || v.error != err || v.video != video || v.camera != camera || v.far_video != far_video
-                                || v.camera_wanted != camera_wanted || v.video_asked != video_asked || v.video_refused != video_refused
+                                || v.in_clear != in_clear || v.camera_wanted != camera_wanted || v.video_asked != video_asked || v.video_refused != video_refused
                                 || sound.as_ref().is_some_and(|s| v.sound.as_ref() != Some(s))
                                 || pictures.as_ref().is_some_and(|p| v.pictures.as_ref() != Some(p)));
                         if differs {
@@ -1313,6 +1421,7 @@ impl App {
                                 v.video = video;
                                 v.camera = camera;
                                 v.far_video = far_video;
+                                v.in_clear = in_clear;
                                 v.camera_wanted = camera_wanted;
                                 v.video_asked = video_asked;
                                 v.video_refused = video_refused;
@@ -1352,8 +1461,21 @@ impl App {
     fn camera(&self, call: Option<u64>, on: bool) -> Response {
         let Some(v) = &self.inner.video else { return Response::error("this app has no video") };
         let Some(id) = call.or_else(|| v.showing()) else { return Response::error("no video call") };
-        if !self.state().calls.get(&id).is_some_and(|c| c.video) {
-            return Response::error(format!("call {id} is not a video call"));
+        match self.state().calls.get(&id) {
+            Some(c) if !c.video => return Response::error(format!("call {id} is not a video call")),
+            None => return Response::error(format!("no call {id}")),
+            // video this side only receives so far: the far end is asked to take ours (§12.8), and the camera goes on
+            // once it has
+            Some(c) if on && !c.camera_wanted => {
+                if c.video_asked {
+                    return Response::Ok; // asked already, not answered yet
+                }
+                return match self.act(Some(id), Pick::Latest, Action::AddVideo) {
+                    Response::Call { .. } => Response::Ok,
+                    other => other,
+                };
+            }
+            Some(_) => {}
         }
         let r = if on { v.send(id) } else { v.stop_sending(); Ok(()) };
         match r {
@@ -1438,6 +1560,33 @@ pub(crate) fn short_did(did: &str) -> String {
     format!("{method}:{head}…{tail}")
 }
 
+/// Make the folder `dir` and what is in it its owner's alone: contacts, messages and their keys are kept there, and an
+/// install from before this version made it readable to everyone on the machine. Links are left as they are.
+///
+/// Impl: Unix; elsewhere the user's own folders are theirs by the system's rules. A file made in it later is under the
+/// folder's protection, whatever its own mode.
+pub(crate) fn owners_alone(dir: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let set = |path: &std::path::Path, mode| {
+            if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)) {
+                tracing::warn!("{} stays readable to others: {e}", path.display());
+            }
+        };
+        set(dir, 0o700);
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => owners_alone(&entry.path()),
+                Ok(t) if t.is_file() => set(&entry.path(), 0o600),
+                _ => {}
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
 /// Write `value` to `path` whole, then rename it over the file, so a crash leaves the old one or the new one.
 fn save_json(path: &std::path::Path, value: &impl serde::Serialize) {
     let tmp = path.with_extension("json.tmp");
@@ -1468,6 +1617,27 @@ fn view_state(s: dsip_phone::CallState) -> CallState {
 #[cfg(test)]
 mod tests {
     use super::short_did;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_open_to_others_is_closed() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("dsip-app-owners-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (inside, outside) = (dir.join("identity"), dir.join("outside"));
+        std::fs::create_dir_all(inside.join("media")).unwrap();
+        for f in [inside.join("names.json"), inside.join("media/a.ogg"), outside.clone()] {
+            std::fs::write(&f, "x").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        symlink(&outside, inside.join("link")).unwrap();
+        super::owners_alone(&inside);
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&inside), mode(&inside.join("media"))), (0o700, 0o700));
+        assert_eq!((mode(&inside.join("names.json")), mode(&inside.join("media/a.ogg"))), (0o600, 0o600));
+        assert_eq!(mode(&outside), 0o644, "what a link points to is not ours to change");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_contact_named_by_its_did_is_named_short() {

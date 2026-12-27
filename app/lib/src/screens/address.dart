@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../client/models.dart';
 import '../controller.dart';
 import 'invite.dart';
 
@@ -20,11 +23,58 @@ Future<Uint8List?> Function() pickPicture = () async {
   return file?.readAsBytes();
 };
 
-/// Call [to], with video when [video] (asking for the camera first on a phone). The command's response.
-Future<Map<String, dynamic>> placeCall(Controller controller, String to, {bool video = false}) async {
+/// Call [to], with video when [video] (asking for the camera first on a phone). When the key the call would be sealed to
+/// is not found, the user is asked what to do; nothing is chosen for them, and the choice is for this call alone. The
+/// last command's response.
+Future<Map<String, dynamic>> placeCall(BuildContext context, Controller controller, String to, {bool video = false}) async {
+  final s = Strings.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
   if (video) await controller.mobile?.requestCamera();
   // an invitation link pasted where the call is placed is the identity it names
-  return controller.run({'command': 'call', 'to': identityIn(to), if (video) 'video': true});
+  final did = identityIn(to);
+  // looking someone up takes seconds when what answers is slow or away: said, once it is more than a moment
+  Future<Map<String, dynamic>> run(String command) async {
+    final said = Timer(const Duration(milliseconds: 800), () {
+      messenger?.showSnackBar(SnackBar(content: Text(s.callLookingUp), duration: const Duration(seconds: 20)));
+    });
+    try {
+      return await controller.run({'command': command, 'to': did, if (video) 'video': true});
+    } finally {
+      if (said.isActive) {
+        said.cancel();
+      } else {
+        messenger?.hideCurrentSnackBar();
+      }
+    }
+  }
+
+  var r = await run('call');
+  while (r['response'] == 'key_not_found') {
+    if (!context.mounted) return r;
+    final choice = await _askKeyNotFound(context, controller.state?.nameOf(did) ?? shortDid(did));
+    if (choice == null) return r;
+    r = await run(choice);
+  }
+  return r;
+}
+
+/// The key of [name] was not found: `call` to try again, `call_in_clear` to call all the same, null to give up.
+Future<String?> _askKeyNotFound(BuildContext context, String name) {
+  final s = Strings.of(context);
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      key: const Key('key-not-found'),
+      title: Text(s.keyNotFoundTitle(name)),
+      content: Text(s.keyNotFoundBody),
+      scrollable: true,
+      actions: [
+        TextButton(key: const Key('call-in-clear'), onPressed: () => Navigator.pop(context, 'call_in_clear'), child: Text(s.callInClear)),
+        TextButton(key: const Key('call-again'), onPressed: () => Navigator.pop(context, 'call'), child: Text(s.tryAgain)),
+        FilledButton(key: const Key('call-cancel'), autofocus: true, onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
+      ],
+    ),
+  );
 }
 
 /// Whether the window has room for a video button beside the call button in a list's row; a phone's width keeps it

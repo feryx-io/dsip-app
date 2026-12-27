@@ -50,6 +50,7 @@
         },
         "video": true,
         "camera": true,
+        "in_clear": true,
         "camera_wanted": true,
         "far_video": true
       },
@@ -63,7 +64,8 @@
           "state": "ringing"
         },
         "muted": false,
-        "media": false
+        "media": false,
+        "video_offered": true
       }
     ],
     "audio": {
@@ -81,6 +83,7 @@
     "messaging": {
       "mailbox": "did:key:z6MkMailbox",
       "connected": true,
+      "device_expires": 1796000000,
       "conversations": [
         {
           "group": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
@@ -179,7 +182,8 @@
         "state": "ringing"
       },
       "muted": false,
-      "media": false
+      "media": false,
+      "video_offered": true
     }
   }
 }

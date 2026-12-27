@@ -28,7 +28,10 @@ sit on:
   identity directory) and followed again when the app starts.
 - **Files:** a file or picture is sealed with a fresh key, uploaded to your mailbox and sent as an `image` or `file`
   (M§8.2, M§8.4). The receiving app fetches it, checks it and decrypts it into its media folder, to open or save.
-  `dsip-app send-file <to> <path>` does the same from the CLI.
+  `dsip-app send-file <to> <path>` does the same from the CLI. One larger than the app fetches by itself, or kept by a
+  host this device does not use, waits: the message says where it is and how large, and it is fetched when you ask
+  (`dsip-app fetch-file <group id> <message id>`). A picture is shown in the conversation when its header says a size
+  a screen can take; others are files to open or save.
 - **Contacts and history:** the names you give identities are the app's address book (`names.json` in the identity
   directory, never sent). Whoever accepts your introduction, and whoever you accept, is added to it. Ended calls are
   kept (`calls.json`, the latest 200), and so are the introductions you sent (`introductions.json`). A call, a
@@ -128,7 +131,12 @@ The app's first run does the same with one Server field (`feryx.io` unless chang
 what it picked; "Enter the relay and mailbox yourself" there takes addresses instead. An operator adds a relay or
 mailbox to the lists, and new devices start using it, with no app release.
 
-On Bob's side, `dsip-app answer` takes the call that rings. `--audio tone` uses a test tone instead of the
+A call is sealed to a key the other identity publishes, so who runs the servers on the way does not read who calls
+whom. When that key is not found nothing is sent, and the app asks: try again, or call without it, for that call alone
+(`dsip-app call --in-clear`); the call then says so for as long as it lasts.
+
+On Bob's side, `dsip-app answer` takes the call that rings, a video call too, with his camera off; `--video` answers
+with it. `--audio tone` uses a test tone instead of the
 microphone (headless machines); `--audio none` signals calls with no sound. `--ca relay.pem` trusts a relay's
 self-signed certificate. `--input` and `--output` pick the microphone and speaker at the start (the system's default
 otherwise; a device gone since leaves the default).

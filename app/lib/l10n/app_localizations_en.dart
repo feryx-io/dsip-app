@@ -195,6 +195,9 @@ class StringsEn extends Strings {
   String get callAnswer => 'Answer';
 
   @override
+  String get callAnswerVideo => 'Answer with video';
+
+  @override
   String get callDecline => 'Decline';
 
   @override
@@ -214,6 +217,31 @@ class StringsEn extends Strings {
 
   @override
   String get callRingingHere => 'Incoming call';
+
+  @override
+  String get callRingingHereVideo => 'Incoming video call';
+
+  @override
+  String get callLookingUp => 'Looking them up…';
+
+  @override
+  String keyNotFoundTitle(String name) {
+    return '$name\'s key was not found';
+  }
+
+  @override
+  String get keyNotFoundBody =>
+      'The app could not find the key that hides who is calling whom. It may be found if you try again in a moment.\n\nIf you call without it, whoever runs the servers the call goes through can read your name, who you call and your network address. What you say and show stays encrypted.';
+
+  @override
+  String get callInClear => 'Call without it';
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
+  String get callInClearNotice =>
+      'The servers this call went through could read who called whom. What you say and show is encrypted.';
 
   @override
   String get callAnswered => 'In call';
@@ -1340,6 +1368,23 @@ class StringsEn extends Strings {
   String get attachmentFetching => 'Downloading…';
 
   @override
+  String get attachmentFetch => 'Download';
+
+  @override
+  String attachmentWaits(String size, String host) {
+    return '$size at $host';
+  }
+
+  @override
+  String deviceExpires(String date) {
+    return 'This device stops working on $date unless your main device renews it. Open the app on your main device before then.';
+  }
+
+  @override
+  String get deviceExpired =>
+      'This device is no longer part of your identity: it was not renewed in time. Add it again from your main device.';
+
+  @override
   String get attachmentOpen => 'Open';
 
   @override
@@ -1644,6 +1689,9 @@ class StringsEnXa extends StringsEn {
   String get callAnswer => '[Àñšŵéŕ o]';
 
   @override
+  String get callAnswerVideo => '[Àñšŵéŕ ŵíţĥ ṽíđéó one ]';
+
+  @override
   String get callDecline => '[Đéçĺíñé o]';
 
   @override
@@ -1663,6 +1711,31 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get callRingingHere => '[Íñçóɱíñĝ çàĺĺ one]';
+
+  @override
+  String get callRingingHereVideo => '[Íñçóɱíñĝ ṽíđéó çàĺĺ one ]';
+
+  @override
+  String get callLookingUp => '[Ĺóóķíñĝ ţĥéɱ úþ… one]';
+
+  @override
+  String keyNotFoundTitle(String name) {
+    return '[$name\'š ķéý ŵàš ñóţ ƒóúñđ one t]';
+  }
+
+  @override
+  String get keyNotFoundBody =>
+      '[Ţĥé àþþ çóúĺđ ñóţ ƒíñđ ţĥé ķéý ţĥàţ ĥíđéš ŵĥó íš çàĺĺíñĝ ŵĥóɱ. Íţ ɱàý ƀé ƒóúñđ íƒ ýóú ţŕý àĝàíñ íñ à ɱóɱéñţ.\n\nÍƒ ýóú çàĺĺ ŵíţĥóúţ íţ, ŵĥóéṽéŕ ŕúñš ţĥé šéŕṽéŕš ţĥé çàĺĺ ĝóéš ţĥŕóúĝĥ çàñ ŕéàđ ýóúŕ ñàɱé, ŵĥó ýóú çàĺĺ àñđ ýóúŕ ñéţŵóŕķ àđđŕéšš. Ŵĥàţ ýóú šàý àñđ šĥóŵ šţàýš éñçŕýþţéđ. one two three four five six seven eight nine ten]';
+
+  @override
+  String get callInClear => '[Çàĺĺ ŵíţĥóúţ íţ one]';
+
+  @override
+  String get tryAgain => '[Ţŕý àĝàíñ o]';
+
+  @override
+  String get callInClearNotice =>
+      '[Ţĥé šéŕṽéŕš ţĥíš çàĺĺ ŵéñţ ţĥŕóúĝĥ çóúĺđ ŕéàđ ŵĥó çàĺĺéđ ŵĥóɱ. Ŵĥàţ ýóú šàý àñđ šĥóŵ íš éñçŕýþţéđ. one two three four five s]';
 
   @override
   String get callAnswered => '[Íñ çàĺĺ o]';
@@ -2797,6 +2870,23 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get attachmentFetching => '[Đóŵñĺóàđíñĝ… on]';
+
+  @override
+  String get attachmentFetch => '[Đóŵñĺóàđ o]';
+
+  @override
+  String attachmentWaits(String size, String host) {
+    return '[$size àţ $host on]';
+  }
+
+  @override
+  String deviceExpires(String date) {
+    return '[Ţĥíš đéṽíçé šţóþš ŵóŕķíñĝ óñ $date úñĺéšš ýóúŕ ɱàíñ đéṽíçé ŕéñéŵš íţ. Óþéñ ţĥé àþþ óñ ýóúŕ ɱàíñ đéṽíçé ƀéƒóŕé ţĥéñ. one two three four five six s]';
+  }
+
+  @override
+  String get deviceExpired =>
+      '[Ţĥíš đéṽíçé íš ñó ĺóñĝéŕ þàŕţ óƒ ýóúŕ íđéñţíţý: íţ ŵàš ñóţ ŕéñéŵéđ íñ ţíɱé. Àđđ íţ àĝàíñ ƒŕóɱ ýóúŕ ɱàíñ đéṽíçé. one two three four five six ]';
 
   @override
   String get attachmentOpen => '[Óþéñ ]';
