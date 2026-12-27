@@ -4,13 +4,14 @@
 //! again.
 
 use dsip_app::{
-    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, FileWaits, Introduced, Me, MessageView,
+    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, DeviceView, Direction, FileWaits, Introduced, Me, MessageView,
     PresenceView, Profile, RequestView, Mailbox, Response, Settings, State,
 };
 
 fn state() -> State {
     let mut s = State {
-        me: Me { identity: "did:key:z6MkAlice".into(), device: "did:key:z6MkAliceLaptop".into(), display_name: "Alice".into() },
+        me: Me { identity: "did:key:z6MkAlice".into(), device: "did:key:z6MkAliceLaptop".into(), display_name: "Alice".into(), holds_key: true },
+        devices: vec![DeviceView { device: "did:key:z6MkAlicePhone".into(), name: Some("Alice's phone".into()), check: "z6mk-alic-epho".into(), added_at: 1_790_000_000 }],
         relay: "wss://relay.example.com:8443/dsip".into(),
         audio: AudioState {
             host: "system".into(),
@@ -66,7 +67,7 @@ fn state() -> State {
     ] {
         s.apply(&Change::CallAdded { call: c });
     }
-    s.apply(&Change::Messaging { mailbox: Some("did:key:z6MkMailbox".into()), connected: true, admission: None, device_expires: Some(1_796_000_000) });
+    s.apply(&Change::Messaging { mailbox: Some("did:key:z6MkMailbox".into()), connected: true, admission: None, device_expires: Some(1_796_000_000), device_removed: false });
     s.apply(&Change::Conversations {
         conversations: vec![ConversationView {
             group: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(),

@@ -75,6 +75,9 @@ enum Cmd {
         /// The new device's identity folder (without one yet).
         #[arg(long)]
         identity: PathBuf,
+        /// What this device is called in the identity's list of its devices.
+        #[arg(long)]
+        name: Option<String>,
         /// Join whichever identity the welcome code is from, without asking.
         #[arg(long)]
         yes: bool,
@@ -455,8 +458,8 @@ async fn main() -> Result<ExitCode> {
             }
             return Ok(ExitCode::SUCCESS);
         }
-        Cmd::Join { identity, yes } => {
-            let (code, check) = dsip_app::pairing::start(&identity).context("starting to join")?;
+        Cmd::Join { identity, yes, name } => {
+            let (code, check) = dsip_app::pairing::start(&identity, name.as_deref().unwrap_or("dsip-app")).context("starting to join")?;
             println!("join code: {code}\ncheck: {check} (the other device shows the same)");
             let handoff = dsip_app::pairing::Handoff::listen(&identity)
                 .map_err(|e| eprintln!("not listening for the welcome code: {e}"))

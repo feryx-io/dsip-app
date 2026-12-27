@@ -82,7 +82,13 @@ class FakeClient implements Client {
   final welcomed = <String>[];
 
   @override
-  Future<(String, String)> pairingStart(String dir) async => ('DSIPJ3-AAAAA-BBBBB', 'QX7K-2DSA');
+  Future<(String, String)> pairingStart(String dir, String name) async {
+    startedAs = name;
+    return ('DSIPJ3-AAAAA-BBBBB', 'QX7K-2DSA');
+  }
+
+  /// The name [pairingStart] was given.
+  String? startedAs;
 
   @override
   Future<String> pairingPaste(String dir, String code) async => '$code/DSIPD2-CARD';

@@ -894,6 +894,45 @@ class StringsEn extends Strings {
       'Add another phone or computer to your identity. It gets its own key, and never your identity\'s key.';
 
   @override
+  String get settingsDevicesElsewhere =>
+      'Your devices are added and removed on the device that has your identity\'s key.';
+
+  @override
+  String get deviceUnnamed => 'A device without a name';
+
+  @override
+  String deviceAdded(String date, String check) {
+    return 'Added $date. Check code $check';
+  }
+
+  @override
+  String get deviceRemove => 'Remove';
+
+  @override
+  String deviceRemoveTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String get deviceRemoveWhat =>
+      'It can no longer call, receive or send as you, and it is taken out of your conversations. It keeps what it already has. Your other devices get new keys by themselves the next time they are online.';
+
+  @override
+  String get deviceRemoveWeb =>
+      'Your identity is on your own domain. Afterwards, publish its document again: Your own domain, below.';
+
+  @override
+  String get deviceRemoveUnused => 'I no longer use it';
+
+  @override
+  String get deviceRemoveLost => 'It is lost or stolen';
+
+  @override
+  String deviceRemoved(String name) {
+    return '$name was removed.';
+  }
+
+  @override
   String get settingsAddDevice => 'Add a device';
 
   @override
@@ -1432,6 +1471,10 @@ class StringsEn extends Strings {
   String deviceExpires(String date) {
     return 'This device stops working on $date unless your main device renews it. Open the app on your main device before then.';
   }
+
+  @override
+  String get deviceRemovedHere =>
+      'This device was removed from your identity. To use it again, add it from the device that has your identity\'s key.';
 
   @override
   String get deviceExpired =>
@@ -2451,6 +2494,45 @@ class StringsEnXa extends StringsEn {
       '[Àđđ àñóţĥéŕ þĥóñé óŕ çóɱþúţéŕ ţó ýóúŕ íđéñţíţý. Íţ ĝéţš íţš óŵñ ķéý, àñđ ñéṽéŕ ýóúŕ íđéñţíţý\'š ķéý. one two three four five s]';
 
   @override
+  String get settingsDevicesElsewhere =>
+      '[Ýóúŕ đéṽíçéš àŕé àđđéđ àñđ ŕéɱóṽéđ óñ ţĥé đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý\'š ķéý. one two three four f]';
+
+  @override
+  String get deviceUnnamed => '[À đéṽíçé ŵíţĥóúţ à ñàɱé one t]';
+
+  @override
+  String deviceAdded(String date, String check) {
+    return '[Àđđéđ $date. Çĥéçķ çóđé $check one tw]';
+  }
+
+  @override
+  String get deviceRemove => '[Ŕéɱóṽé o]';
+
+  @override
+  String deviceRemoveTitle(String name) {
+    return '[Ŕéɱóṽé $name? on]';
+  }
+
+  @override
+  String get deviceRemoveWhat =>
+      '[Íţ çàñ ñó ĺóñĝéŕ çàĺĺ, ŕéçéíṽé óŕ šéñđ àš ýóú, àñđ íţ íš ţàķéñ óúţ óƒ ýóúŕ çóñṽéŕšàţíóñš. Íţ ķééþš ŵĥàţ íţ àĺŕéàđý ĥàš. Ýóúŕ óţĥéŕ đéṽíçéš ĝéţ ñéŵ ķéýš ƀý ţĥéɱšéĺṽéš ţĥé ñéẋţ ţíɱé ţĥéý àŕé óñĺíñé. one two three four five six seven eight nine ten]';
+
+  @override
+  String get deviceRemoveWeb =>
+      '[Ýóúŕ íđéñţíţý íš óñ ýóúŕ óŵñ đóɱàíñ. Àƒţéŕŵàŕđš, þúƀĺíšĥ íţš đóçúɱéñţ àĝàíñ: Ýóúŕ óŵñ đóɱàíñ, ƀéĺóŵ. one two three four five s]';
+
+  @override
+  String get deviceRemoveUnused => '[Í ñó ĺóñĝéŕ úšé íţ one]';
+
+  @override
+  String get deviceRemoveLost => '[Íţ íš ĺóšţ óŕ šţóĺéñ one ]';
+
+  @override
+  String deviceRemoved(String name) {
+    return '[$name ŵàš ŕéɱóṽéđ. one]';
+  }
+
+  @override
   String get settingsAddDevice => '[Àđđ à đéṽíçé on]';
 
   @override
@@ -2997,6 +3079,10 @@ class StringsEnXa extends StringsEn {
   String deviceExpires(String date) {
     return '[Ţĥíš đéṽíçé šţóþš ŵóŕķíñĝ óñ $date úñĺéšš ýóúŕ ɱàíñ đéṽíçé ŕéñéŵš íţ. Óþéñ ţĥé àþþ óñ ýóúŕ ɱàíñ đéṽíçé ƀéƒóŕé ţĥéñ. one two three four five six s]';
   }
+
+  @override
+  String get deviceRemovedHere =>
+      '[Ţĥíš đéṽíçé ŵàš ŕéɱóṽéđ ƒŕóɱ ýóúŕ íđéñţíţý. Ţó úšé íţ àĝàíñ, àđđ íţ ƒŕóɱ ţĥé đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý\'š ķéý. one two three four five six ]';
 
   @override
   String get deviceExpired =>

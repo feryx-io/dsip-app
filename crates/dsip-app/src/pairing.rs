@@ -97,6 +97,9 @@ fn checksum(body: &[u8]) -> [u8; 2] {
 #[derive(Serialize, Deserialize)]
 struct Pending {
     device: String,
+    /// What the device calls itself, for the identity's list of its devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 /// A code as typed, in capitals, without the spaces and dashes between groups.
@@ -112,24 +115,29 @@ pub fn check_code(device_did: &str) -> String {
     short.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
 }
 
-/// The device starting to join in `dir`, from what [`start`] kept.
-fn pending(dir: &Path) -> Result<KeyPair, Error> {
-    let pending: Pending = std::fs::read(dir.join(PENDING))
+fn kept(dir: &Path) -> Result<Pending, Error> {
+    std::fs::read(dir.join(PENDING))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .ok_or_else(|| bad("this device has not started joining (no join code was made here)"))?;
+        .ok_or_else(|| bad("this device has not started joining (no join code was made here)"))
+}
+
+/// The device starting to join in `dir`, from what [`start`] kept.
+fn pending(dir: &Path) -> Result<KeyPair, Error> {
+    let pending = kept(dir)?;
     KeyPair::from_hex(&pending.device).ok_or_else(|| bad(format!("{PENDING} is damaged: start again")))
 }
 
 /// The new device's first step: its device key, kept in `dir` (the identity folder it will join into, which must not
-/// hold an identity yet), and the join code to give the other device. Its check code too.
-pub fn start(dir: &Path) -> Result<(String, String), Error> {
+/// hold an identity yet), and the join code to give the other device. Its check code too. `name` is what the device is
+/// called in the identity's list of its devices ("Ann's phone").
+pub fn start(dir: &Path, name: &str) -> Result<(String, String), Error> {
     if dir.join("identity.json").exists() {
         return Err(bad(format!("{} holds an identity already", dir.display())));
     }
     std::fs::create_dir_all(dir).map_err(|e| bad(format!("{}: {e}", dir.display())))?;
     let device = KeyPair::generate();
-    let pending = Pending { device: device.secret_hex() };
+    let pending = Pending { device: device.secret_hex(), name: crate::devices::shown_name(name) };
     let path = dir.join(PENDING);
     std::fs::write(&path, serde_json::to_vec(&pending).expect("JSON")).map_err(|e| bad(format!("{PENDING}: {e}")))?;
     #[cfg(unix)]
@@ -174,14 +182,16 @@ fn read_join(code: &str) -> Result<String, Error> {
 pub fn card(dir: &Path) -> Result<String, Error> {
     let device = pending(dir)?;
     let mls = device.mls_public();
-    let sig = device.sign(&card_signed(device.record(), &mls));
-    let card = json!({"record": device.record_b64(), "mls": dsip_core::b64::encode(&mls), "sig": dsip_core::b64::encode(&sig)});
+    let name = kept(dir)?.name.unwrap_or_default();
+    let sig = device.sign(&card_signed(device.record(), &mls, &name));
+    let card = json!({"name": name, "record": device.record_b64(), "mls": dsip_core::b64::encode(&mls), "sig": dsip_core::b64::encode(&sig)});
     Ok(format!("{CARD}{}", dsip_core::b64::encode(card.to_string().as_bytes())))
 }
 
-/// What a card's signature is over: its label, the key record and the MLS key. Both have one length.
-fn card_signed(record: &[u8], mls: &[u8]) -> Vec<u8> {
-    [CARD_SIGNED, record, mls].concat()
+/// What a card's signature is over: its label, the key record and the MLS key, which have one length each, and the
+/// name.
+fn card_signed(record: &[u8], mls: &[u8], name: &str) -> Vec<u8> {
+    [CARD_SIGNED, record, mls, name.as_bytes()].concat()
 }
 
 /// `join_code` in the form to paste on the other device when the two are not on one network: the code, then the
@@ -190,10 +200,10 @@ pub fn full_join(dir: &Path, join_code: &str) -> Result<String, Error> {
     Ok(format!("{}/{}", join_code.split('/').next().unwrap_or_default().trim(), card(dir)?))
 }
 
-/// The key record and MLS key in `card`, when they are `device`'s: the record hashes to its DID (§7.2), and its key
+/// The key record, MLS key and name in `card`, when they are `device`'s: the record hashes to its DID (§7.2), and its key
 /// signed both. The DID does not name the MLS key: without the signature the identity could be brought to delegate
 /// this device with another's.
-fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
+fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>, String), Error> {
     let text = card.trim().strip_prefix(CARD).ok_or_else(|| bad(if card.contains("DSIPD1-") { TOO_OLD } else { "not a device card (it starts DSIPD2-)" }))?;
     let c: Value = dsip_core::b64::decode(text).and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| bad("the device card is incomplete"))?;
     let bytes = |k: &str| c[k].as_str().and_then(dsip_core::b64::decode).unwrap_or_default();
@@ -205,10 +215,10 @@ fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
         return Err(bad("the device card holds no MLS key"));
     }
     let signer = dsip_core::did::record_keys(device, &record).map(|(sig, _)| sig);
-    if !signer.is_some_and(|k| dsip_core::keys::verify(k, &card_signed(&record, &mls), &bytes("sig"))) {
+    if !signer.is_some_and(|k| dsip_core::keys::verify(k, &card_signed(&record, &mls, c["name"].as_str().unwrap_or_default()), &bytes("sig"))) {
         return Err(bad("the device card is not signed by the device it is of"));
     }
-    Ok((record, mls))
+    Ok((record, mls, c["name"].as_str().unwrap_or_default().to_string()))
 }
 
 /// The first part of `join` that is a device card.
@@ -270,7 +280,7 @@ fn is_local(a: &SocketAddr) -> bool {
 pub fn welcome(dir: &Path, join: &str) -> Result<(String, String), Error> {
     let device = read_join(join)?;
     let card = pasted_card(join).ok_or_else(|| bad("the join code alone does not carry the device's keys"))?;
-    let (record, mls) = read_card(card, &device)?;
+    let (record, mls, name) = read_card(card, &device)?;
     let (_, ka_public) = dsip_core::did::record_keys(&device, &record).ok_or_else(|| bad("the device card is not the join code's device's"))?;
     crate::keys::ensure_key_agreement(dir)?;
     let id = crate::keys::load_identity(dir)?;
@@ -286,6 +296,8 @@ pub fn welcome(dir: &Path, join: &str) -> Result<(String, String), Error> {
         "enc": dsip_core::b64::encode(&enc),
         "ct": dsip_core::b64::encode(&ct),
     });
+    // §7.4: from here on it is one of the identity's devices, whether or not the code reaches it
+    crate::devices::added(dir, &device, crate::devices::shown_name(&name), dsip_transport::now_s())?;
     let packed = miniz_oxide::deflate::compress_to_vec(w.to_string().as_bytes(), 10);
     Ok((format!("{WELCOME}{}", dsip_core::b64::encode(&packed)), check_code(&device)))
 }
@@ -757,7 +769,7 @@ mod tests {
         let did = crate::init_identity(&first, "Ann").unwrap();
 
         // the new device: a join code, which names its DID and is short enough to type
-        let (join, check) = start(&second).unwrap();
+        let (join, check) = start(&second, "a phone").unwrap();
         assert!(join.starts_with("DSIPJ3-") && join.len() == 7 + 56 + 11, "a did:dsip and a checksum: {join}");
         assert_eq!(read_join(&join).unwrap(), pending(&second).unwrap().did());
         // typed alone it does not carry the device's keys, and says what to do
@@ -770,7 +782,7 @@ mod tests {
         assert_eq!(check_there, check, "the same check code on both screens");
         assert!(welcome_code.starts_with(WELCOME) && welcome_code.len() < 32 * 1024, "{} characters", welcome_code.len());
         // a card of another device is not this join code's
-        let (third_join, _) = start(&base.join("third")).unwrap();
+        let (third_join, _) = start(&base.join("third"), "a phone").unwrap();
         let swapped = format!("{join}/{}", super::card(&base.join("third")).unwrap());
         assert!(matches!(welcome(&first, &swapped), Err(Error::Keys(m)) if m.contains("not the join code's")));
         assert!(look(&swapped).is_err());
@@ -795,7 +807,7 @@ mod tests {
         // a welcome code for another device does not open here; a mistyped join code is said so
         let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &third_join).unwrap()).unwrap();
         assert!(matches!(finish(&base.join("fourth"), &other_welcome), Err(Error::Keys(m)) if m.contains("not started")));
-        let (_, _) = start(&base.join("fourth")).unwrap();
+        let (_, _) = start(&base.join("fourth"), "a phone").unwrap();
         assert!(matches!(finish(&base.join("fourth"), &other_welcome), Err(Error::Keys(m)) if m.contains("not for this device")));
         let i = join.len() - 2;
         let typo = format!("{}{}{}", &join[..i], if &join[i..i + 1] == "A" { "B" } else { "A" }, &join[i + 1..]);
@@ -823,7 +835,7 @@ mod tests {
         let did = crate::init_identity(&first, "Ann").unwrap();
 
         // the new device: its join code, and the same with a secret and where it listens, for the QR code
-        let (join, check_here) = start(&second).unwrap();
+        let (join, check_here) = start(&second, "a phone").unwrap();
         let handoff = Handoff::listen(&second).unwrap();
         let own = handoff.qr(&join);
         assert!(own.starts_with(&join) && join_addresses(&own).len() == handoff.addresses().len());
@@ -833,7 +845,7 @@ mod tests {
         assert_eq!(join_addresses(&qr).len(), 1, "the addresses after the code; what is not one is passed over");
         assert!(join_addresses(&join).is_empty() && join_secret(&join).is_none(), "a code as typed carries neither");
 
-        let (other_join, _) = start(&base.join("third")).unwrap();
+        let (other_join, _) = start(&base.join("third"), "a phone").unwrap();
         let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &other_join).unwrap()).unwrap();
         // the device holding the identity asks for the card where the QR says, shows the check code, and once the
         // person says it matches sends the welcome code back there
@@ -879,8 +891,8 @@ mod tests {
         let base = folder("invite");
         let (first, second, third) = (base.join("first"), base.join("second"), base.join("third"));
         let did = crate::init_identity(&first, "Ann").unwrap();
-        let (_, check) = start(&second).unwrap();
-        start(&third).unwrap();
+        let (_, check) = start(&second, "a phone").unwrap();
+        start(&third, "a phone").unwrap();
 
         let invite = Invite::listen(&first).unwrap();
         let shown = invite.qr();
@@ -979,7 +991,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let (first, second) = (base.join("first"), base.join("second"));
         crate::init_identity(&first, "Ann").unwrap();
-        start(&second).unwrap();
+        start(&second, "a phone").unwrap();
         assert!(matches!(welcome(&first, "DSIPJ1-AAAAA-BBBBB"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
         assert!(matches!(look("DSIPJ2-AAAAA-BBBBB"), Err(Error::Keys(m)) if m.contains("older version")));
         assert!(matches!(finish(&second, "DSIPW2-abc"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
@@ -992,7 +1004,7 @@ mod tests {
         let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("dsip-app-pairing-bomb-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        start(&dir).unwrap();
+        start(&dir, "a phone").unwrap();
         let bomb = miniz_oxide::deflate::compress_to_vec(&vec![b' '; WELCOME_MAX * 64], 10);
         let code = format!("{WELCOME}{}", dsip_core::b64::encode(&bomb));
         assert!(matches!(finish(&dir, &code), Err(Error::Keys(m)) if m.contains("incomplete")));

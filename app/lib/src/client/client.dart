@@ -21,7 +21,8 @@ abstract class Client {
   Future<String> restoreIdentity(String dir, String code, String passphrase, String displayName);
 
   /// The new device's first step in joining an identity: the join code, and the check code both devices show (A6).
-  Future<(String, String)> pairingStart(String dir);
+  /// [name] is what the device is called in the identity's list of its devices.
+  Future<(String, String)> pairingStart(String dir, String name);
 
   /// The join code [code] of the device joining in [dir] with its keys after it: what is pasted on the other device
   /// when the two are not on one network.

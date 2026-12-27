@@ -146,6 +146,9 @@ abstract class MobilePlatform {
   /// connected, whichever is asked), or null when it has ended. Where it goes; null when the system did not say.
   Future<PlayOn?> playOn(PlayOn? where);
 
+  /// What the phone is called (its model), for the identity's list of its devices; null when the system does not say.
+  Future<String?> deviceName();
+
   /// Turn the screen off while the phone is held to the ear (a call on the earpiece), or stop.
   Future<void> setProximity(bool on);
 
@@ -253,6 +256,15 @@ class NativeMobile implements MobilePlatform {
     try {
       final to = await _channel.invokeMethod<String>('playOn', {'where': where?.name});
       return PlayOn.values.where((p) => p.name == to).firstOrNull;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
+  Future<String?> deviceName() async {
+    try {
+      return await _channel.invokeMethod<String>('deviceName');
     } on MissingPluginException {
       return null;
     }

@@ -94,8 +94,9 @@ pub fn restore_identity(dir: String, code: String, passphrase: String, display_n
 
 /// The new device's first step in joining an identity (no identity key on it): `{"code", "check"}` JSON, the join
 /// code to give a device holding the identity, and the check code both show.
-pub fn pairing_start(dir: String) -> anyhow::Result<String> {
-    let (code, check) = dsip_app::pairing::start(std::path::Path::new(&dir))?;
+/// `name` is what the device is called in the identity's list of its devices.
+pub fn pairing_start(dir: String, name: String) -> anyhow::Result<String> {
+    let (code, check) = dsip_app::pairing::start(std::path::Path::new(&dir), &name)?;
     Ok(serde_json::json!({"code": code, "check": check}).to_string())
 }
 
@@ -201,7 +202,12 @@ pub fn pairing_invite_asked(wait_ms: u32) -> anyhow::Result<Option<String>> {
 pub fn pairing_invite_answer(matches: bool) -> anyhow::Result<()> {
     dsip_app::keys::use_system_store();
     let invite = invite().ok_or_else(|| anyhow::anyhow!("the invitation is over"))?;
-    Ok(if matches { invite.welcome()? } else { invite.refuse()? })
+    if matches {
+        invite.welcome()?;
+    } else {
+        invite.refuse()?;
+    }
+    Ok(())
 }
 
 /// Whose welcome code `welcome` is, checked for the new device in `dir`, with nothing joined yet: `{"welcome",

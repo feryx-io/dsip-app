@@ -1585,6 +1585,66 @@ abstract class Strings {
   /// **'Add another phone or computer to your identity. It gets its own key, and never your identity\'s key.'**
   String get settingsDevicesIntro;
 
+  /// No description provided for @settingsDevicesElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Your devices are added and removed on the device that has your identity\'s key.'**
+  String get settingsDevicesElsewhere;
+
+  /// No description provided for @deviceUnnamed.
+  ///
+  /// In en, this message translates to:
+  /// **'A device without a name'**
+  String get deviceUnnamed;
+
+  /// No description provided for @deviceAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added {date}. Check code {check}'**
+  String deviceAdded(String date, String check);
+
+  /// No description provided for @deviceRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get deviceRemove;
+
+  /// No description provided for @deviceRemoveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}?'**
+  String deviceRemoveTitle(String name);
+
+  /// No description provided for @deviceRemoveWhat.
+  ///
+  /// In en, this message translates to:
+  /// **'It can no longer call, receive or send as you, and it is taken out of your conversations. It keeps what it already has. Your other devices get new keys by themselves the next time they are online.'**
+  String get deviceRemoveWhat;
+
+  /// No description provided for @deviceRemoveWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Your identity is on your own domain. Afterwards, publish its document again: Your own domain, below.'**
+  String get deviceRemoveWeb;
+
+  /// No description provided for @deviceRemoveUnused.
+  ///
+  /// In en, this message translates to:
+  /// **'I no longer use it'**
+  String get deviceRemoveUnused;
+
+  /// No description provided for @deviceRemoveLost.
+  ///
+  /// In en, this message translates to:
+  /// **'It is lost or stolen'**
+  String get deviceRemoveLost;
+
+  /// No description provided for @deviceRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was removed.'**
+  String deviceRemoved(String name);
+
   /// No description provided for @settingsAddDevice.
   ///
   /// In en, this message translates to:
@@ -2496,6 +2556,12 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'This device stops working on {date} unless your main device renews it. Open the app on your main device before then.'**
   String deviceExpires(String date);
+
+  /// No description provided for @deviceRemovedHere.
+  ///
+  /// In en, this message translates to:
+  /// **'This device was removed from your identity. To use it again, add it from the device that has your identity\'s key.'**
+  String get deviceRemovedHere;
 
   /// No description provided for @deviceExpired.
   ///

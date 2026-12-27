@@ -130,6 +130,9 @@ class FakeMobile implements MobilePlatform {
   bool headset = false;
 
   @override
+  Future<String?> deviceName() async => 'Pixel 9';
+
+  @override
   Future<PlayOn?> playOn(PlayOn? where) async {
     playedOn.add(where);
     return where != null && headset ? PlayOn.headset : where;

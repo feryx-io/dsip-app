@@ -398,6 +398,38 @@ void main() {
     await tester.runAsync(() => tester.tap(find.byKey(const Key('codes-match'))));
   }
 
+  testWidgets('the other devices are listed, and one is removed once the user says why', (tester) async {
+    await open(tester);
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: list);
+    await tester.pumpAndSettle();
+    expect(find.text("Alice's phone"), findsOneWidget);
+    expect(find.textContaining('Check code'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('remove-did:key:z6MkAlicePhone')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('remove-did:key:z6MkAlicePhone')));
+    await tester.pumpAndSettle();
+    expect(find.text("Remove Alice's phone?"), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(client.commands.where((c) => c['command'] == 'remove_device'), isEmpty);
+    await tester.tap(find.byKey(const Key('remove-did:key:z6MkAlicePhone')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('remove-lost'))));
+    await eventually(tester, () => client.commands.any((c) => c['command'] == 'remove_device'), what: 'the device removed');
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'remove_device', 'device': 'did:key:z6MkAlicePhone', 'reason': 'lost'});
+  });
+
+  testWidgets('a device that joined adds and removes none: it says where to', (tester) async {
+    (state['me'] as Map<String, dynamic>).remove('holds_key');
+    state.remove('devices');
+    await open(tester);
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.textContaining("the device that has your identity's key"), 300, scrollable: list);
+    expect(find.byKey(const Key('add-device')), findsNothing);
+  });
+
   testWidgets('check codes that differ: nothing is made for the device', (tester) async {
     await open(tester);
     await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);

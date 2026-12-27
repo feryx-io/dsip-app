@@ -16,7 +16,7 @@ async fn a_device_that_joined_by_codes_rings_for_its_identity() {
     let _ = std::fs::remove_dir_all(&second);
 
     // the two codes, as a person carries them between the devices
-    let (join, _) = dsip_app::pairing::start(&second).unwrap();
+    let (join, _) = dsip_app::pairing::start(&second, "Ann's phone").unwrap();
     let pasted = dsip_app::pairing::full_join(&second, &join).unwrap();
     let (welcome, _) = dsip_app::pairing::welcome(&ann_dir, &pasted).unwrap();
     assert_eq!(dsip_app::pairing::finish(&second, &welcome).unwrap(), ann.meta.identity);

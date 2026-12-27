@@ -701,6 +701,12 @@ class Controller extends ChangeNotifier {
   }
 
   /// Do [command]; on an error response, [error] says why. Returns the response.
+  /// What this device is called, for the identity's list of its devices: a phone's model, a computer's name.
+  Future<String> deviceName() async {
+    final phone = await mobile?.deviceName().catchError((Object _) => null);
+    return phone ?? Platform.localHostname;
+  }
+
   Future<Map<String, dynamic>> run(Map<String, dynamic> command) async {
     final r = await client.command(command);
     final e = errorOf(r);

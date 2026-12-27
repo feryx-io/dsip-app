@@ -98,6 +98,12 @@ computer has no camera to scan a phone's join code with, so Add a device also sh
 secret and where it listens): the phone joining scans that and asks there, and the computer welcomes it once you
 confirm that both show the same check code. Both devices need version 0.12.1 or later.
 
+The device with the identity key remembers those it added (`devices.json` in the identity folder) and brings each into
+the identity's conversations once it has started. It also renews their places in the identity, which last 30 days, so
+open the app on it now and then. Settings, Your devices lists them and removes one: its delegation is revoked at the
+relay and the mailbox, it is taken out of every conversation, and the identity's key agreement key is replaced by one it
+does not have, which the devices that stay get by themselves. What it has already it keeps.
+
 With a mailbox, the same app messages:
 
 ```sh

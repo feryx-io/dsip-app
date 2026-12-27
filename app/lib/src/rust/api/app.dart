@@ -56,8 +56,9 @@ Future<String> restoreIdentity({
 
 /// The new device's first step in joining an identity (no identity key on it): `{"code", "check"}` JSON, the join
 /// code to give a device holding the identity, and the check code both show.
-Future<String> pairingStart({required String dir}) =>
-    RustLib.instance.api.crateApiAppPairingStart(dir: dir);
+/// `name` is what the device is called in the identity's list of its devices.
+Future<String> pairingStart({required String dir, required String name}) =>
+    RustLib.instance.api.crateApiAppPairingStart(dir: dir, name: name);
 
 /// The join code `code` of the device joining in `dir` with its device card after it: what is pasted on the other
 /// device when the two are not on one network (`dsip_app::pairing::full_join`).

@@ -534,6 +534,32 @@
   "settingsLogNotShared": "No app here can take the file. Save it as a file instead.",
   "settingsDevices": "Your devices",
   "settingsDevicesIntro": "Add another phone or computer to your identity. It gets its own key, and never your identity's key.",
+  "settingsDevicesElsewhere": "Your devices are added and removed on the device that has your identity's key.",
+  "deviceUnnamed": "A device without a name",
+  "deviceAdded": "Added {date}. Check code {check}",
+  "@deviceAdded": {
+    "placeholders": {
+      "date": {"type": "String"},
+      "check": {"type": "String"}
+    }
+  },
+  "deviceRemove": "Remove",
+  "deviceRemoveTitle": "Remove {name}?",
+  "@deviceRemoveTitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "deviceRemoveWhat": "It can no longer call, receive or send as you, and it is taken out of your conversations. It keeps what it already has. Your other devices get new keys by themselves the next time they are online.",
+  "deviceRemoveWeb": "Your identity is on your own domain. Afterwards, publish its document again: Your own domain, below.",
+  "deviceRemoveUnused": "I no longer use it",
+  "deviceRemoveLost": "It is lost or stolen",
+  "deviceRemoved": "{name} was removed.",
+  "@deviceRemoved": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "settingsAddDevice": "Add a device",
   "addDeviceTitle": "Add a device",
   "addDeviceJoin": "The new device's join code: scanned, or pasted whole",
@@ -1034,6 +1060,7 @@
       }
     }
   },
+  "deviceRemovedHere": "This device was removed from your identity. To use it again, add it from the device that has your identity's key.",
   "deviceExpired": "This device is no longer part of your identity: it was not renewed in time. Add it again from your main device.",
   "attachmentOpen": "Open",
   "attachmentSave": "Save",

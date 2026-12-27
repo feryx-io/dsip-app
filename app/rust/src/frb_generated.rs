@@ -911,11 +911,12 @@ fn wire__crate__api__app__pairing_start_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_dir = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::app::pairing_start(api_dir)?;
+                        let output_ok = crate::api::app::pairing_start(api_dir, api_name)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )

@@ -74,6 +74,8 @@ import UIKit
           } catch {
             result(FlutterError(code: "route", message: error.localizedDescription, details: nil))
           }
+        case "deviceName":
+          result(UIDevice.current.name)
         case "playOn":
           result(routes.playOn(args["where"] as? String, inCall: !calls.shown.isEmpty))
         case "setProximity":

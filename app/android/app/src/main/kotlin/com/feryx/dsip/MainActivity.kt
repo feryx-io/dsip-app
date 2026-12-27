@@ -194,6 +194,7 @@ class MainActivity : FlutterActivity() {
                         ),
                     ),
                 )
+                "deviceName" -> result.success(android.os.Build.MODEL)
                 "playOn" -> result.success(CallSystem.playOn(this, call.argument<String>("where")))
                 "setProximity" -> {
                     CallSystem.setProximity(this, call.argument<Boolean>("on") == true)

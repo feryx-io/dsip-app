@@ -166,7 +166,10 @@ abstract class RustLibApi extends BaseApi {
     required String welcome,
   });
 
-  Future<String> crateApiAppPairingStart({required String dir});
+  Future<String> crateApiAppPairingStart({
+    required String dir,
+    required String name,
+  });
 
   Future<void> crateApiAppPairingStop();
 
@@ -940,12 +943,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<String> crateApiAppPairingStart({required String dir}) {
+  Future<String> crateApiAppPairingStart({
+    required String dir,
+    required String name,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(dir, serializer);
+          sse_encode_String(name, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -958,14 +965,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiAppPairingStartConstMeta,
-        argValues: [dir],
+        argValues: [dir, name],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiAppPairingStartConstMeta =>
-      const TaskConstMeta(debugName: "pairing_start", argNames: ["dir"]);
+  TaskConstMeta get kCrateApiAppPairingStartConstMeta => const TaskConstMeta(
+    debugName: "pairing_start",
+    argNames: ["dir", "name"],
+  );
 
   @override
   Future<void> crateApiAppPairingStop() {

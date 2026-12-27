@@ -750,19 +750,63 @@ class DevicesSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
+    final state = controller.state;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(s.settingsDevicesIntro),
+        // the identity key adds devices and removes them: a device that joined does not hold it
+        Text(state == null || state.me.holdsKey ? s.settingsDevicesIntro : s.settingsDevicesElsewhere),
+        for (final d in state?.devices ?? const <DeviceView>[])
+          ListTile(
+            key: Key('device-${d.device}'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.devices_outlined),
+            title: Text(d.name ?? s.deviceUnnamed),
+            subtitle: Text(
+              s.deviceAdded(
+                MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(d.addedAt * 1000)),
+                d.check,
+              ),
+            ),
+            trailing: TextButton(
+              key: Key('remove-${d.device}'),
+              onPressed: () => _remove(context, d),
+              child: Text(s.deviceRemove),
+            ),
+          ),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const Key('add-device'),
-          icon: const Icon(Icons.devices_outlined),
-          label: Text(s.settingsAddDevice),
-          onPressed: () => showDialog<void>(context: context, builder: (_) => AddDeviceDialog(controller: controller)),
-        ),
+        if (state == null || state.me.holdsKey)
+          OutlinedButton.icon(
+            key: const Key('add-device'),
+            icon: const Icon(Icons.add),
+            label: Text(s.settingsAddDevice),
+            onPressed: () => showDialog<void>(context: context, builder: (_) => AddDeviceDialog(controller: controller)),
+          ),
       ],
     );
+  }
+
+  Future<void> _remove(BuildContext context, DeviceView d) async {
+    final s = Strings.of(context);
+    final name = d.name ?? s.deviceUnnamed;
+    final web = controller.state?.me.identity.startsWith('did:web:') ?? false;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(s.deviceRemoveTitle(name)),
+        content: Text([s.deviceRemoveWhat, if (web) s.deviceRemoveWeb].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
+          TextButton(key: const Key('remove-unused'), onPressed: () => Navigator.pop(context, 'retired'), child: Text(s.deviceRemoveUnused)),
+          FilledButton(key: const Key('remove-lost'), onPressed: () => Navigator.pop(context, 'lost'), child: Text(s.deviceRemoveLost)),
+        ],
+      ),
+    );
+    if (reason == null) return;
+    final r = await controller.run({'command': 'remove_device', 'device': d.device, 'reason': reason});
+    if (r['response'] == 'ok' && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.deviceRemoved(name))));
+    }
   }
 }
 
@@ -874,6 +918,7 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
     if (join == null) {
       try {
         await client.pairingInviteAnswer(matches);
+        if (matches) await widget.controller.run({'command': 'device_added'});
         if (mounted) setState(() => matches ? _invited = true : _refused = true);
       } catch (_) {
         if (mounted) setState(() => _refused = true);
@@ -888,6 +933,7 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
       return;
     }
     final welcome = await client.pairingWelcome(widget.controller.settings?['identity'] as String? ?? '', join);
+    await widget.controller.run({'command': 'device_added'});
     if (mounted) setState(() => _welcome = welcome);
     // scanned with where the new device listens: sent there, and shown in case it does not arrive
     if (_scannedJoin case final scanned?) {

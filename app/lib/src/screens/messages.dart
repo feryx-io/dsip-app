@@ -144,7 +144,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if ((open?.unread ?? 0) > 0) WidgetsBinding.instance.addPostFrameCallback((_) => c.readShown());
     final list = ListView(
             children: [
-              if (m.admission case final why?)
+              if (m.deviceRemoved)
+                MaterialBanner(
+                  key: const Key('device-removed'),
+                  leading: const Icon(Icons.block),
+                  content: Text(s.deviceRemovedHere),
+                  actions: const [SizedBox.shrink()],
+                )
+              else if (m.admission case final why?)
                 AdmissionBanner(why: why, controller: c)
               else if (!m.connected)
                 MaterialBanner(content: Text(s.messagingOffline), actions: const [SizedBox.shrink()]),

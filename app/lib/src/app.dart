@@ -79,7 +79,12 @@ class StartFailed extends StatelessWidget {
                       children: [
                         Text(s.startFailedTitle, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        SelectableText(controller.startError ?? '', key: const Key('start-error'), textAlign: TextAlign.center),
+                        SelectableText(
+                          // the relay's word for a device its identity removed
+                          (controller.startError ?? '').contains('delegation-revoked') ? Strings.of(context).deviceRemovedHere : controller.startError ?? '',
+                          key: const Key('start-error'),
+                          textAlign: TextAlign.center,
+                        ),
                         const SizedBox(height: 24),
                         FilledButton(key: const Key('start-retry'), onPressed: controller.retryStart, child: Text(s.startFailedRetry)),
                       ],

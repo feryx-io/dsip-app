@@ -75,7 +75,7 @@ class _FirstRunState extends State<FirstRun> {
     try {
       final client = widget.controller.client;
       final dir = widget.controller.store.defaultIdentity;
-      final codes = await client.pairingStart(dir);
+      final codes = await client.pairingStart(dir, await widget.controller.deviceName());
       if (!mounted) return;
       setState(() => _join = codes);
       // and listen for the welcome code: a phone that scans the QR sends it back by itself

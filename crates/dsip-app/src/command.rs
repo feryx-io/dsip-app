@@ -369,6 +369,19 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         through: Option<String>,
     },
+    /// A device was added ([`pairing`](crate::pairing)): show it, and bring it into this identity's conversations.
+    DeviceAdded,
+    /// Remove another device of this identity: its delegation is revoked at the relay and the mailbox, it is taken out
+    /// of every conversation, and the keys it shared are replaced. It keeps what it has already. Only on a device that
+    /// holds the identity key.
+    ///
+    /// Spec: §7.4 "Revocation", §7.3 "After a device is revoked"; M§12.4.
+    RemoveDevice {
+        /// Its DID.
+        device: String,
+        /// Why (§7.4): `lost`, `compromised`, `retired`, …
+        reason: String,
+    },
     /// After the answer, every [`Change`](crate::Change), one per line, until the client goes (control socket only).
     Subscribe,
     /// Stop the app.
