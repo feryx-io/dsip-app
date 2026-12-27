@@ -1417,6 +1417,12 @@ class StringsEn extends Strings {
   String get voiceMessage => 'Voice message';
 
   @override
+  String get voicePlayAtEar => 'Play at your ear';
+
+  @override
+  String get voicePlayOnSpeaker => 'Play on the speaker';
+
+  @override
   String get voicemail => 'Voicemail';
 
   @override
@@ -2935,6 +2941,12 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get voiceMessage => '[Ṽóíçé ɱéššàĝé one]';
+
+  @override
+  String get voicePlayAtEar => '[Þĺàý àţ ýóúŕ éàŕ one]';
+
+  @override
+  String get voicePlayOnSpeaker => '[Þĺàý óñ ţĥé šþéàķéŕ one ]';
 
   @override
   String get voicemail => '[Ṽóíçéɱàíĺ on]';

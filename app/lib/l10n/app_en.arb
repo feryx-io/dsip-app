@@ -1045,6 +1045,8 @@
   "@voiceMessage": {
     "description": "A message that is a recording of someone speaking, sent instead of typed."
   },
+  "voicePlayAtEar": "Play at your ear",
+  "voicePlayOnSpeaker": "Play on the speaker",
   "voicemail": "Voicemail",
   "@voicemail": {
     "description": "A recording a caller left after a call that was not answered."

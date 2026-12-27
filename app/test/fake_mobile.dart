@@ -113,6 +113,18 @@ class FakeMobile implements MobilePlatform {
   @override
   Future<void> setProximity(bool on) async => proximity.add(on);
 
+  /// Where the app asked for a voice message to be heard, in order.
+  final playedOn = <PlayOn?>[];
+
+  /// A headset is connected: what plays is heard there, whatever is asked.
+  bool headset = false;
+
+  @override
+  Future<PlayOn?> playOn(PlayOn? where) async {
+    playedOn.add(where);
+    return where != null && headset ? PlayOn.headset : where;
+  }
+
   /// What the user tapped at the system, until the app takes it.
   String? tapped;
   final _opened = StreamController<void>.broadcast();

@@ -92,6 +92,9 @@ class AudioRoutes {
   int get hashCode => Object.hash(current, Object.hashAll(available), bluetoothName);
 }
 
+/// Where a phone plays a voice message.
+enum PlayOn { speaker, earpiece, headset }
+
 /// The phone around the app on Android and iOS (app plan A5): what the app asks of the system there (the microphone,
 /// the audio session, where a call's audio goes, the proximity sensor), and the system's own call screen (CallKit,
 /// Android's Telecom), which shows the app's calls and hands back what the user does there.
@@ -134,6 +137,10 @@ abstract class MobilePlatform {
 
   /// Send the call's audio this way.
   Future<void> setAudioRoute(AudioRoute route);
+
+  /// Where a voice message or voicemail played now is heard ([PlayOn.speaker] or [PlayOn.earpiece]; a headset when one is
+  /// connected, whichever is asked), or null when it has ended. Where it goes; null when the system did not say.
+  Future<PlayOn?> playOn(PlayOn? where);
 
   /// Turn the screen off while the phone is held to the ear (a call on the earpiece), or stop.
   Future<void> setProximity(bool on);
@@ -223,6 +230,16 @@ class NativeMobile implements MobilePlatform {
 
   @override
   Future<void> setAudioRoute(AudioRoute route) => _channel.invokeMethod<void>('setAudioRoute', {'route': route.name});
+
+  @override
+  Future<PlayOn?> playOn(PlayOn? where) async {
+    try {
+      final to = await _channel.invokeMethod<String>('playOn', {'where': where?.name});
+      return PlayOn.values.where((p) => p.name == to).firstOrNull;
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   @override
   Future<void> setProximity(bool on) => _channel.invokeMethod<void>('setProximity', {'on': on});

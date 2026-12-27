@@ -74,6 +74,8 @@ import UIKit
           } catch {
             result(FlutterError(code: "route", message: error.localizedDescription, details: nil))
           }
+        case "playOn":
+          result(routes.playOn(args["where"] as? String, inCall: !calls.shown.isEmpty))
         case "setProximity":
           UIDevice.current.isProximityMonitoringEnabled = args["on"] as? Bool ?? false
           result(nil)
@@ -490,6 +492,22 @@ final class AudioRoutes: NSObject {
       routes["bluetoothName"] = name
     }
     return routes
+  }
+
+  /// Where a voice message or voicemail is heard: `speaker` or `earpiece`, on a headset when one is connected; nil when
+  /// it has ended. The app's session is a call's, whose sound goes to the earpiece. Answers where it goes, or nil while
+  /// there is a call: its route is the user's.
+  func playOn(_ where_: String?, inCall: Bool) -> String? {
+    if inCall { return nil }
+    let session = AVAudioSession.sharedInstance()
+    let now = session.currentRoute.outputs.first?.portType
+    if where_ != nil, let now, now != .builtInReceiver, now != .builtInSpeaker { return "headset" }
+    do {
+      try session.overrideOutputAudioPort(where_ == "speaker" ? .speaker : .none)
+      return where_
+    } catch {
+      return nil
+    }
   }
 
   func set(_ route: String) throws {

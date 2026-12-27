@@ -2479,6 +2479,18 @@ abstract class Strings {
   /// **'Voice message'**
   String get voiceMessage;
 
+  /// No description provided for @voicePlayAtEar.
+  ///
+  /// In en, this message translates to:
+  /// **'Play at your ear'**
+  String get voicePlayAtEar;
+
+  /// No description provided for @voicePlayOnSpeaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Play on the speaker'**
+  String get voicePlayOnSpeaker;
+
   /// A recording a caller left after a call that was not answered.
   ///
   /// In en, this message translates to:

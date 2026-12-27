@@ -460,6 +460,8 @@ class Controller extends ChangeNotifier {
     }
     await client.start(settings);
     _updates = client.updates().listen((u) {
+      // what played has ended: the phone's sound goes where it goes by itself
+      if (state?.voice.playing != null && u.state.voice.playing == null) unawaited(setPlayingOn(null));
       final before = state;
       state = u.state;
       _alertFor(u, before);
@@ -542,6 +544,27 @@ class Controller extends ChangeNotifier {
     final invite = _invite;
     _invite = null;
     return invite;
+  }
+
+  /// Where the voice message playing is heard, on a phone; null with none playing, or where the system did not say.
+  PlayOn? playingOn;
+
+  /// Play the voice message at [path]: on a phone from its speaker, or a headset (the user may take it to the ear,
+  /// [setPlayingOn]).
+  Future<void> playVoice(String path) async {
+    await setPlayingOn(PlayOn.speaker);
+    final r = await run({'command': 'play', 'path': path});
+    if (errorOf(r) != null) await setPlayingOn(null);
+  }
+
+  /// Take what plays to the speaker or the ear; null when it has ended.
+  Future<void> setPlayingOn(PlayOn? where) async {
+    final phone = mobile;
+    if (phone == null) return;
+    final to = await phone.playOn(where).catchError((Object _) => null);
+    if (to == playingOn) return;
+    playingOn = to;
+    notifyListeners();
   }
 
   /// A voicemail to offer, after a call placed here went unanswered: cleared once read.
