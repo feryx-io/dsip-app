@@ -1363,6 +1363,24 @@ abstract class Strings {
   /// **'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.'**
   String get settingsCallsFromAnyoneHint;
 
+  /// No description provided for @settingsReadReceipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell others when I\'ve read their messages'**
+  String get settingsReadReceipts;
+
+  /// No description provided for @settingsReadReceiptsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: only your own devices know what you have read.'**
+  String get settingsReadReceiptsHint;
+
+  /// No description provided for @unreadMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 unread message} other{{count} unread messages}}'**
+  String unreadMessages(int count);
+
   /// No description provided for @settingsConnection.
   ///
   /// In en, this message translates to:

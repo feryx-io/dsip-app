@@ -74,6 +74,9 @@
         <receiver
             android:name=".CallActionReceiver"
             android:exported="false"/>
+        <receiver
+            android:name=".MessageActionReceiver"
+            android:exported="false"/>
         <!-- The pushes that wake the app while it sleeps (Push.kt; the Wake Profile). -->
         <service
             android:name=".DsipMessagingService"

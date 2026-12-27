@@ -295,6 +295,9 @@ pub struct ConversationView {
     pub members: Vec<String>,
     /// Messages sent here not yet accepted by its hub.
     pub pending: usize,
+    /// Messages of others not yet read, here or on another device of this identity ([`Command::Read`](crate::Command)).
+    #[serde(default)]
+    pub unread: usize,
 }
 
 /// A message.

@@ -435,6 +435,35 @@ class Controller extends ChangeNotifier {
     await restart(chosen);
   }
 
+  /// Whether others are told when the user has read their messages; off unless turned on (M§10.5).
+  bool get readReceipts => settings?['read_receipts'] as bool? ?? false;
+
+  /// Tell others what the user has read, or not, kept in the settings: the app starts again with it.
+  Future<void> setReadReceipts(bool on) async {
+    final s = settings;
+    if (s == null || inCall || restarting) return;
+    final chosen = settings = {...s, 'read_receipts': on};
+    client.log('setting: read receipts ${on ? 'on' : 'off'}');
+    notifyListeners();
+    await restart(chosen);
+  }
+
+  String? _reading;
+
+  /// The conversation on the screen in front of the user is read: said once for what is unread in it.
+  Future<void> readShown() async {
+    final group = visibleConversation;
+    if (group == null || !foreground || tab != Tabs.messages || _reading == group) return;
+    if (!(state?.messaging.conversations.any((c) => c.group == group && c.unread > 0) ?? false)) return;
+    _reading = group;
+    try {
+      // not an error to show: it is read again at the next message or visit
+      await client.command({'command': 'read', 'conversation': group});
+    } finally {
+      _reading = null;
+    }
+  }
+
   /// Settings kept from DSIP 1.0 name the mailbox by a `did:key`, which no 2.0 mailbox has: the app binds by the DID
   /// the mailbox at that address has [now] (dsip-app's `mailbox_now`), and it is saved here in the old one's place, so
   /// the next start asks nothing. A mailbox named by any other DID is left as the user wrote it.
@@ -638,8 +667,15 @@ class Controller extends ChangeNotifier {
         final reading = foreground && tab == Tabs.messages && visibleConversation == m.conversation;
         if (m.mine || reading) return;
         final what = m.text ?? (m.audio ? (m.voicemail ? s.voicemail : s.voiceMessage) : s.threadNotText(m.kind));
-        alert(m.conversation.hashCode & 0x3fffffff, Alert(now.nameOf(m.from), what,
-            'conversation:${m.conversation}'));
+        final told = Alert(now.nameOf(m.from), what, 'conversation:${m.conversation}');
+        final id = m.conversation.hashCode & 0x3fffffff;
+        final phone = mobile;
+        if (foreground || phone == null) return alert(id, told);
+        // Android's own, with Reply and Mark as read; another system has no such notification, and shows the app's
+        phone
+            .tellMessage(conversation: m.conversation, message: m.id, name: told.title, text: told.body)
+            .catchError((Object _) => false)
+            .then((shown) => shown ? null : alert(id, told));
       case 'requests' when a.requests:
         final known = {for (final r in before.messaging.requests) r.id};
         for (final r in now.messaging.requests.where((r) => !known.contains(r.id))) {

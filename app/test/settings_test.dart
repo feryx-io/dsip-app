@@ -93,6 +93,21 @@ void main() {
     expect(kept!['ring'], isTrue);
   });
 
+  testWidgets('others are told what is read only when the user says so', (tester) async {
+    state['calls'] = <dynamic>[];
+    await open(tester);
+    final tile = find.byKey(const Key('read-receipts'));
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(tile));
+    await eventually(tester, () => client.logged.any((l) => l.startsWith('restart: started')), what: 'started again with the choice');
+    expect(client.started!['read_receipts'], isTrue);
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+  });
+
   testWidgets('a stranger is refused unless anyone may call: the switch starts the app again with the choice', (tester) async {
     // no call up: the app starts again to change it, so the switch waits for calls to end
     state['calls'] = <dynamic>[];
@@ -225,6 +240,7 @@ void main() {
 
   testWidgets('a backup asks for the passphrase twice, then shows the recovery code (A6b)', (tester) async {
     await open(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('backup')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(find.byKey(const Key('backup')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('backup')));
@@ -256,6 +272,7 @@ void main() {
 
   /// Make a backup with [passphrase] from the settings, up to the code shown.
   Future<void> backUp(WidgetTester tester) async {
+    await tester.scrollUntilVisible(find.byKey(const Key('backup')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(find.byKey(const Key('backup')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('backup')));

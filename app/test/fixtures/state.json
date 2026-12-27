@@ -94,7 +94,8 @@
             "did:key:z6MkAlice",
             "did:key:z6MkBob"
           ],
-          "pending": 1
+          "pending": 1,
+          "unread": 0
         }
       ],
       "requests": [

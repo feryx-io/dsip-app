@@ -37,6 +37,7 @@ async fn app(net: &Network, dir: &Path, name: &str, mailbox: (String, String), h
         ca: Some(dir.join("cert.pem")),
         state_dir: dir.join(format!("{name}-messaging")),
         fetch_did_web: false,
+        read_receipts: false,
     });
     App::start(cfg).await.expect("the app starts")
 }

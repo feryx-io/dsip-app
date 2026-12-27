@@ -484,6 +484,12 @@
   "settingsCalls": "Calls",
   "settingsCallsFromAnyone": "Let anyone call me",
   "settingsCallsFromAnyoneHint": "Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.",
+  "settingsReadReceipts": "Tell others when I've read their messages",
+  "settingsReadReceiptsHint": "Off: only your own devices know what you have read.",
+  "unreadMessages": "{count, plural, =1{1 unread message} other{{count} unread messages}}",
+  "@unreadMessages": {
+    "placeholders": {"count": {"type": "int"}}
+  },
   "settingsConnection": "Connection",
   "settingsIdentityFolder": "Identity folder",
   "settingsStun": "STUN server (optional)",

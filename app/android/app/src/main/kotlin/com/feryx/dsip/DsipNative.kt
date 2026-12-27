@@ -28,6 +28,10 @@ object DsipNative {
     @JvmStatic
     external fun act(json: String): String?
 
+    /** What the user did at a message's notification, as JSON; starts the app unless it runs. Null, or what went wrong. */
+    @JvmStatic
+    external fun actOnMessage(json: String): String?
+
     /** A slot in the Rust core for a video tile's surface (VideoTextures.kt, app/rust/src/android_video.rs). */
     @JvmStatic
     external fun videoSlot(): Long

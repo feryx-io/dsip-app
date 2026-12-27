@@ -58,6 +58,17 @@ class SettingsScreen extends StatelessWidget {
           onChanged: controller.inCall || controller.restarting ? null : controller.setCallsFromAnyone,
         ),
         const Divider(height: 32),
+        Text(s.navMessages, style: heading),
+        // M§10.5: what the user reads is theirs to tell; the app starts again to change it
+        SwitchListTile(
+          key: const Key('read-receipts'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.settingsReadReceipts),
+          subtitle: Text(s.settingsReadReceiptsHint),
+          value: controller.readReceipts,
+          onChanged: controller.inCall || controller.restarting ? null : controller.setReadReceipts,
+        ),
+        const Divider(height: 32),
         Text(s.settingsConnection, style: heading),
         const SizedBox(height: 8),
         ConnectionSettings(controller: controller),

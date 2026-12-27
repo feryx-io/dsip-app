@@ -66,6 +66,7 @@ async fn app_granting(net: &Network, identity: dsip_phone::Identity, dir: &Path,
         ca: Some(dir.join("cert.pem")),
         state_dir: dir.join(format!("{name}-messaging")),
         fetch_did_web: false,
+        read_receipts: false,
     });
     App::start(cfg).await.expect("the app starts")
 }

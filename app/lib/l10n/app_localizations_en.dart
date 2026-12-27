@@ -763,6 +763,25 @@ class StringsEn extends Strings {
       'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.';
 
   @override
+  String get settingsReadReceipts =>
+      'Tell others when I\'ve read their messages';
+
+  @override
+  String get settingsReadReceiptsHint =>
+      'Off: only your own devices know what you have read.';
+
+  @override
+  String unreadMessages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unread messages',
+      one: '1 unread message',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get settingsConnection => 'Connection';
 
   @override
@@ -2281,6 +2300,25 @@ class StringsEnXa extends StringsEn {
   @override
   String get settingsCallsFromAnyoneHint =>
       '[Óƒƒ: óñĺý þéóþĺé ýóú àççéþţéđ, óŕ ŵĥó àççéþţéđ ýóú, çàñ ŕíñĝ ýóú. Àñýóñé éĺšé íš àšķéđ ţó íñţŕóđúçé ţĥéɱšéĺṽéš ƒíŕšţ. one two three four five six se]';
+
+  @override
+  String get settingsReadReceipts =>
+      '[Ţéĺĺ óţĥéŕš ŵĥéñ Í\'ṽé ŕéàđ ţĥéíŕ ɱéššàĝéš one two th]';
+
+  @override
+  String get settingsReadReceiptsHint =>
+      '[Óƒƒ: óñĺý ýóúŕ óŵñ đéṽíçéš ķñóŵ ŵĥàţ ýóú ĥàṽé ŕéàđ. one two thre]';
+
+  @override
+  String unreadMessages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count úñŕéàđ ɱéššàĝéš',
+      one: '1 úñŕéàđ ɱéššàĝé',
+    );
+    return '[$_temp0 one two three f]';
+  }
 
   @override
   String get settingsConnection => '[Çóññéçţíóñ on]';

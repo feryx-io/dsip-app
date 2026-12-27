@@ -278,6 +278,7 @@ class ConversationView {
     this.peer,
     required this.members,
     required this.pending,
+    this.unread = 0,
   });
   final String group;
   final String conversation;
@@ -286,6 +287,9 @@ class ConversationView {
   final List<String> members;
   final int pending;
 
+  /// Messages of others not read yet, on any of this identity's devices.
+  final int unread;
+
   factory ConversationView.fromJson(Map<String, dynamic> j) => ConversationView(
     group: j['group'] as String,
     conversation: j['conversation'] as String,
@@ -293,6 +297,7 @@ class ConversationView {
     peer: j['peer'] as String?,
     members: [for (final m in j['members'] as List) m as String],
     pending: j['pending'] as int,
+    unread: j['unread'] as int? ?? 0,
   );
 }
 

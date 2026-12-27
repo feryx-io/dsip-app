@@ -138,6 +138,9 @@ enum Cmd {
         /// any other caller is refused and introduces itself first (§19.4).
         #[arg(long)]
         calls_from_anyone: bool,
+        /// Tell others when you have read their messages (M§10.5); without it, only your own devices.
+        #[arg(long)]
+        read_receipts: bool,
         /// The identity's mailbox (`wss://host:9443/dsip`), for messages: one that serves it, or enrols identities that
         /// bind. Without it, calls only.
         #[arg(long, requires = "mailbox_did")]
@@ -249,6 +252,11 @@ enum Cmd {
     /// Leave a conversation.
     Leave {
         /// The group id.
+        conversation: String,
+    },
+    /// Mark a conversation read.
+    Read {
+        /// Its group id.
         conversation: String,
     },
     /// A conversation's messages.
@@ -499,6 +507,7 @@ async fn main() -> Result<ExitCode> {
         Cmd::Run {
             identity,
             calls_from_anyone,
+            read_receipts,
             relay,
             server,
             ca,
@@ -525,6 +534,7 @@ async fn main() -> Result<ExitCode> {
                 // the desktop app's switch (Settings, Sound); here a call rings as the platform has it
                 ring: None,
                 calls_from_anyone: calls_from_anyone.then_some(true),
+                read_receipts,
                 stun,
                 mailbox: mailbox.zip(mailbox_did).map(|(uri, did)| Mailbox { uri, did }),
                 hints_nodes,
@@ -594,6 +604,7 @@ async fn main() -> Result<ExitCode> {
         }
         Cmd::FetchFile { conversation, id } => Command::FetchFile { conversation, id },
         Cmd::Thread { conversation } => Command::Thread { conversation },
+        Cmd::Read { conversation } => Command::Read { conversation, through: None },
         Cmd::Group { members } => Command::CreateGroup { members },
         Cmd::Add { conversation, identity } => Command::AddMember { conversation, identity },
         Cmd::Remove { conversation, identity } => Command::RemoveMember { conversation, identity },

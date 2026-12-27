@@ -138,6 +138,10 @@ abstract class MobilePlatform {
   /// Send the call's audio this way.
   Future<void> setAudioRoute(AudioRoute route);
 
+  /// Tell of a message by the system's own notification, with its Reply and Mark as read (Android): what the user does
+  /// there goes to the core without Dart. Whether there is such a notification.
+  Future<bool> tellMessage({required String conversation, required String message, required String name, required String text});
+
   /// Where a voice message or voicemail played now is heard ([PlayOn.speaker] or [PlayOn.earpiece]; a headset when one is
   /// connected, whichever is asked), or null when it has ended. Where it goes; null when the system did not say.
   Future<PlayOn?> playOn(PlayOn? where);
@@ -230,6 +234,19 @@ class NativeMobile implements MobilePlatform {
 
   @override
   Future<void> setAudioRoute(AudioRoute route) => _channel.invokeMethod<void>('setAudioRoute', {'route': route.name});
+
+  @override
+  Future<bool> tellMessage({required String conversation, required String message, required String name, required String text}) async {
+    try {
+      final shown = await _channel.invokeMethod<bool>(
+        'tellMessage',
+        {'conversation': conversation, 'message': message, 'name': name, 'text': text},
+      );
+      return shown ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   @override
   Future<PlayOn?> playOn(PlayOn? where) async {

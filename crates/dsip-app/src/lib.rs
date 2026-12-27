@@ -757,6 +757,7 @@ impl App {
             Command::VoicemailOffer { to, reason } => self.ask(|reply| messaging::Req::VoicemailOffer { to, reason, reply }).await,
             Command::FetchFile { conversation, id } => self.ask(|reply| messaging::Req::FetchFile { conversation, id, reply }).await,
             Command::Thread { conversation } => self.ask(|reply| messaging::Req::Thread { conversation, reply }).await,
+            Command::Read { conversation, through } => self.ask(|reply| messaging::Req::Read { conversation, through, reply }).await,
             Command::CreateGroup { members } => self.ask(|reply| messaging::Req::CreateGroup { members, reply }).await,
             Command::AddMember { conversation, identity } => {
                 self.ask(|reply| messaging::Req::AddMember { conversation, identity, reply }).await

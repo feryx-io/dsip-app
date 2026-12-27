@@ -10,4 +10,8 @@
     <string name="messages_channel">Messages</string>
     <string name="message_voice">Voice message</string>
     <string name="message_other">New message</string>
+    <string name="message_reply">Reply</string>
+    <string name="message_mark_read">Mark as read</string>
+    <!-- A reply that could not be kept to send: %1$s is what the user wrote. -->
+    <string name="message_not_sent">Not sent: %1$s</string>
 </resources>

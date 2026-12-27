@@ -75,6 +75,7 @@ fn state() -> State {
             peer: Some("did:key:z6MkBob".into()),
             members: vec!["did:key:z6MkAlice".into(), "did:key:z6MkBob".into()],
             pending: 1,
+            unread: 0,
         }],
     });
     s.apply(&Change::Requests { requests: vec![RequestView { id: "01M6EKRTVG3C55DFMQ401G3MB0".into(), from: "did:key:z6MkCarol".into(), name: Some("Carol".into()),

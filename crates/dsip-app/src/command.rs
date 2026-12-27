@@ -358,6 +358,17 @@ pub enum Command {
         /// Its group id.
         conversation: String,
     },
+    /// The user has read a conversation, through the message `through` or all of it: this identity's other devices are
+    /// told, and the other members only when the user lets them know ([`Settings::read_receipts`](crate::Settings)).
+    ///
+    /// Spec: M§10.3, M§10.5.
+    Read {
+        /// Its group id.
+        conversation: String,
+        /// The last message read; without it, the last there is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        through: Option<String>,
+    },
     /// After the answer, every [`Change`](crate::Change), one per line, until the client goes (control socket only).
     Subscribe,
     /// Stop the app.

@@ -105,6 +105,9 @@ pub struct MessagingConfig {
     pub state_dir: PathBuf,
     /// Fetch `did:web` documents to find those identities' mailboxes (§7.2).
     pub fetch_did_web: bool,
+    /// Tell the other members of a conversation how far the user has read it; without it, only this identity's own
+    /// devices are told (M§10.5).
+    pub read_receipts: bool,
 }
 
 /// A request to the messaging thread.
@@ -120,6 +123,8 @@ pub(crate) enum Req {
     SendAudio { to: String, path: String, purpose: String, session: Option<String>, reply: oneshot::Sender<Response> },
     VoicemailOffer { to: String, reason: String, reply: oneshot::Sender<Response> },
     Thread { conversation: String, reply: oneshot::Sender<Response> },
+    /// The user read the conversation through message `through`, or all of it.
+    Read { conversation: String, through: Option<String>, reply: oneshot::Sender<Response> },
     /// Fetch the attachment of message `id`, which waits for the user.
     FetchFile { conversation: String, id: String, reply: oneshot::Sender<Response> },
     CreateGroup { members: Vec<String>, reply: oneshot::Sender<Response> },
@@ -374,7 +379,15 @@ fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
         .conversations(now)
         .into_iter()
         .filter(|c| c.kind != "personal" && !app.hidden(&c.group))
-        .map(|c| ConversationView { group: c.group, conversation: c.conversation, kind: c.kind, peer: c.peer, members: c.members, pending: c.pending })
+        .map(|c| ConversationView {
+            unread: engine.unread(&c.group),
+            group: c.group,
+            conversation: c.conversation,
+            kind: c.kind,
+            peer: c.peer,
+            members: c.members,
+            pending: c.pending,
+        })
         .collect();
     let requests: Vec<RequestView> = engine
         .requests()
@@ -488,6 +501,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     let mut engine = Engine::open(&engine_identity, &cfg.mailbox.0, &cfg.mailbox.1, store, &saved, now as f64).map_err(|e| err(&e.0))?;
     // Impl: for the time apps before 0.12.0 are in use, whose delegations last a year (§7.4 "Lifetime")
     engine.set_delegation_lifetime(DelegationLifetime::Optional);
+    engine.set_read_disclosed(cfg.read_receipts, now as f64);
     let kept = saved["dsip-app"].clone();
     let mcfg = dsip_messenger::Config {
         identity: identity.clone(),
@@ -718,6 +732,25 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 })
                 .collect();
             let _ = reply.send(Response::Thread { messages });
+        }
+        Req::Read { conversation, through, reply } => {
+            // M§10.3: only what the hub has numbered can be read through
+            let last = through.or_else(|| {
+                let thread = mx.engine().thread(&conversation);
+                thread.iter().rev().find(|m| m["seq"].is_i64()).and_then(|m| m["object"]["id"].as_str()).map(String::from)
+            });
+            let r = match last {
+                Some(id) => {
+                    let out = mx.engine_mut().read_through(&conversation, &id, dsip_transport::now_s() as f64);
+                    match mx.handle(host, out).await {
+                        Ok(()) => mx.save(host).map_err(|e| e.to_string()),
+                        Err(e) => Err(e.to_string()),
+                    }
+                }
+                None => Ok(()), // nothing in it to read
+            };
+            refresh(&host.app, mx.engine());
+            let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::FetchFile { conversation, id, reply } => {
             let place = AppHost::place(&conversation, &id);

@@ -71,6 +71,22 @@ object CoreLink {
         }
     }
 
+    /** Messages wait for the network: not on [worker], where a call's answer would wait behind them. */
+    private val messages = Executors.newSingleThreadExecutor()
+
+    /**
+     * What the user did at a message's notification, for the app, started if it does not run. [done] hears what went
+     * wrong, or null, on the main thread.
+     */
+    fun actOnMessage(context: Context, action: JSONObject, done: (String?) -> Unit) {
+        start(context)
+        messages.execute {
+            val error = DsipNative.actOnMessage(action.toString())
+            if (error != null) Log.w(TAG, "${action.optString("action")} at a message's notification: $error")
+            main.post { done(error) }
+        }
+    }
+
     /** What the user did at the system's call screen, for the app. */
     fun act(action: String, id: Long, extra: Map<String, Any?> = emptyMap()) {
         val json = JSONObject(extra).put("action", action).put("id", id).toString()
