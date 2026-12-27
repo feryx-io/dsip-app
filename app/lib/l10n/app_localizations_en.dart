@@ -1026,6 +1026,16 @@ class StringsEn extends Strings {
   String get updateNotes => 'What\'s new';
 
   @override
+  String get callScreenOff =>
+      'Calls cannot fill the screen while your phone is locked: you only get a notification. Turn on full screen notifications for DSIP.';
+
+  @override
+  String get callScreenLater => 'Not now';
+
+  @override
+  String get callScreenOpen => 'Open setting';
+
+  @override
   String get microphoneRefused =>
       'DSIP may not use the microphone, so the people you call will not hear you. Allow it in the system\'s settings for DSIP.';
 
@@ -2528,6 +2538,16 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get updateNotes => '[Ŵĥàţ\'š ñéŵ o]';
+
+  @override
+  String get callScreenOff =>
+      '[Çàĺĺš çàññóţ ƒíĺĺ ţĥé šçŕééñ ŵĥíĺé ýóúŕ þĥóñé íš ĺóçķéđ: ýóú óñĺý ĝéţ à ñóţíƒíçàţíóñ. Ţúŕñ óñ ƒúĺĺ šçŕééñ ñóţíƒíçàţíóñš ƒóŕ ĐŠÍÞ. one two three four five six seven ]';
+
+  @override
+  String get callScreenLater => '[Ñóţ ñóŵ o]';
+
+  @override
+  String get callScreenOpen => '[Óþéñ šéţţíñĝ on]';
 
   @override
   String get microphoneRefused =>

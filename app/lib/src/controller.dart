@@ -110,6 +110,20 @@ class Controller extends ChangeNotifier {
   /// The system said no to the microphone: calls still ring and connect, but the other side hears nothing.
   bool microphoneRefused = false;
 
+  /// The system lets a call ringing in on a locked phone show as a notification only ([MobilePlatform.callScreenAllowed]).
+  bool callScreenOff = false;
+
+  /// Asked at the start and each time the app is in front again: the user may have come back from the setting.
+  Future<void> _checkCallScreen() async {
+    final off = !(await mobile?.callScreenAllowed().catchError((Object _) => true) ?? true);
+    if (off == callScreenOff) return;
+    callScreenOff = off;
+    notifyListeners();
+  }
+
+  /// Open the system's page where the user allows it.
+  Future<void> openCallScreenSettings() async => mobile?.openCallScreenSettings();
+
   /// Look for a newer release half a minute after the start and every hour (the app does; tests do not).
   final bool checkUpdates;
 
@@ -193,9 +207,13 @@ class Controller extends ChangeNotifier {
   Future<void> load() async {
     _lifecycle ??= AppLifecycleListener(onStateChange: (s) {
       client.log('app is ${s.name}');
-      if (s == AppLifecycleState.resumed) _networkIsBack();
+      if (s == AppLifecycleState.resumed) {
+        _networkIsBack();
+        unawaited(_checkCallScreen());
+      }
     });
     alertSettings = await AlertSettings.load(store.dir);
+    unawaited(_checkCallScreen());
     await pictures.load();
     await alerter?.init(openAlert);
     final settings = this.settings = await store.load();

@@ -1807,6 +1807,24 @@ abstract class Strings {
   /// **'What\'s new'**
   String get updateNotes;
 
+  /// No description provided for @callScreenOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls cannot fill the screen while your phone is locked: you only get a notification. Turn on full screen notifications for DSIP.'**
+  String get callScreenOff;
+
+  /// No description provided for @callScreenLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get callScreenLater;
+
+  /// No description provided for @callScreenOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open setting'**
+  String get callScreenOpen;
+
   /// On a phone, when the system refused the microphone.
   ///
   /// In en, this message translates to:

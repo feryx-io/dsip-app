@@ -121,6 +121,14 @@ class AlertsSettings extends StatelessWidget {
         kind('alerts-messages', s.alertsMessages, a.messages, (v) => a.copyWith(messages: v)),
         kind('alerts-requests', s.alertsRequests, a.requests, (v) => a.copyWith(requests: v)),
         kind('alerts-calls', s.alertsCalls, a.calls, (v) => a.copyWith(calls: v)),
+        if (controller.callScreenOff)
+          ListTile(
+            key: const Key('alerts-call-screen'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.screen_lock_portrait),
+            title: Text(s.callScreenOff),
+            trailing: TextButton(onPressed: controller.openCallScreenSettings, child: Text(s.callScreenOpen)),
+          ),
       ],
     );
   }

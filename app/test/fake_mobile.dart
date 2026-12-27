@@ -36,6 +36,15 @@ class FakeMobile implements MobilePlatform {
   @override
   Future<void> unlock() async => log.add('unlock');
 
+  /// Whether the system lets a call fill a locked phone's screen.
+  bool callScreen = true;
+
+  @override
+  Future<bool> callScreenAllowed() async => callScreen;
+
+  @override
+  Future<void> openCallScreenSettings() async => log.add('call screen settings');
+
   /// Where the call's audio goes, as the system would say when asked (null: it does not know).
   AudioRoutes? routes;
 
