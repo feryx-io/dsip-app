@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dsip_app/src/app.dart';
@@ -245,10 +246,10 @@ void main() {
   testWidgets('another device joins by the codes, without making an identity (A6)', (tester) async {
     await open(tester);
     await tester.runAsync(() => tester.tap(find.text('Join another device')));
-    await eventually(tester, () => shows(find.text('DSIPJ2-AAAAA-BBBBB')), what: 'the join code shown');
+    await eventually(tester, () => shows(find.text('DSIPJ3-AAAAA-BBBBB')), what: 'the join code shown');
     await tester.pump();
     expect(find.text('DSIP1-AAAAA-BBBBB'), findsNothing);
-    expect(find.text('DSIPJ2-AAAAA-BBBBB'), findsOneWidget);
+    expect(find.text('DSIPJ3-AAAAA-BBBBB'), findsOneWidget);
     expect(find.text('Check code: QX7K-2DSA'), findsOneWidget);
     expect(find.byKey(const Key('join-qr')), findsOneWidget, reason: 'the join code as a QR code too');
     await byHand(tester);
@@ -261,6 +262,11 @@ void main() {
     await tester.enterText(find.byKey(const Key('welcome')), ' DSIPW3-abc ');
     await tester.ensureVisible(find.text('Start'));
     await tester.runAsync(() => tester.tap(find.text('Start')));
+    await eventually(tester, () => shows(find.textContaining('Received from Ann (did:dsip:ann)')), what: 'whose it is');
+    await tester.pumpAndSettle();
+    expect(client.finished, isEmpty, reason: 'a code that was pasted: whose it is is said first');
+    await tester.ensureVisible(find.text('Start'));
+    await tester.runAsync(() => tester.tap(find.text('Start')));
     await eventually(tester, () => client.started != null, what: 'started');
     final identity = SettingsStore(dir).defaultIdentity;
     expect(client.finished, [(identity, 'DSIPW3-abc')]);
@@ -269,13 +275,13 @@ void main() {
   });
 
   testWidgets('the welcome code comes back over the local network: whose it is is said before Start (A6)', (tester) async {
-    client.listenQr = 'DSIPJ2-AAAAA-BBBBB/192.168.1.20:40123';
+    client.listenQr = 'DSIPJ3-AAAAA-BBBBB/192.168.1.20:40123';
     client.toReceive = const WelcomeReceived(welcome: 'DSIPW3-SENT', identity: 'did:dsip:ann', name: 'Ann');
     await open(tester);
     await tester.runAsync(() => tester.tap(find.text('Join another device')));
     await eventually(tester, () => shows(find.textContaining('Received from Ann (did:dsip:ann)')), what: 'the welcome code received');
     await tester.pump();
-    expect(find.text('DSIPJ2-AAAAA-BBBBB'), findsOneWidget, reason: 'the code as text, without the addresses');
+    expect(find.text('DSIPJ3-AAAAA-BBBBB'), findsOneWidget, reason: 'the code as text, without the addresses');
     expect(find.textContaining('Received from Ann (did:dsip:ann)'), findsOneWidget);
     expect(client.handoffStopped, isTrue, reason: 'one welcome code, then no more listening');
     expect(client.finished, isEmpty, reason: 'nothing joins until Start');
@@ -289,7 +295,7 @@ void main() {
 
   testWidgets('a phone joining scans the code a computer shows, and asks it for its welcome code (A6)', (tester) async {
     scanAvailable = () => true;
-    scanCode = (_, prefix) async => prefix == 'DSIPH1-' ? 'DSIPH1-TOKEN/192.168.1.5:40124' : null;
+    scanCode = (_, prefix) async => prefix == 'DSIPH' ? 'DSIPH2-TOKEN/192.168.1.5:40124' : null;
     addTearDown(() {
       scanAvailable = () => false;
       scanCode = (_, _) async => null;
@@ -297,18 +303,21 @@ void main() {
     client.askGives = const WelcomeReceived(welcome: 'DSIPW3-ASKED', identity: 'did:dsip:ann', name: 'Ann');
     await open(tester);
     await tester.runAsync(() => tester.tap(find.text('Join another device')));
-    await eventually(tester, () => shows(find.byKey(const Key('scan-DSIPH1-'))), what: 'the join screen');
+    await eventually(tester, () => shows(find.byKey(const Key('scan-DSIPH'))), what: 'the join screen');
     await tester.pump();
-    await tester.ensureVisible(find.byKey(const Key('scan-DSIPH1-')));
-    await tester.runAsync(() => tester.tap(find.byKey(const Key('scan-DSIPH1-'))));
+    await tester.ensureVisible(find.byKey(const Key('scan-DSIPH')));
+    final confirmed = client.askWaits = Completer<void>();
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('scan-DSIPH'))));
+    await eventually(tester, () => shows(find.byKey(const Key('confirm-there'))), what: 'the wait for the other device');
+    confirmed.complete();
     await eventually(tester, () => shows(find.textContaining('Received from Ann (did:dsip:ann)')), what: 'the welcome code received');
     await tester.pump();
-    expect(client.asked, [(SettingsStore(dir).defaultIdentity, 'DSIPH1-TOKEN/192.168.1.5:40124')]);
+    expect(client.asked, [(SettingsStore(dir).defaultIdentity, 'DSIPH2-TOKEN/192.168.1.5:40124')]);
     expect(find.textContaining('Received from Ann (did:dsip:ann)'), findsOneWidget, reason: 'whose it is, before Start');
     expect(tester.widget<TextField>(find.descendant(of: find.byKey(const Key('welcome')), matching: find.byType(TextField))).controller!.text,
         'DSIPW3-ASKED');
     expect(client.finished, isEmpty, reason: 'nothing joins until Start');
-    expect(find.byKey(const Key('scan-DSIPH1-')), findsNothing, reason: 'it has its welcome code');
+    expect(find.byKey(const Key('scan-DSIPH')), findsNothing, reason: 'it has its welcome code');
   });
 
   testWidgets('the join code is copied with the device\'s keys, for a device on another network (A6)', (tester) async {
@@ -327,7 +336,7 @@ void main() {
     await tester.runAsync(() => tester.tap(find.byKey(const Key('join-copy'))));
     await eventually(tester, () => copied.isNotEmpty, what: 'copied');
     await tester.pump();
-    expect(copied, ['DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD']);
+    expect(copied, ['DSIPJ3-AAAAA-BBBBB/DSIPD2-CARD']);
     expect(find.textContaining('Copied.'), findsOneWidget);
   });
 

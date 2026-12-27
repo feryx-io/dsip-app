@@ -27,10 +27,17 @@ abstract class Client {
   /// when the two are not on one network.
   Future<String> pairingPaste(String dir, String code);
 
-  /// On a device holding the identity in [dir]: the welcome code for the device whose join code is [join] (in its QR
-  /// form, or pasted whole: the code alone does not carry the device's keys), and the
-  /// check code.
-  Future<(String, String)> pairingWelcome(String dir, String join);
+  /// On a device holding the identity: the device whose join code is [join] (in its QR form, or pasted whole: the code
+  /// alone does not carry the device's keys), before anything is made for it: the join code with its keys, and the
+  /// check code for the person to compare.
+  Future<(String, String)> pairingLook(String join);
+
+  /// The person compared the check codes and they match: the welcome code for the device [pairingLook] gave [join]
+  /// for, from the identity in [dir].
+  Future<String> pairingWelcome(String dir, String join);
+
+  /// Whose welcome code [welcome] is, checked for the new device in [dir], with nothing joined yet.
+  Future<WelcomeReceived> pairingCheck(String dir, String welcome);
 
   /// The new device's last step: joined with the [welcome] code, in [dir]; the identity's DID.
   Future<String> pairingFinish(String dir, String welcome);
@@ -51,11 +58,15 @@ abstract class Client {
   /// when it cannot.
   Future<String?> pairingInvite(String dir);
 
-  /// The check code of a device the invitation welcomed within [wait]; null when none asked.
-  Future<String?> pairingInviteServe(Duration wait);
+  /// The check code of the device that scanned the invitation and asked within [wait]; null when none did. It waits
+  /// for [pairingInviteAnswer].
+  Future<String?> pairingInviteAsked(Duration wait);
 
-  /// The new device in [dir] asks the device whose invitation it scanned ([invite]) for its welcome code, checked
-  /// for this device and not joined yet.
+  /// Whether the check codes match: the device that asked is welcomed, or told no.
+  Future<void> pairingInviteAnswer(bool matches);
+
+  /// The new device in [dir] asks the device whose invitation it scanned ([invite]) for its welcome code, and
+  /// waits while the person compares the check codes there. Checked for this device, not joined yet.
   Future<WelcomeReceived> pairingAsk(String dir, String invite);
 
   /// Send [welcome] to the new device at the addresses its join code's QR form ([join]) carries: the address that took

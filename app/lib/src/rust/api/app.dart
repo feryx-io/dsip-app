@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current`, `init_logging`, `running`, `runtime`
+// These functions are ignored because they are not marked as `pub`: `current`, `init_logging`, `invite`, `running`, `runtime`
 
 /// Make an identity in `dir` (a controller key, a device key and the delegation between them); its DID.
 Future<String> initIdentity({
@@ -64,9 +64,15 @@ Future<String> pairingStart({required String dir}) =>
 Future<String> pairingPaste({required String dir, required String code}) =>
     RustLib.instance.api.crateApiAppPairingPaste(dir: dir, code: code);
 
-/// On a device holding the identity in `dir`: the welcome code for the device whose join code is `join`, as
-/// `{"code", "check"}` JSON. `join` is the code in its QR form (the new device is asked for its keys where it
+/// On a device holding the identity: the device whose join code is `join`, before anything is made for it, as
+/// `{"join", "check"}` JSON: the join code with its keys, for [`pairing_welcome`], and the check code for the person to
+/// compare with the one it shows. `join` is the code in its QR form (the new device is asked for its keys where it
 /// listens) or as pasted whole ([`pairing_paste`]); the code alone does not carry the device's keys.
+Future<String> pairingLook({required String join}) =>
+    RustLib.instance.api.crateApiAppPairingLook(join: join);
+
+/// The person compared the check codes and they match: the welcome code for the device [`pairing_look`] looked at,
+/// from the identity in `dir`. `join` is what that gave.
 Future<String> pairingWelcome({required String dir, required String join}) =>
     RustLib.instance.api.crateApiAppPairingWelcome(dir: dir, join: join);
 
@@ -90,13 +96,22 @@ Future<void> pairingStop() => RustLib.instance.api.crateApiAppPairingStop();
 Future<String?> pairingInvite({required String dir}) =>
     RustLib.instance.api.crateApiAppPairingInvite(dir: dir);
 
-/// The check code of a device the invitation welcomed within `wait_ms`. None when none asked, or the invitation is
-/// stopped.
-Future<String?> pairingInviteServe({required int waitMs}) =>
-    RustLib.instance.api.crateApiAppPairingInviteServe(waitMs: waitMs);
+/// The check code of the device that asked within `wait_ms`, having scanned the invitation: it waits for
+/// [`pairing_invite_answer`]. None when none asked, or the invitation is stopped.
+Future<String?> pairingInviteAsked({required int waitMs}) =>
+    RustLib.instance.api.crateApiAppPairingInviteAsked(waitMs: waitMs);
 
-/// The new device in `dir` asks the device whose invitation it scanned (`invite`) for its welcome code, checked for
-/// this device and not joined yet: `{"welcome", "identity", "name"}` JSON.
+/// Whether the check codes match: the device that asked is welcomed, or told no.
+Future<void> pairingInviteAnswer({required bool matches}) =>
+    RustLib.instance.api.crateApiAppPairingInviteAnswer(matches: matches);
+
+/// Whose welcome code `welcome` is, checked for the new device in `dir`, with nothing joined yet: `{"welcome",
+/// "identity", "name"}` JSON. For one that was pasted, before [`pairing_finish`].
+Future<String> pairingCheck({required String dir, required String welcome}) =>
+    RustLib.instance.api.crateApiAppPairingCheck(dir: dir, welcome: welcome);
+
+/// The new device in `dir` asks the device whose invitation it scanned (`invite`) for its welcome code,
+/// waits while the person compares the check codes there, and checks it; not joined yet: `{"welcome", "identity", "name"}` JSON.
 Future<String> pairingAsk({required String dir, required String invite}) =>
     RustLib.instance.api.crateApiAppPairingAsk(dir: dir, invite: invite);
 

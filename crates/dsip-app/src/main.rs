@@ -70,20 +70,27 @@ enum Cmd {
     /// Join an identity as another device, without its identity key: print the join code (and a check code), give it
     /// to a device that holds the identity, then type the welcome code it gives back (standard input). Meanwhile it
     /// listens on the local network: given the join code's QR form (printed too), the other device sends the welcome
-    /// code itself, and it is taken once the identity it is from is said.
+    /// code itself. Whose identity it is, is said and asked before anything joins.
     Join {
         /// The new device's identity folder (without one yet).
         #[arg(long)]
         identity: PathBuf,
+        /// Join whichever identity the welcome code is from, without asking.
+        #[arg(long)]
+        yes: bool,
     },
     /// On a device holding the identity key: the welcome code for the device whose join code this is. Given the join
-    /// code's QR form (with the new device's addresses), it is sent there too.
+    /// code's QR form (with the new device's addresses), it is sent there too. The device's check code is shown and
+    /// asked about first: what is made here cannot be taken back.
     Welcome {
         /// The identity folder.
         #[arg(long)]
         identity: PathBuf,
         /// The other device's join code.
         code: String,
+        /// The check codes were compared already: do not ask.
+        #[arg(long)]
+        yes: bool,
     },
     /// Back up the identity in `dir`: its key sealed under a passphrase read from standard input, as a recovery code
     /// (printed) and, with `--out`, a file holding it.
@@ -403,6 +410,10 @@ enum Cmd {
 }
 
 /// The passphrase, the first line of standard input (never an argument, which others on the machine can see).
+fn is_yes(line: &str) -> bool {
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
 fn passphrase() -> Result<String> {
     eprintln!("passphrase:");
     let mut line = String::new();
@@ -444,7 +455,7 @@ async fn main() -> Result<ExitCode> {
             }
             return Ok(ExitCode::SUCCESS);
         }
-        Cmd::Join { identity } => {
+        Cmd::Join { identity, yes } => {
             let (code, check) = dsip_app::pairing::start(&identity).context("starting to join")?;
             println!("join code: {code}\ncheck: {check} (the other device shows the same)");
             let handoff = dsip_app::pairing::Handoff::listen(&identity)
@@ -459,29 +470,47 @@ async fn main() -> Result<ExitCode> {
             // pasted, or sent over the local network: whichever comes first
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let mut line = String::new();
-                let _ = std::io::stdin().read_line(&mut line);
-                let _ = tx.send(line);
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
             });
             let welcome = loop {
-                if let Ok(line) = rx.try_recv() {
-                    break line.trim().to_string();
+                match rx.try_recv() {
+                    Ok(line) if line.trim().is_empty() => continue,
+                    Ok(line) => break line.trim().to_string(),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) if handoff.is_none() => anyhow::bail!("no welcome code was given"),
+                    Err(_) => {}
                 }
                 let wait = std::time::Duration::from_millis(500);
                 if let Some(r) = handoff.as_ref().map(|h| h.receive(wait)).transpose().context("listening")?.flatten() {
-                    eprintln!("received from {} ({})", r.name, r.identity);
                     break r.welcome;
                 }
                 if handoff.is_none() {
                     std::thread::sleep(std::time::Duration::from_millis(200));
                 }
             };
+            let (whose, name) = dsip_app::pairing::check(&identity, &welcome).context("reading the welcome code")?;
+            eprintln!("this makes the device one of {name}'s: {whose}");
+            if !yes {
+                eprintln!("is that your identity? [y/N]");
+                anyhow::ensure!(rx.recv().is_ok_and(|l| is_yes(&l)), "not joined");
+            }
             println!("{}", dsip_app::pairing::finish(&identity, &welcome).context("joining")?);
             return Ok(ExitCode::SUCCESS);
         }
-        Cmd::Welcome { identity, code } => {
-            let (welcome, check) = dsip_app::pairing::welcome(&identity, &code).context("welcoming the device")?;
-            println!("check: {check} (the new device shows the same)\n{welcome}");
+        Cmd::Welcome { identity, code, yes } => {
+            let (join, check) = dsip_app::pairing::look(&code).context("looking at the device")?;
+            eprintln!("check: {check}");
+            if !yes {
+                eprintln!("does the new device show the same? [y/N]");
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line)?;
+                anyhow::ensure!(is_yes(&line), "not welcomed");
+            }
+            let (welcome, _) = dsip_app::pairing::welcome(&identity, &join).context("welcoming the device")?;
+            println!("{welcome}");
             match dsip_app::pairing::send(&code, &welcome) {
                 Ok(Some(to)) => println!("sent to the new device at {to}"),
                 Ok(None) => {}

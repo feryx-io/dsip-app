@@ -13,7 +13,8 @@ import '../../l10n/app_localizations.dart';
 /// Whether this device scans codes with its camera: phones. Tests set it.
 bool Function() scanAvailable = () => Platform.isAndroid || Platform.isIOS;
 
-/// Scan a code that starts with [prefix] (`DSIPJ2-`, a join code; `DSIPH1-`, an invitation) with the camera; null when the person goes back.
+/// Scan a code that starts with [prefix] (`DSIPJ`, a join code; `DSIPH`, an invitation; of any version, so that
+/// one of an older app is answered with why it is not taken) with the camera; null when the person goes back.
 /// Tests set it.
 Future<String?> Function(BuildContext context, String prefix) scanCode = (context, prefix) =>
     Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScanPage(prefix: prefix), fullscreenDialog: true));

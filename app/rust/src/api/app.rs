@@ -105,13 +105,20 @@ pub fn pairing_paste(dir: String, code: String) -> anyhow::Result<String> {
     Ok(dsip_app::pairing::full_join(std::path::Path::new(&dir), &code)?)
 }
 
-/// On a device holding the identity in `dir`: the welcome code for the device whose join code is `join`, as
-/// `{"code", "check"}` JSON. `join` is the code in its QR form (the new device is asked for its keys where it
+/// On a device holding the identity: the device whose join code is `join`, before anything is made for it, as
+/// `{"join", "check"}` JSON: the join code with its keys, for [`pairing_welcome`], and the check code for the person to
+/// compare with the one it shows. `join` is the code in its QR form (the new device is asked for its keys where it
 /// listens) or as pasted whole ([`pairing_paste`]); the code alone does not carry the device's keys.
+pub fn pairing_look(join: String) -> anyhow::Result<String> {
+    let (join, check) = dsip_app::pairing::look(&join)?;
+    Ok(serde_json::json!({"join": join, "check": check}).to_string())
+}
+
+/// The person compared the check codes and they match: the welcome code for the device [`pairing_look`] looked at,
+/// from the identity in `dir`. `join` is what that gave.
 pub fn pairing_welcome(dir: String, join: String) -> anyhow::Result<String> {
     dsip_app::keys::use_system_store();
-    let (code, check) = dsip_app::pairing::welcome(std::path::Path::new(&dir), &join)?;
-    Ok(serde_json::json!({"code": code, "check": check}).to_string())
+    Ok(dsip_app::pairing::welcome(std::path::Path::new(&dir), &join)?.0)
 }
 
 /// The new device's handoff while it shows its join code (`dsip_app::pairing::Handoff`): one at a time, the last
@@ -176,19 +183,37 @@ pub fn pairing_invite(dir: String) -> Option<String> {
     Some(qr)
 }
 
-/// The check code of a device the invitation welcomed within `wait_ms`. None when none asked, or the invitation is
-/// stopped.
-pub fn pairing_invite_serve(wait_ms: u32) -> anyhow::Result<Option<String>> {
-    dsip_app::keys::use_system_store();
-    let Some(invite) = INVITE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+fn invite() -> Option<std::sync::Arc<dsip_app::pairing::Invite>> {
+    INVITE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The check code of the device that asked within `wait_ms`, having scanned the invitation: it waits for
+/// [`pairing_invite_answer`]. None when none asked, or the invitation is stopped.
+pub fn pairing_invite_asked(wait_ms: u32) -> anyhow::Result<Option<String>> {
+    let Some(invite) = invite() else {
         std::thread::sleep(std::time::Duration::from_millis(wait_ms.into()));
         return Ok(None);
     };
-    Ok(invite.serve(std::time::Duration::from_millis(wait_ms.into()))?.map(|w| w.check))
+    Ok(invite.asked(std::time::Duration::from_millis(wait_ms.into()))?)
 }
 
-/// The new device in `dir` asks the device whose invitation it scanned (`invite`) for its welcome code, checked for
-/// this device and not joined yet: `{"welcome", "identity", "name"}` JSON.
+/// Whether the check codes match: the device that asked is welcomed, or told no.
+pub fn pairing_invite_answer(matches: bool) -> anyhow::Result<()> {
+    dsip_app::keys::use_system_store();
+    let invite = invite().ok_or_else(|| anyhow::anyhow!("the invitation is over"))?;
+    Ok(if matches { invite.welcome()? } else { invite.refuse()? })
+}
+
+/// Whose welcome code `welcome` is, checked for the new device in `dir`, with nothing joined yet: `{"welcome",
+/// "identity", "name"}` JSON. For one that was pasted, before [`pairing_finish`].
+pub fn pairing_check(dir: String, welcome: String) -> anyhow::Result<String> {
+    dsip_app::keys::use_system_store();
+    let (identity, name) = dsip_app::pairing::check(std::path::Path::new(&dir), &welcome)?;
+    Ok(serde_json::json!({"welcome": welcome.trim(), "identity": identity, "name": name}).to_string())
+}
+
+/// The new device in `dir` asks the device whose invitation it scanned (`invite`) for its welcome code,
+/// waits while the person compares the check codes there, and checks it; not joined yet: `{"welcome", "identity", "name"}` JSON.
 pub fn pairing_ask(dir: String, invite: String) -> anyhow::Result<String> {
     dsip_app::keys::use_system_store();
     let r = dsip_app::pairing::ask(std::path::Path::new(&dir), &invite)?;

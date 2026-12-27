@@ -777,7 +777,12 @@ class AddDeviceDialog extends StatefulWidget {
 class _AddDeviceDialogState extends State<AddDeviceDialog> {
   final _form = GlobalKey<FormState>();
   final _join = TextEditingController();
-  (String, String)? _welcome;
+
+  /// The device looked at, waiting for the person to compare its check code: that, and its join code with its keys;
+  /// null for the join code when it asked through the invitation.
+  ({String check, String? join})? _asking;
+  String? _welcome;
+  bool _refused = false;
   bool _busy = false;
   String? _failed;
 
@@ -790,9 +795,9 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
   String? _notSent;
 
   /// The invitation this device shows for the new device to scan (a desktop has no camera to scan a join code
-  /// with); null when it cannot listen. The check code of the device it welcomed, once one asked.
+  /// with); null when it cannot listen. Whether the device that asked was welcomed.
   String? _inviteQr;
-  String? _invited;
+  bool _invited = false;
   bool _inviting = false;
 
   @override
@@ -809,10 +814,11 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
       setState(() => _inviteQr = qr);
       _inviting = true;
       while (mounted && _inviting) {
-        final check = await client.pairingInviteServe(const Duration(seconds: 1));
+        final check = await client.pairingInviteAsked(const Duration(seconds: 1));
         if (check == null || !mounted || !_inviting) continue;
-        setState(() => _invited = check);
-        _stopInviting();
+        // it waits on its connection: the invitation is stopped once it is answered
+        setState(() => _asking = (check: check, join: null));
+        return;
       }
     } catch (e) {
       if (mounted) setState(() => _failed = Strings.of(context).webFailed('$e'));
@@ -832,30 +838,14 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
     super.dispose();
   }
 
-  Future<void> _make() async {
-    if (!_form.currentState!.validate()) return;
+  /// Run [step], with what it throws said under the form.
+  Future<void> _do(Future<void> Function() step) async {
     setState(() {
       _busy = true;
       _failed = null;
     });
     try {
-      final dir = widget.controller.settings?['identity'] as String? ?? '';
-      final client = widget.controller.client;
-      final join = _join.text.trim();
-      _stopInviting();
-      // scanned with where the new device listens: its keys are asked for there, and the welcome code sent there (and
-      // shown in case it does not arrive); pasted, the keys come after the code
-      final scanned = _scanned != null && _scanned!.split('/').first.trim() == join ? _scanned : null;
-      final codes = await client.pairingWelcome(dir, scanned ?? join);
-      if (mounted) setState(() => _welcome = codes);
-      if (scanned != null) {
-        try {
-          final to = await client.pairingSend(scanned, codes.$1);
-          if (mounted) setState(() => _sentTo = to);
-        } catch (e) {
-          if (mounted) setState(() => _notSent = '$e');
-        }
-      }
+      await step();
     } catch (e) {
       if (mounted) setState(() => _failed = Strings.of(context).webFailed('$e'));
     } finally {
@@ -863,10 +853,58 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
     }
   }
 
+  /// The join code given: the device it is of, and its check code to compare. Nothing is made for it yet.
+  Future<void> _look() async {
+    if (!_form.currentState!.validate()) return;
+    await _do(() async {
+      _stopInviting();
+      final (join, check) = await widget.controller.client.pairingLook(_scannedJoin ?? _join.text.trim());
+      if (mounted) setState(() => _asking = (check: check, join: join));
+    });
+  }
+
+  /// The join code as scanned, when the field still holds that one: it says where the new device listens.
+  String? get _scannedJoin => _scanned != null && _scanned!.split('/').first.trim() == _join.text.trim() ? _scanned : null;
+
+  /// The person compared the check codes.
+  Future<void> _answer(bool matches) => _do(() async {
+    final client = widget.controller.client;
+    final join = _asking!.join;
+    setState(() => _asking = null);
+    if (join == null) {
+      try {
+        await client.pairingInviteAnswer(matches);
+        if (mounted) setState(() => matches ? _invited = true : _refused = true);
+      } catch (_) {
+        if (mounted) setState(() => _refused = true);
+        rethrow;
+      } finally {
+        _stopInviting();
+      }
+      return;
+    }
+    if (!matches) {
+      setState(() => _refused = true);
+      return;
+    }
+    final welcome = await client.pairingWelcome(widget.controller.settings?['identity'] as String? ?? '', join);
+    if (mounted) setState(() => _welcome = welcome);
+    // scanned with where the new device listens: sent there, and shown in case it does not arrive
+    if (_scannedJoin case final scanned?) {
+      try {
+        final to = await client.pairingSend(scanned, welcome);
+        if (mounted) setState(() => _sentTo = to);
+      } catch (e) {
+        if (mounted) setState(() => _notSent = '$e');
+      }
+    }
+  });
+
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final welcome = _welcome;
+    final entering = _asking == null && !_refused && !_invited && welcome == null;
     return AlertDialog(
       title: Text(s.addDeviceTitle),
       content: SingleChildScrollView(
@@ -876,9 +914,15 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_invited case final check?)
-                Text(s.addDeviceInvited(check), key: const Key('invited'))
-              else if (welcome == null)
+              if (_asking case (:final check, join: _)) ...[
+                Text(s.addDeviceCompare(check), key: const Key('compare'), style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text(s.addDeviceCompareWhy),
+              ] else if (_refused)
+                Text(s.addDeviceRefused, key: const Key('refused'))
+              else if (_invited)
+                Text(s.addDeviceInvited, key: const Key('invited'))
+              else if (entering)
                 TextFormField(
                   key: const Key('join'),
                   controller: _join,
@@ -887,11 +931,9 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
                   decoration: InputDecoration(labelText: s.addDeviceJoin),
                   validator: (v) => (v ?? '').trim().isEmpty ? s.addDeviceJoinNeeded : null,
                 ),
-              if (_invited != null)
-                const SizedBox.shrink()
-              else if (welcome == null)
+              if (entering)
                 ScanButton(
-                  prefix: 'DSIPJ2-',
+                  prefix: 'DSIPJ',
                   into: _join,
                   onScanned: () => setState(() {
                     // the QR form: the code, then where the new device listens
@@ -900,16 +942,16 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
                     _join.text = text.split('/').first;
                   }),
                 )
-              else if (_sentTo != null)
-                Text(s.addDeviceSent(welcome.$2), key: const Key('welcome-sent'))
-              else ...[
+              else if (welcome != null && _sentTo != null)
+                Text(s.addDeviceSent, key: const Key('welcome-sent'))
+              else if (welcome != null) ...[
                 if (_notSent != null) ...[Text(s.addDeviceNotSent(_notSent!), key: const Key('welcome-not-sent')), const SizedBox(height: 8)],
-                Text(s.addDeviceWelcome(welcome.$2)),
+                Text(s.addDeviceWelcome),
                 const SizedBox(height: 8),
-                SelectableText(welcome.$1, key: const Key('welcome-code'), style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                SelectableText(welcome, key: const Key('welcome-code'), style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
               ],
               // no camera here to scan the new device's join code with: the new device scans this instead
-              if (welcome == null && _invited == null && _inviteQr != null) ...[
+              if (entering && _inviteQr != null) ...[
                 const SizedBox(height: 12),
                 Text(s.addDeviceInvite),
                 const SizedBox(height: 8),
@@ -926,11 +968,15 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(welcome == null && _invited == null ? s.backupCancel : s.backupDone),
+          child: Text(entering || _asking != null ? s.backupCancel : s.backupDone),
         ),
         if (welcome != null)
-          TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: welcome.$1)), child: Text(s.backupCopy)),
-        if (welcome == null && _invited == null) FilledButton(onPressed: _busy ? null : _make, child: Text(s.addDeviceMake)),
+          TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: welcome)), child: Text(s.backupCopy)),
+        if (entering) FilledButton(onPressed: _busy ? null : _look, child: Text(s.addDeviceNext)),
+        if (_asking != null) ...[
+          TextButton(key: const Key('codes-differ'), onPressed: _busy ? null : () => _answer(false), child: Text(s.addDeviceDiffer)),
+          FilledButton(key: const Key('codes-match'), onPressed: _busy ? null : () => _answer(true), child: Text(s.addDeviceMatch)),
+        ],
       ],
     );
   }

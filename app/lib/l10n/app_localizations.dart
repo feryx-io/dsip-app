@@ -195,7 +195,7 @@ abstract class Strings {
   /// No description provided for @firstRunJoinIntro.
   ///
   /// In en, this message translates to:
-  /// **'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.'**
+  /// **'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Compare the check code when it asks. Both devices need version 0.12.1 or later.'**
   String get firstRunJoinIntro;
 
   /// No description provided for @firstRunJoinCode.
@@ -1612,8 +1612,38 @@ abstract class Strings {
   /// No description provided for @addDeviceInvited.
   ///
   /// In en, this message translates to:
-  /// **'The new device has its welcome code. Check that it shows the same check code: {check}.'**
-  String addDeviceInvited(String check);
+  /// **'The new device has its welcome code. Finish on that device.'**
+  String get addDeviceInvited;
+
+  /// No description provided for @addDeviceCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'The new device shows a check code. Is it {check}?'**
+  String addDeviceCompare(String check);
+
+  /// No description provided for @addDeviceCompareWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Add it only if they are the same. A device added can call and send messages as you.'**
+  String get addDeviceCompareWhy;
+
+  /// No description provided for @addDeviceMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'They match'**
+  String get addDeviceMatch;
+
+  /// No description provided for @addDeviceDiffer.
+  ///
+  /// In en, this message translates to:
+  /// **'They differ'**
+  String get addDeviceDiffer;
+
+  /// No description provided for @addDeviceRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The device was not added. Close this and start again on both devices.'**
+  String get addDeviceRefused;
 
   /// No description provided for @addDeviceJoinNeeded.
   ///
@@ -1621,17 +1651,17 @@ abstract class Strings {
   /// **'Scan the join code the new device shows, or paste what it copies.'**
   String get addDeviceJoinNeeded;
 
-  /// No description provided for @addDeviceMake.
+  /// No description provided for @addDeviceNext.
   ///
   /// In en, this message translates to:
-  /// **'Make the welcome code'**
-  String get addDeviceMake;
+  /// **'Continue'**
+  String get addDeviceNext;
 
   /// No description provided for @addDeviceWelcome.
   ///
   /// In en, this message translates to:
-  /// **'Copy this welcome code to the new device. It should show the same check code: {check}.'**
-  String addDeviceWelcome(String check);
+  /// **'Copy this welcome code to the new device.'**
+  String get addDeviceWelcome;
 
   /// No description provided for @settingsWeb.
   ///
@@ -2149,6 +2179,12 @@ abstract class Strings {
   /// **'A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.'**
   String get firstRunJoinNearby;
 
+  /// No description provided for @firstRunConfirmThere.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare the check code with the one on the other device, and confirm it there.'**
+  String get firstRunConfirmThere;
+
   /// A welcome code arrived over the local network; it names the identity it would join.
   ///
   /// In en, this message translates to:
@@ -2158,8 +2194,8 @@ abstract class Strings {
   /// No description provided for @addDeviceSent.
   ///
   /// In en, this message translates to:
-  /// **'Sent to the new device. Check that it shows the same check code: {check}.'**
-  String addDeviceSent(String check);
+  /// **'Sent to the new device. Finish on that device.'**
+  String get addDeviceSent;
 
   /// No description provided for @addDeviceNotSent.
   ///
