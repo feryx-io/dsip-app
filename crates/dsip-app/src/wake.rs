@@ -32,6 +32,13 @@ pub const FILE: &str = "wake.json";
 /// How often registrations are looked at when nothing asks sooner.
 const CHECK_S: u64 = 3600;
 
+/// Whose calls wake this device (W§4.2 `callers`): everyone's.
+///
+/// Impl: not `granted` yet. Apps before 0.12.0 present no grant when they call, and this one names its own by id only
+/// while they are in use (`GrantClaims::Omitted`), so a device registered `granted` would sleep through its contacts'
+/// calls (W§5.1 "Whose call").
+const CALLERS: Option<String> = None;
+
 /// How soon a step that failed (the gateway or a waker unreachable) is tried again.
 const RETRY_S: u64 = 300;
 
@@ -278,7 +285,7 @@ impl Waking {
                 let key = KeyPair::from_seed(seed(&e.key).unwrap_or_default());
                 let reg = dsip_wake::registration(&key, phone.relay_did(), &e.gateway, &e.handle, now);
                 let seal = dsip_core::hpke::xwing_public(&s.seal_secret());
-                match phone.wake_register(reg, Some(seal), None).await {
+                match phone.wake_register(reg, Some(seal), None, CALLERS).await {
                     Ok(Answer::Accepted { .. }) => {
                         let r = Registered { waker: phone.relay_did().into(), handle: e.handle.clone(), expires_at: now + dsip_wake::W_REGISTRATION_S };
                         let view = Registration::registered(r.expires_at);
@@ -357,7 +364,7 @@ where
         return (Registration::registered(r.expires_at), ask.current.clone());
     }
     let reg = dsip_wake::registration(&KeyPair::from_seed(ask.key), &waker, &ask.gateway, &ask.handle, ask.now);
-    match mx.wake_register(host, reg, None).await {
+    match mx.wake_register(host, reg, None, CALLERS).await {
         Ok(Answer::Accepted { .. }) => {
             let r = Registered { waker, handle: ask.handle, expires_at: ask.now + dsip_wake::W_REGISTRATION_S };
             (Registration::registered(r.expires_at), Some(r))

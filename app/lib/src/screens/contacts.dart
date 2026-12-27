@@ -64,7 +64,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   }
 
   Future<void> _call(String did, {bool video = false}) async {
-    final r = await placeCall(controller, did, video: video);
+    final r = await placeCall(context, controller, did, video: video);
     if (r['response'] == 'call') controller.showTab(Tabs.calls);
   }
 

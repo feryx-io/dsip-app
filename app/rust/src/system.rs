@@ -256,6 +256,11 @@ pub(crate) enum SystemEvent {
         /// The app's call id.
         id: u64,
     },
+    /// A call was refused before it was the app's: one a push had the system ring for rings no more.
+    Refused {
+        /// The DSIP session id.
+        session: String,
+    },
     /// The app stopped: every call it had is over.
     Reset,
     /// A message from someone else arrived: for the system to tell of while no screen of the app is there to (a
@@ -386,6 +391,7 @@ fn follow(app: App) -> tokio::task::JoinHandle<()> {
         loop {
             match changes.recv().await {
                 Ok(Change::Stopped) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                Ok(Change::CallRefused { session }) => say(vec![SystemEvent::Refused { session }]),
                 Ok(Change::Message { message }) => say(message_event(&message, &app.state()).into_iter().collect()),
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => say(calls.sync(&app.state())),
             }
@@ -460,6 +466,9 @@ mod tests {
             video: false,
             camera: false,
             far_video: false,
+            video_offered: false,
+            in_clear: false,
+            waiting: false,
             camera_wanted: false,
             video_asked: false,
             video_refused: false,

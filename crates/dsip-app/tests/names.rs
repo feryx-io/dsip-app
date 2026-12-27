@@ -5,7 +5,7 @@ use dsip_app::{App, Command, Config, Response};
 use dsip_testkit::Network;
 
 async fn start(net: &Network, id: dsip_phone::Identity) -> App {
-    let mut cfg = Config::new(id, "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(id, net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     App::start(cfg).await.unwrap()

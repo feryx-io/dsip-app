@@ -8,7 +8,7 @@ use dsip_app::{App, CallState, Change, Command, Config, Direction, HostKind, Res
 use dsip_testkit::Network;
 
 async fn app(net: &Network, name: &str) -> App {
-    let mut cfg = Config::new(net.identity(name), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity(name), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = Some(HostKind::Tone);
     App::start(cfg).await.expect("the app starts")
@@ -57,6 +57,7 @@ async fn a_call_rings_is_answered_carries_sound_both_ways_and_hangs_up() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
     let mut bob_changes = bob.subscribe();
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
 
     // Bob's app rings: the call is added, incoming, from Alice
@@ -119,15 +120,19 @@ async fn a_call_rings_is_answered_carries_sound_both_ways_and_hangs_up() {
     assert!(matches!(alice.command(Command::Hangup { call: None }).await, Response::Error { .. }), "nothing left to hang up");
 }
 
+/// Between the waiting tone's peak level and the ringback's, on the tone host's scale.
+const QUIET: f32 = 100.0;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_caller_hears_ringback_while_it_rings_and_not_after() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until(&alice, "ringing at Bob", |s| s.calls[&id].state == CallState::Ringing).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     let (frames, peak) = alice.tone_heard().unwrap();
-    assert!(frames >= 10 && peak > 0.05, "Alice's speaker plays the ringback: {frames} frames, peak {peak}");
+    assert!(frames >= 10 && peak > QUIET, "Alice's speaker plays the ringback: {frames} frames, peak {peak}");
     // the callee's speaker rings: its own chime, nothing of the caller's before the answer
     let (frames, peak) = bob.tone_heard().unwrap();
     assert!(frames >= 10 && peak > 0.05, "Bob's speaker rings: {frames} frames, peak {peak}");
@@ -141,15 +146,48 @@ async fn the_caller_hears_ringback_while_it_rings_and_not_after() {
     assert_eq!(bob.tone_heard().unwrap().0, stopped.1, "the ring stops with the call");
 }
 
+/// A phone asleep or out of reach says nothing: the caller is told that the call still waits, hears a quiet tone that is
+/// not the ringback, and the call goes on for longer than the 15 s an invite waits by default (§12.9).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_nothing_answers_to_says_that_it_waits_and_goes_on() {
+    let net = Network::new();
+    let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    alice.hold_key_records(net.key_records());
+    let to = bob.state().me.identity;
+    bob.command(Command::Quit).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let id = call_of(alice.command(Command::Call { to, video: false }).await);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let c = alice.state().calls[&id].clone();
+    assert!(c.state == CallState::Calling && !c.waiting, "{c:?}");
+    assert_eq!(alice.tone_heard().unwrap().0, 0, "nothing heard yet");
+    until(&alice, "waiting at Alice", |s| s.calls[&id].waiting).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let (frames, peak) = alice.tone_heard().unwrap();
+    assert!(frames >= 10 && peak > 1.0 && peak < QUIET, "a quiet tone: {frames} frames, peak {peak}");
+    tokio::time::sleep(Duration::from_secs(13)).await;
+    let c = alice.state().calls[&id].clone();
+    assert!(c.state == CallState::Calling && c.waiting, "past 15 s: {c:?}");
+    assert!(c.sound.is_none(), "the waiting tone is no ringback, and counts as none");
+
+    alice.command(Command::Hangup { call: None }).await;
+    until(&alice, "ended at Alice", |s| s.calls[&id].state.ended()).await;
+    assert!(!alice.state().calls[&id].waiting);
+    let stopped = alice.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(alice.tone_heard().unwrap().0, stopped, "the tone stops with the call");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_whose_system_rings_does_not_ring_here() {
     let net = Network::new();
     let alice = app(&net, "Alice").await;
-    let mut cfg = Config::new(net.identity("Bob"), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity("Bob"), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = Some(HostKind::Tone);
     cfg.ring = false;
     let bob = App::start(cfg).await.expect("the app starts");
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until(&alice, "ringing at Bob", |s| s.calls[&id].state == CallState::Ringing).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -160,6 +198,7 @@ async fn a_phone_whose_system_rings_does_not_ring_here() {
 async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until(&alice, "ringing at Bob", |s| s.calls[&id].state == CallState::Ringing).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -198,6 +237,7 @@ async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
 async fn a_declined_call_ends_at_the_caller() {
     let net = Network::new();
     let (alice, bob) = (app(&net, "Alice").await, app(&net, "Bob").await);
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
     until(&bob, "Bob's call rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
     call_of(bob.command(Command::Decline { call: None }).await);
@@ -212,7 +252,7 @@ async fn ended_calls_are_kept_in_the_history_across_restarts_until_deleted() {
     let (alice_id, bob) = (net.identity("Alice"), app(&net, "Bob").await);
     let dir = alice_id.dir.clone();
     let start = |identity| {
-        let mut cfg = Config::new(identity, "wss://relay.invalid/dsip");
+        let mut cfg = Config::new(identity, net.url());
         cfg.dialer = Some(net.dialer());
         cfg.audio = Some(HostKind::Tone);
         App::start(cfg)
@@ -220,6 +260,7 @@ async fn ended_calls_are_kept_in_the_history_across_restarts_until_deleted() {
     let alice = start(alice_id).await.unwrap();
     let bob_did = bob.state().me.identity;
     for _ in 0..2 {
+        alice.hold_key_records(net.key_records()); // as an introduction would have given them
         let id = call_of(alice.command(Command::Call { to: bob_did.clone(), video: false }).await);
         until(&bob, "Bob's call rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
         call_of(bob.command(Command::Decline { call: None }).await);
@@ -288,6 +329,7 @@ async fn the_control_channel_drives_the_same_app() {
         lines
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     let r = dsip_app::control::request(&path, &Command::Call { to: bob.state().me.identity, video: false }).await.unwrap();
     assert!(matches!(r, Response::Call { .. }), "{r:?}");
     let lines = tokio::time::timeout(Duration::from_secs(10), watcher).await.unwrap().unwrap();

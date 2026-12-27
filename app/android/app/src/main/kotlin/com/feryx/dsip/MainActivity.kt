@@ -2,6 +2,7 @@ package com.feryx.dsip
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,8 +10,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -57,6 +60,33 @@ class MainActivity : FlutterActivity() {
 
     /** Whether the phone is locked behind a PIN, pattern, password or biometric: the app then shows its calls only. */
     private fun deviceLocked(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+
+    /**
+     * Whether a call ringing in may fill the screen of a locked phone (CallService's full-screen intent). Android 14 made
+     * it a setting of its own, off for some installs: the call is then a notification only, and unlocking shows
+     * whatever was open before (found on a real device).
+     */
+    private fun callScreenAllowed(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    /** The system's page with that setting for this app, or the app's notification settings where there is none. */
+    private fun openCallScreenSettings() {
+        val pages = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                add(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
+            }
+            add(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        for (page in pages) {
+            try {
+                startActivity(page)
+                return
+            } catch (e: ActivityNotFoundException) {
+                // the next one
+            }
+        }
+    }
 
     private fun tellLocked() {
         CallSystem.channel?.invokeMethod("locked", deviceLocked())
@@ -175,6 +205,11 @@ class MainActivity : FlutterActivity() {
                 }
                 // The calls Telecom has now, by id (a pushed call's below zero): what the app's tests look at.
                 "deviceLocked" -> result.success(deviceLocked())
+                "callScreenAllowed" -> result.success(callScreenAllowed())
+                "openCallScreenSettings" -> {
+                    openCallScreenSettings()
+                    result.success(null)
+                }
                 "unlock" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).requestDismissKeyguard(this, null)

@@ -18,7 +18,7 @@ fn push_token(token: &str) -> Command {
 }
 
 fn config(net: &Network, id: dsip_phone::Identity, gw: Option<&PushGateway>) -> Config {
-    let mut cfg = Config::new(id, "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(id, net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     cfg.wake = gw.map(|g| WakeConfig { gateway: g.did.clone(), client: Some(g.client.clone()) });
@@ -99,6 +99,7 @@ async fn a_call_to_the_sleeping_app_wakes_it_and_open_wake_reads_who_calls() {
 
     let alice = App::start(config(&net, net.identity("Alice"), None)).await.unwrap();
     let me = alice.state().me;
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     assert!(matches!(alice.command(Command::Call { to: bob_did, video: false }).await, Response::Call { .. }));
     let p = pushes(&gw, 1).await;
     assert_eq!(p[0]["token"], "fcm-token-bob");
@@ -126,6 +127,7 @@ async fn with_the_token_gone_the_registration_ends_and_a_call_wakes_nothing() {
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let alice = App::start(config(&net, net.identity("Alice"), None)).await.unwrap();
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     alice.command(Command::Call { to: bob_did, video: false }).await;
     tokio::time::sleep(Duration::from_millis(1000)).await;
     assert!(gw.recorder.pushes().is_empty(), "{:?}", gw.recorder.pushes());
@@ -212,6 +214,10 @@ async fn apns_gateway(dir: &Path) -> (String, WakeClient, dsip_push::providers::
         resolver: Default::default(),
         web: None,
         limits: dsip_push::Limits::default(),
+        wakers: None,
+        delegation_lifetime: Default::default(),
+        ended: None,
+        revocations: None,
     }));
     let mut docs = dsip_core::did::StaticResolver::default();
     docs.insert(gateway.document(&endpoint));
@@ -276,6 +282,7 @@ async fn an_iphone_enrols_its_two_tokens_apart_calls_at_the_relay_and_messages_a
     bob.stop().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let alice = App::start(config(&net, net.identity("Alice"), None)).await.unwrap();
+    alice.hold_key_records(net.key_records()); // as an introduction would have given them
     alice.command(Command::Call { to: bob_did, video: false }).await;
     let pushed = tokio::time::timeout(Duration::from_secs(10), async {
         loop {

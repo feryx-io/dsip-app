@@ -256,6 +256,13 @@ enum Cmd {
         /// Its group id.
         conversation: String,
     },
+    /// Fetch an attachment that waits: one too large to fetch by itself, or kept by a host this device does not use
+    FetchFile {
+        /// The conversation's group id.
+        conversation: String,
+        /// The message's id.
+        id: String,
+    },
     /// Publish this device's presence: available, busy, away, dnd, offline (invisible), or auto (no record).
     Presence {
         /// The state.
@@ -296,16 +303,24 @@ enum Cmd {
         /// The identity.
         identity: String,
     },
-    /// Call an identity or a device.
+    /// Call an identity or a device. When the key the call would be sealed to is not found, nothing is sent: the response
+    /// is `key_not_found`, and the exit a failure
     Call {
         /// The DID.
         to: String,
+        /// Call even when the key is not found: who runs the servers on the way can then read who calls whom. For this
+        /// call alone.
+        #[arg(long)]
+        in_clear: bool,
     },
     /// Answer the call ringing here (or call `--call`).
     Answer {
         /// The app's call id.
         #[arg(long)]
         call: Option<u64>,
+        /// With this side's camera, when the caller offers video; without, theirs is shown and none is sent.
+        #[arg(long)]
+        video: bool,
     },
     /// Decline the call ringing here.
     Decline {
@@ -561,7 +576,8 @@ async fn main() -> Result<ExitCode> {
             .with_context(|| format!("no app at {}", path.display()))?;
             return Ok(ExitCode::SUCCESS);
         }
-        Cmd::Call { to } => Command::Call { to, video: false },
+        Cmd::Call { to, in_clear: false } => Command::Call { to, video: false },
+        Cmd::Call { to, in_clear: true } => Command::CallInClear { to, video: false },
         Cmd::Introduce { to, purpose, name } => Command::Introduce { to, purpose, name },
         Cmd::DeleteMessage { conversation, id } => Command::DeleteMessage { conversation, id },
         Cmd::DeleteConversation { conversation } => Command::DeleteConversation { conversation },
@@ -576,6 +592,7 @@ async fn main() -> Result<ExitCode> {
             let path = std::path::absolute(&path).with_context(|| format!("{}", path.display()))?;
             Command::SendFile { to, path: path.to_string_lossy().into_owned(), name }
         }
+        Cmd::FetchFile { conversation, id } => Command::FetchFile { conversation, id },
         Cmd::Thread { conversation } => Command::Thread { conversation },
         Cmd::Group { members } => Command::CreateGroup { members },
         Cmd::Add { conversation, identity } => Command::AddMember { conversation, identity },
@@ -588,7 +605,8 @@ async fn main() -> Result<ExitCode> {
         Cmd::ShareAgain { identity } => Command::ShareAgain { identity },
         Cmd::Picture { path } => Command::SetPicture { path: path.map(|p| p.to_string_lossy().into_owned()) },
         Cmd::ShareProfile { introductions, grants } => Command::ShareProfile { introductions, grants },
-        Cmd::Answer { call } => Command::Answer { call },
+        Cmd::Answer { call, video: false } => Command::Answer { call },
+        Cmd::Answer { call, video: true } => Command::AnswerVideo { call },
         Cmd::Decline { call } => Command::Decline { call },
         Cmd::Hangup { call } => Command::Hangup { call },
         Cmd::Mute { call } => Command::Mute { call },
@@ -607,5 +625,5 @@ async fn main() -> Result<ExitCode> {
     };
     let response = control::request(&path, &cmd).await.with_context(|| format!("no app at {}", path.display()))?;
     println!("{}", serde_json::to_string(&response)?);
-    Ok(if matches!(response, Response::Error { .. }) { ExitCode::FAILURE } else { ExitCode::SUCCESS })
+    Ok(if matches!(response, Response::Error { .. } | Response::KeyNotFound { .. }) { ExitCode::FAILURE } else { ExitCode::SUCCESS })
 }

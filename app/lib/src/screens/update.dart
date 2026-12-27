@@ -44,7 +44,10 @@ class UpdateBanner extends StatelessWidget {
   }
 }
 
-/// This copy's version, a check by hand, and what it found.
+/// Questions people ask about DSIP, answered (the DSIP repository's docs/faq.md, on the website).
+const faqUrl = 'https://feryx.io/dsip/faq/';
+
+/// This copy's version, a check by hand, and what it found; and where questions are answered.
 class AboutSettings extends StatelessWidget {
   const AboutSettings({super.key, required this.controller});
   final Controller controller;
@@ -85,6 +88,13 @@ class AboutSettings extends StatelessWidget {
           ],
         ),
         ],
+        const SizedBox(height: 8),
+        TextButton.icon(
+          key: const Key('faq'),
+          onPressed: () => launchUrl(Uri.parse(faqUrl), mode: LaunchMode.externalApplication),
+          icon: const Icon(Icons.help_outline),
+          label: Text(s.settingsFaq),
+        ),
       ],
     );
   }

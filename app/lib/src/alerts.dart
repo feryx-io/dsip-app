@@ -7,7 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 /// Which alerts the user wants (Settings, Alerts): all on by default. Kept on this device in `alerts.json`, beside
 /// `settings.json` (which is `dsip-app`'s, so this is not in it).
 class AlertSettings {
-  const AlertSettings({this.enabled = true, this.messages = true, this.requests = true, this.calls = true});
+  const AlertSettings({this.enabled = true, this.messages = true, this.requests = true, this.calls = true, this.callScreenLater = false});
 
   /// Any alert at all.
   final bool enabled;
@@ -21,20 +21,26 @@ class AlertSettings {
   /// A missed call; on a desktop, a call ringing while the app is not in front too (a phone rings on its own screen).
   final bool calls;
 
-  AlertSettings copyWith({bool? enabled, bool? messages, bool? requests, bool? calls}) => AlertSettings(
+  /// The user said "Not now" to letting calls fill a locked phone's screen: the settings still offer it, the banner does
+  /// not.
+  final bool callScreenLater;
+
+  AlertSettings copyWith({bool? enabled, bool? messages, bool? requests, bool? calls, bool? callScreenLater}) => AlertSettings(
     enabled: enabled ?? this.enabled,
     messages: messages ?? this.messages,
     requests: requests ?? this.requests,
     calls: calls ?? this.calls,
+    callScreenLater: callScreenLater ?? this.callScreenLater,
   );
 
-  Map<String, dynamic> toJson() => {'enabled': enabled, 'messages': messages, 'requests': requests, 'calls': calls};
+  Map<String, dynamic> toJson() => {'enabled': enabled, 'messages': messages, 'requests': requests, 'calls': calls, if (callScreenLater) 'call_screen_later': true};
 
   factory AlertSettings.fromJson(Map<String, dynamic> j) => AlertSettings(
     enabled: j['enabled'] as bool? ?? true,
     messages: j['messages'] as bool? ?? true,
     requests: j['requests'] as bool? ?? true,
     calls: j['calls'] as bool? ?? true,
+    callScreenLater: j['call_screen_later'] as bool? ?? false,
   );
 
   /// The settings kept in [dir], or the defaults.

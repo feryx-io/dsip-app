@@ -27,7 +27,7 @@ async fn mailbox(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints:
 }
 
 async fn app(net: &Network, dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> App {
-    let mut cfg = Config::new(net.identity(name), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity(name), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     cfg.messaging = Some(MessagingConfig {

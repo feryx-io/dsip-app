@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dsip_app/src/alerts.dart';
 import 'package:dsip_app/src/app.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/mobile/platform.dart';
@@ -60,6 +61,50 @@ void main() {
     expect(client.started, isNotNull);
     expect(find.byKey(const Key('microphone-refused')), findsOneWidget);
     expect(find.textContaining('may not use the microphone'), findsOneWidget);
+  });
+
+  testWidgets('a system that keeps calls off a locked screen is told of, with the way to its setting', (tester) async {
+    final mobile = FakeMobile()..callScreen = false;
+    final controller = await open(tester, mobile);
+    const banner = Key('call-screen-off');
+    // the fixture has a call up: it is not covered
+    expect(controller.inCall, isTrue);
+    expect(find.byKey(banner), findsNothing);
+    final state = fixture()['state'] as Map<String, dynamic>;
+    state['calls'] = <Object>[];
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsOneWidget);
+    await tester.tap(find.byKey(const Key('call-screen-open')));
+    expect(mobile.log, contains('call screen settings'));
+    // back from the setting, now on
+    Future<void> backInFront() async {
+      const s = AppLifecycleState.values;
+      for (final x in [s[2], s[3], s[4], s[3], s[2], s[1]]) {
+        tester.binding.handleAppLifecycleStateChanged(x);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    mobile.callScreen = true;
+    await backInFront();
+    expect(find.byKey(banner), findsNothing);
+    // turned off again, and put off: kept, and the settings still have it
+    mobile.callScreen = false;
+    await backInFront();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('call-screen-later')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsNothing);
+    expect((await tester.runAsync(() => AlertSettings.load(dir)))!.callScreenLater, isTrue);
+    controller.tab = Tabs.settings;
+    controller.notifyListeners();
+    await tester.pumpAndSettle();
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const Key('alerts-call-screen')), 300, scrollable: list);
+    expect(find.byKey(const Key('alerts-call-screen')), findsOneWidget);
   });
 
   testWidgets('over a locked phone the app shows its calls and nothing else, until it is unlocked', (tester) async {

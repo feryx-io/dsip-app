@@ -4,7 +4,7 @@
 //! again.
 
 use dsip_app::{
-    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, Introduced, Me, MessageView,
+    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, FileWaits, Introduced, Me, MessageView,
     PresenceView, Profile, RequestView, Mailbox, Response, Settings, State,
 };
 
@@ -51,6 +51,9 @@ fn state() -> State {
         video: id == 2,
         camera: id == 2,
         far_video: id == 2,
+        video_offered: id == 3,
+        in_clear: id == 2,
+        waiting: false,
         camera_wanted: id == 2,
         video_asked: id == 1,
         video_refused: false,
@@ -63,7 +66,7 @@ fn state() -> State {
     ] {
         s.apply(&Change::CallAdded { call: c });
     }
-    s.apply(&Change::Messaging { mailbox: Some("did:key:z6MkMailbox".into()), connected: true, admission: None });
+    s.apply(&Change::Messaging { mailbox: Some("did:key:z6MkMailbox".into()), connected: true, admission: None, device_expires: Some(1_796_000_000) });
     s.apply(&Change::Conversations {
         conversations: vec![ConversationView {
             group: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(),
@@ -135,6 +138,8 @@ fn the_messages_the_desktop_app_reads() {
         content_type: None,
         size: None,
         path: None,
+        waits: None,
+        showable: false,
         purpose: None,
         duration_ms: None,
         session: None,
@@ -172,6 +177,13 @@ fn the_messages_the_desktop_app_reads() {
                 contact: Some("did:key:z6MkCarol".into()),
                 ..message("01M6EKRTVG3C55DFMQ401G3MC6", "did:key:z6MkBob", false, None, "contact", 1_793_600_200)
             },
+            MessageView {
+                name: Some("holiday.zip".into()),
+                content_type: Some("application/zip".into()),
+                size: Some(73_400_320),
+                waits: Some(FileWaits { host: "files.example.net".into(), size: 73_400_320 }),
+                ..message("01M6EKRTVG3C55DFMQ401G3MC7", "did:key:z6MkBob", false, None, "file", 1_793_600_240)
+            },
         ],
     };
     let arrived = Change::Message { message: message("01M6EKRTVG3C55DFMQ401G3MC3", "did:key:z6MkBob", false, Some("hi Alice"), "text", 1_793_600_120) };
@@ -180,8 +192,11 @@ fn the_messages_the_desktop_app_reads() {
         "message": arrived,
         "conversation": Response::Conversation { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into() },
         "granted": Change::Granted { by: "did:key:z6MkBob".into() },
-        "message_file": Change::MessageFile { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(), id: "01M6EKRTVG3C55DFMQ401G3MC4".into(),
+        "message_file": Change::MessageFile { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(), id: "01M6EKRTVG3C55DFMQ401G3MC4".into(), showable: false,
                                               path: "/home/alice/.local/share/dsip/media/01M6EKRTVG3C55DFMQ401G3MC4-plan.pdf".into() },
+        "file_waits": Change::FileWaits { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(), id: "01M6EKRTVG3C55DFMQ401G3MC7".into(),
+                                          waits: FileWaits { host: "files.example.net".into(), size: 73_400_320 } },
+        "key_not_found": Response::KeyNotFound { to: "did:key:z6MkBob".into() },
         "message_status": Change::MessageStatus { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(),
                                                   statuses: [("01M6EKRTVG3C55DFMQ401G3MC1".to_string(), "read".to_string())].into() },
         "removed": Change::Removed { conversation: "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk".into(), by: "did:key:z6MkCarol".into() },

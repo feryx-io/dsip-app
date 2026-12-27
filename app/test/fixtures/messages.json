@@ -59,6 +59,21 @@
         "sent_at": 1793600200,
         "name": "Carol Jones",
         "contact": "did:key:z6MkCarol"
+      },
+      {
+        "conversation": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
+        "id": "01M6EKRTVG3C55DFMQ401G3MC7",
+        "from": "did:key:z6MkBob",
+        "mine": false,
+        "kind": "file",
+        "sent_at": 1793600240,
+        "name": "holiday.zip",
+        "content_type": "application/zip",
+        "size": 73400320,
+        "waits": {
+          "host": "files.example.net",
+          "size": 73400320
+        }
       }
     ]
   },
@@ -87,6 +102,19 @@
     "conversation": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
     "id": "01M6EKRTVG3C55DFMQ401G3MC4",
     "path": "/home/alice/.local/share/dsip/media/01M6EKRTVG3C55DFMQ401G3MC4-plan.pdf"
+  },
+  "file_waits": {
+    "change": "file_waits",
+    "conversation": "MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk",
+    "id": "01M6EKRTVG3C55DFMQ401G3MC7",
+    "waits": {
+      "host": "files.example.net",
+      "size": 73400320
+    }
+  },
+  "key_not_found": {
+    "response": "key_not_found",
+    "to": "did:key:z6MkBob"
   },
   "message_status": {
     "change": "message_status",

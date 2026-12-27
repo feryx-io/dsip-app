@@ -55,7 +55,7 @@ async fn mailbox_keeping_schedules(dir: &Path, name: &str, tls: &tokio_rustls::T
 }
 
 async fn app(net: &Network, dir: &Path, name: &str, mailbox: (String, String), hints: &str) -> App {
-    let mut cfg = Config::new(net.identity(name), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity(name), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     cfg.messaging = Some(MessagingConfig {
@@ -113,6 +113,11 @@ async fn hints_published(hints: &str, apps: &[&App]) {
     }
 }
 
+/// How a PNG of 65,536 by 65,536 begins.
+const WIDE: [u8; 24] = *b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\x01\0\0\0\x01\0\0";
+/// How a JPEG begins, up to its frame header: 64 by 64.
+const JPEG: [u8; 17] = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 64, 0, 64];
+
 /// Settings kept from DSIP 1.0 name the mailbox by its `did:key`, which no 2.0 mailbox has: the app takes the DID the
 /// mailbox at that address proves, binds, and says which it is (the app's screen saves it). A mailbox named by a 2.0
 /// DID that is not the one at its address is refused as before.
@@ -155,7 +160,7 @@ async fn an_app_stopped_starts_again_at_once() {
     let id_dir = net.identity("Alice").dir;
     let start = || {
         let id = dsip_phone::Identity::load(&id_dir).expect("the identity made");
-        let mut cfg = Config::new(id, "wss://relay.invalid/dsip");
+        let mut cfg = Config::new(id, net.url());
         cfg.dialer = Some(net.dialer());
         cfg.audio = None;
         cfg.messaging = Some(MessagingConfig { mailbox: mb.clone(), hints_nodes: vec![hints.clone()], ca: Some(dir.join("cert.pem")),
@@ -398,11 +403,11 @@ async fn profile_cards_go_with_the_introduction_and_the_grant_when_shared() {
         std::fs::write(&p, bytes).unwrap();
         p.to_string_lossy().into_owned()
     };
-    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    let mut jpeg = JPEG.to_vec();
     jpeg.resize(4_096, 7);
     let mut large = jpeg.clone();
     large.push(7);
-    for (bad, why) in [(file("large.jpg", &large), "at most 4096"), (file("a.gif", b"GIF89a..."), "JPEG or a PNG")] {
+    for (bad, why) in [(file("large.jpg", &large), "at most 4096"), (file("a.gif", b"GIF89a..."), "JPEG or a PNG"), (file("wide.png", &WIDE), "1024")] {
         let Response::Error { message } = alice.command(Command::SetPicture { path: Some(bad) }).await else { panic!("taken") };
         assert!(message.contains(why), "{message}");
     }
@@ -498,7 +503,7 @@ async fn a_changed_card_goes_in_the_conversation_past_what_a_mailbox_takes_from_
     until(&alice, "Alice follows Bob", |s| s.presence.following.iter().any(|p| p.identity == bob_did && p.state.is_some())).await;
 
     let file = |name: &str, fill: u8| {
-        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+        let mut jpeg = JPEG.to_vec();
         jpeg.resize(2_000, fill);
         let p = dir.join(name);
         std::fs::write(&p, &jpeg).unwrap();
@@ -562,7 +567,7 @@ async fn a_changed_card_reaches_those_already_contacts() {
     until(&alice, "Alice follows Bob", |s| s.presence.following.iter().any(|p| p.identity == bob_did && p.state.is_some())).await;
 
     let file = |name: &str, fill: u8| {
-        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+        let mut jpeg = JPEG.to_vec();
         jpeg.resize(2_000, fill);
         let p = dir.join(name);
         std::fs::write(&p, &jpeg).unwrap();

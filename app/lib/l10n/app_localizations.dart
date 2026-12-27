@@ -426,6 +426,12 @@ abstract class Strings {
   /// **'Answer'**
   String get callAnswer;
 
+  /// No description provided for @callAnswerVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer with video'**
+  String get callAnswerVideo;
+
   /// No description provided for @callDecline.
   ///
   /// In en, this message translates to:
@@ -456,6 +462,12 @@ abstract class Strings {
   /// **'Calling…'**
   String get callCalling;
 
+  /// No description provided for @callWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Still trying to reach them…'**
+  String get callWaiting;
+
   /// No description provided for @callRingingThere.
   ///
   /// In en, this message translates to:
@@ -467,6 +479,48 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Incoming call'**
   String get callRingingHere;
+
+  /// No description provided for @callRingingHereVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Incoming video call'**
+  String get callRingingHereVideo;
+
+  /// No description provided for @callLookingUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking them up…'**
+  String get callLookingUp;
+
+  /// No description provided for @keyNotFoundTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}\'s key was not found'**
+  String keyNotFoundTitle(String name);
+
+  /// No description provided for @keyNotFoundBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not find the key that hides who is calling whom. It may be found if you try again in a moment.\n\nIf you call without it, whoever runs the servers the call goes through can read your name, who you call and your network address. What you say and show stays encrypted.'**
+  String get keyNotFoundBody;
+
+  /// No description provided for @callInClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Call without it'**
+  String get callInClear;
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
+  /// No description provided for @callInClearNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'The servers this call went through could read who called whom. What you say and show is encrypted.'**
+  String get callInClearNotice;
 
   /// No description provided for @callAnswered.
   ///
@@ -1675,6 +1729,12 @@ abstract class Strings {
   /// **'Check for updates'**
   String get updateCheck;
 
+  /// No description provided for @settingsFaq.
+  ///
+  /// In en, this message translates to:
+  /// **'Questions and answers'**
+  String get settingsFaq;
+
   /// No description provided for @updateChecking.
   ///
   /// In en, this message translates to:
@@ -1746,6 +1806,24 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'What\'s new'**
   String get updateNotes;
+
+  /// No description provided for @callScreenOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls cannot fill the screen while your phone is locked: you only get a notification. Turn on full screen notifications for DSIP.'**
+  String get callScreenOff;
+
+  /// No description provided for @callScreenLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get callScreenLater;
+
+  /// No description provided for @callScreenOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open setting'**
+  String get callScreenOpen;
 
   /// On a phone, when the system refused the microphone.
   ///
@@ -2346,6 +2424,30 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Downloading…'**
   String get attachmentFetching;
+
+  /// No description provided for @attachmentFetch.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get attachmentFetch;
+
+  /// No description provided for @attachmentWaits.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} at {host}'**
+  String attachmentWaits(String size, String host);
+
+  /// No description provided for @deviceExpires.
+  ///
+  /// In en, this message translates to:
+  /// **'This device stops working on {date} unless your main device renews it. Open the app on your main device before then.'**
+  String deviceExpires(String date);
+
+  /// No description provided for @deviceExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This device is no longer part of your identity: it was not renewed in time. Add it again from your main device.'**
+  String get deviceExpired;
 
   /// No description provided for @attachmentOpen.
   ///

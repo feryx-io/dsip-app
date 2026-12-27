@@ -29,6 +29,21 @@ pub const RINGBACK_HZ: (f32, f32) = (440.0, 480.0);
 /// Its cadence: on, then off, milliseconds (2 s on, 4 s off).
 pub const RINGBACK_CADENCE_MS: (u64, u64) = (2_000, 4_000);
 
+/// The tone while a call placed here still waits to reach the callee's phone: two notes, Hz (G4, C5), short, quiet and
+/// far apart, so that nobody takes it for ringing.
+pub const WAITING_HZ: (f32, f32) = (392.0, 523.3);
+/// Its cadence: on, then off, milliseconds.
+pub const WAITING_CADENCE_MS: (u64, u64) = (160, 2_340);
+
+/// What the caller hears before the answer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Before {
+    /// It rings at the callee.
+    Ringback,
+    /// Nothing came from the callee's phone yet.
+    Waiting,
+}
+
 /// The ring's two notes, Hz (E6, B5): a chime, not a telephone's bell.
 pub const RING_HZ: (f32, f32) = (1318.5, 987.8);
 /// How long each note sounds, and the silence after the two pairs of them, milliseconds.
@@ -78,8 +93,8 @@ pub struct Audio {
     heard: Arc<Mutex<mpsc::UnboundedReceiver<Bytes>>>,
     tap: mpsc::UnboundedSender<Bytes>,
     active: std::sync::Mutex<Option<(u64, Vec<JoinHandle<()>>)>>,
-    /// The ringback tone playing, and for which call.
-    ringback: std::sync::Mutex<Option<(u64, JoinHandle<()>)>>,
+    /// The tone a caller hears before the answer, playing, and for which call.
+    before: std::sync::Mutex<Option<(u64, Before, JoinHandle<()>)>>,
     /// The ring playing, and for which call.
     ring: std::sync::Mutex<Option<(u64, JoinHandle<()>)>>,
     /// The recording under way: told to stop through its sender, it answers with how long it is.
@@ -139,7 +154,7 @@ impl Audio {
         let (feed, feed_rx) = dsip_media::Feed::channel();
         let (tap, heard) = mpsc::unbounded_channel();
         Ok(Audio { host, kind, feed, feed_rx, heard: Arc::new(Mutex::new(heard)), tap, active: std::sync::Mutex::new(None),
-                   ringback: std::sync::Mutex::new(None), ring: std::sync::Mutex::new(None), recording: std::sync::Mutex::new(None),
+                   before: std::sync::Mutex::new(None), ring: std::sync::Mutex::new(None), recording: std::sync::Mutex::new(None),
                    playing: std::sync::Mutex::new(None), tone, counters: Arc::default() })
     }
 
@@ -211,11 +226,26 @@ impl Audio {
     /// `ringing` progress): [`RINGBACK_HZ`] in [`RINGBACK_CADENCE_MS`], until [`Audio::stop_ringback`], the call's
     /// [`Audio::start`], or another call's ringback. Made here: nothing comes from the callee before the answer.
     pub fn ringback(&self, id: u64) -> Result<(), String> {
+        self.counters.ringback.store(0, Ordering::Relaxed);
+        self.before(id, Before::Ringback)
+    }
+
+    /// Play the waiting tone ([`WAITING_HZ`]) for call `id`, placed here, while nothing has come from the callee's
+    /// phone: it says that the call is still being tried, and not that it rings. Until [`Audio::ringback`],
+    /// [`Audio::stop_ringback`] or the call's [`Audio::start`].
+    pub fn waiting(&self, id: u64) -> Result<(), String> {
+        self.before(id, Before::Waiting)
+    }
+
+    fn before(&self, id: u64, what: Before) -> Result<(), String> {
         let mut playback = self.host.make_playback(FORMAT).map_err(|e| e.to_string())?;
         let counters = self.counters.clone();
-        counters.ringback.store(0, Ordering::Relaxed);
+        let (hz, cadence, level) = match what {
+            Before::Ringback => (RINGBACK_HZ, RINGBACK_CADENCE_MS, 0.15),
+            Before::Waiting => (WAITING_HZ, WAITING_CADENCE_MS, 0.05),
+        };
         let task = tokio::spawn(async move {
-            let (on, off) = (RINGBACK_CADENCE_MS.0 / 20, RINGBACK_CADENCE_MS.1 / 20); // in 20 ms frames
+            let (on, off) = (cadence.0 / 20, cadence.1 / 20); // in 20 ms frames
             let rate = FORMAT.sample_rate as f32;
             let mut n: u64 = 0; // samples since the tone started
             let mut clock = tokio::time::interval(std::time::Duration::from_millis(20));
@@ -229,29 +259,31 @@ impl Audio {
                             return 0;
                         }
                         let t = (n + i) as f32 / rate;
-                        let v = (2.0 * std::f32::consts::PI * RINGBACK_HZ.0 * t).sin() + (2.0 * std::f32::consts::PI * RINGBACK_HZ.1 * t).sin();
-                        (v * 0.15 * i16::MAX as f32) as i16
+                        let v = (2.0 * std::f32::consts::PI * hz.0 * t).sin() + (2.0 * std::f32::consts::PI * hz.1 * t).sin();
+                        (v * level * i16::MAX as f32) as i16
                     })
                     .collect();
                 n += FRAME_SAMPLES as u64;
                 if let Err(e) = playback.write_frame(&AudioFrame { samples, format: FORMAT }).await {
-                    Counters::set(&counters.speaker_error, format!("ringback: {e}"));
+                    Counters::set(&counters.speaker_error, format!("the tone before the answer: {e}"));
                     return;
                 }
-                Counters::add(&counters.ringback);
+                if what == Before::Ringback {
+                    Counters::add(&counters.ringback);
+                }
             }
         });
-        if let Some((_, old)) = self.ringback.lock().unwrap_or_else(|e| e.into_inner()).replace((id, task)) {
+        if let Some((_, _, old)) = self.before.lock().unwrap_or_else(|e| e.into_inner()).replace((id, what, task)) {
             old.abort();
         }
         Ok(())
     }
 
-    /// Stop call `id`'s ringback tone, if it plays.
+    /// Stop call `id`'s ringback or waiting tone, if one plays.
     pub fn stop_ringback(&self, id: u64) {
-        let mut r = self.ringback.lock().unwrap_or_else(|e| e.into_inner());
-        if r.as_ref().is_some_and(|(a, _)| *a == id) {
-            if let Some((_, t)) = r.take() {
+        let mut r = self.before.lock().unwrap_or_else(|e| e.into_inner());
+        if r.as_ref().is_some_and(|(a, _, _)| *a == id) {
+            if let Some((_, _, t)) = r.take() {
                 t.abort();
             }
         }
@@ -311,7 +343,7 @@ impl Audio {
 
     /// Whether call `id`'s ringback tone plays.
     pub fn ringing_back(&self, id: u64) -> bool {
-        self.ringback.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(a, t)| *a == id && !t.is_finished())
+        self.before.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(a, w, t)| *a == id && *w == Before::Ringback && !t.is_finished())
     }
 
     /// Give the devices to call `id`, `muted` read for every frame. A call that had them stops, and so does `id`'s
@@ -546,7 +578,7 @@ impl Audio {
                 let _ = stop.send(());
             }
         }
-        if let Some((_, t)) = self.ringback.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some((_, _, t)) = self.before.lock().unwrap_or_else(|e| e.into_inner()).take() {
             t.abort();
         }
         if let Some((_, t)) = self.ring.lock().unwrap_or_else(|e| e.into_inner()).take() {

@@ -110,6 +110,20 @@ class Controller extends ChangeNotifier {
   /// The system said no to the microphone: calls still ring and connect, but the other side hears nothing.
   bool microphoneRefused = false;
 
+  /// The system lets a call ringing in on a locked phone show as a notification only ([MobilePlatform.callScreenAllowed]).
+  bool callScreenOff = false;
+
+  /// Asked at the start and each time the app is in front again: the user may have come back from the setting.
+  Future<void> _checkCallScreen() async {
+    final off = !(await mobile?.callScreenAllowed().catchError((Object _) => true) ?? true);
+    if (off == callScreenOff) return;
+    callScreenOff = off;
+    notifyListeners();
+  }
+
+  /// Open the system's page where the user allows it.
+  Future<void> openCallScreenSettings() async => mobile?.openCallScreenSettings();
+
   /// Look for a newer release half a minute after the start and every hour (the app does; tests do not).
   final bool checkUpdates;
 
@@ -193,9 +207,13 @@ class Controller extends ChangeNotifier {
   Future<void> load() async {
     _lifecycle ??= AppLifecycleListener(onStateChange: (s) {
       client.log('app is ${s.name}');
-      if (s == AppLifecycleState.resumed) _networkIsBack();
+      if (s == AppLifecycleState.resumed) {
+        _networkIsBack();
+        unawaited(_checkCallScreen());
+      }
     });
     alertSettings = await AlertSettings.load(store.dir);
+    unawaited(_checkCallScreen());
     await pictures.load();
     await alerter?.init(openAlert);
     final settings = this.settings = await store.load();
@@ -456,7 +474,12 @@ class Controller extends ChangeNotifier {
           final c = u.change!;
           final thread = threads[c['conversation'] as String];
           final i = thread?.indexWhere((t) => t.id == c['id']) ?? -1;
-          if (i >= 0) thread![i] = thread[i].withPath(c['path'] as String);
+          if (i >= 0) thread![i] = thread[i].withPath(c['path'] as String, showable: c['showable'] as bool? ?? false);
+        case 'file_waits':
+          final c = u.change!;
+          final thread = threads[c['conversation'] as String];
+          final i = thread?.indexWhere((t) => t.id == c['id']) ?? -1;
+          if (i >= 0) thread![i] = thread[i].withWaits(FileWaits.fromJson(c['waits'] as Map<String, dynamic>));
         case 'message_status':
           final c = u.change!;
           final thread = threads[c['conversation'] as String];
@@ -634,6 +657,16 @@ class Controller extends ChangeNotifier {
     final r = await run({'command': 'thread', 'conversation': group});
     if (r['response'] != 'thread') return;
     threads[group] = [for (final m in r['messages'] as List) MessageView.fromJson(m as Map<String, dynamic>)];
+    notifyListeners();
+  }
+
+  /// Fetch the attachment of [message], which waits for the user.
+  Future<void> fetchFile(MessageView message) async {
+    final r = await run({'command': 'fetch_file', 'conversation': message.conversation, 'id': message.id});
+    if (errorOf(r) != null) return;
+    final thread = threads[message.conversation];
+    final i = thread?.indexWhere((t) => t.id == message.id) ?? -1;
+    if (i >= 0 && thread![i].path == null) thread[i] = thread[i].withWaits(null);
     notifyListeners();
   }
 

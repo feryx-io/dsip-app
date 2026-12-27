@@ -70,8 +70,11 @@ String sizeText(int bytes) => switch (bytes) {
 
 /// An attachment in a message: an image shown once it is here, else a card with its name and size, to open or save.
 class AttachmentView extends StatelessWidget {
-  const AttachmentView({super.key, required this.message, required this.color});
+  const AttachmentView({super.key, required this.message, required this.color, this.fetch});
   final MessageView message;
+
+  /// Fetch the attachment, when it waits for the user.
+  final VoidCallback? fetch;
 
   /// The text colour of the bubble it is in.
   final Color color;
@@ -130,12 +133,18 @@ class AttachmentView extends StatelessWidget {
               children: [
                 Text(shownName(name), style: style.copyWith(fontSize: 14, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis, maxLines: 1),
                 Text(
-                  path == null ? s.attachmentFetching : (m.size == null ? '' : sizeText(m.size!)),
+                  m.waits != null
+                      ? s.attachmentWaits(sizeText(m.waits!.size), m.waits!.host)
+                      : (path == null ? s.attachmentFetching : (m.size == null ? '' : sizeText(m.size!))),
                   style: style.copyWith(fontSize: 12, color: color.withValues(alpha: 0.75)),
                 ),
               ],
             ),
           ),
+          if (m.waits != null && fetch != null) ...[
+            const SizedBox(width: 8),
+            TextButton(key: Key('fetch-${m.id}'), style: button, onPressed: fetch, child: Text(s.attachmentFetch)),
+          ],
           if (path != null) ...[
             const SizedBox(width: 8),
             if (opensDirectly(path)) ...[
@@ -147,7 +156,8 @@ class AttachmentView extends StatelessWidget {
         ],
       ),
     );
-    if (!image || path == null) return card;
+    // the core read what size the picture says it is: one too large, or that does not say, is a file like any other
+    if (!m.showable || path == null) return card;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

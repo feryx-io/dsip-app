@@ -241,6 +241,8 @@ final class CallSystem: NSObject, CXProviderDelegate {
     case "outgoing": if uuids[id] == nil { reportOutgoing(id: id, name: name, address: address) }
     case "connected": reportConnected(id: id)
     case "ended": reportEnded(id: id)
+    // refused as it came: a push may have it ringing
+    case "refused": if let from = pushed(event["session"] as? String ?? "") { reportEnded(id: from) }
     // The app stopped: its calls are over; a pushed call waits on.
     case "reset":
       for id in uuids.keys where id >= 0 { reportEnded(id: id) }

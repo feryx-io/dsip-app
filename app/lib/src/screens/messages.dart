@@ -147,6 +147,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 AdmissionBanner(why: why, controller: c)
               else if (!m.connected)
                 MaterialBanner(content: Text(s.messagingOffline), actions: const [SizedBox.shrink()]),
+              if (m.deviceExpires case final at?)
+                MaterialBanner(
+                  key: const Key('device-expires'),
+                  leading: const Icon(Icons.warning_amber_outlined),
+                  content: Text(
+                    at * 1000 <= DateTime.now().millisecondsSinceEpoch
+                        ? s.deviceExpired
+                        : s.deviceExpires(MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(at * 1000))),
+                  ),
+                  actions: const [SizedBox.shrink()],
+                ),
               Padding(
                 padding: const EdgeInsets.all(8),
                 child: Wrap(
@@ -417,7 +428,7 @@ class _ThreadState extends State<_Thread> {
 
   /// Call the one this conversation is with, and show the call.
   Future<void> _call(String peer, {bool video = false}) async {
-    final r = await placeCall(widget.controller, peer, video: video);
+    final r = await placeCall(context, widget.controller, peer, video: video);
     if (r['response'] == 'call') widget.controller.showTab(Tabs.calls);
   }
 
@@ -744,7 +755,7 @@ class _DraftState extends State<_Draft> {
 
   /// Call them, and show the call.
   Future<void> _call({bool video = false}) async {
-    final r = await placeCall(widget.controller, widget.peer, video: video);
+    final r = await placeCall(context, widget.controller, widget.peer, video: video);
     if (r['response'] == 'call') widget.controller.showTab(Tabs.calls);
   }
 
@@ -957,10 +968,10 @@ class _Bubble extends StatelessWidget {
           children: [
             if (group && !message.mine)
               Text(from, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onBubble)),
-            if (message.audio)
+            if (message.audio && message.waits == null)
               VoiceNote(message: message, playing: playing, controller: controller, color: onBubble)
             else if (message.attachment)
-              AttachmentView(message: message, color: onBubble)
+              AttachmentView(message: message, color: onBubble, fetch: () => controller.fetchFile(message))
             else if (message.kind == 'contact' && message.contact != null)
               _SharedContact(message: message, state: state, controller: controller, color: onBubble, from: from)
             else

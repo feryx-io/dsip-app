@@ -155,6 +155,13 @@ abstract class MobilePlatform {
 
   /// Ask the system to have the user unlock the phone.
   Future<void> unlock();
+
+  /// Whether a call ringing in may fill a locked phone's screen. Android 14 and later have a setting for it, which may
+  /// be off: the call is then a notification only, and unlocking the phone does not show the app.
+  Future<bool> callScreenAllowed();
+
+  /// Open the system's page with that setting.
+  Future<void> openCallScreenSettings();
 }
 
 /// The app's own channel to `MainActivity` (Kotlin) and `AppDelegate` (Swift).
@@ -250,6 +257,24 @@ class NativeMobile implements MobilePlatform {
       await _channel.invokeMethod<void>('unlock');
     } on MissingPluginException {
       // nothing to ask
+    }
+  }
+
+  @override
+  Future<bool> callScreenAllowed() async {
+    try {
+      return await _channel.invokeMethod<bool>('callScreenAllowed') ?? true;
+    } on MissingPluginException {
+      return true; // a system without the setting (iOS: CallKit's own screen shows the call)
+    }
+  }
+
+  @override
+  Future<void> openCallScreenSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openCallScreenSettings');
+    } on MissingPluginException {
+      // no such page
     }
   }
 

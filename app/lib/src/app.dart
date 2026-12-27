@@ -254,6 +254,25 @@ class _HomeState extends State<Home> {
             content: Text(s.microphoneRefused),
             actions: const [SizedBox.shrink()],
           ),
+        // not while a call is up: it is the call that wants the screen
+        if (widget.controller.callScreenOff && !widget.controller.alertSettings.callScreenLater && !widget.controller.inCall)
+          MaterialBanner(
+            key: const Key('call-screen-off'),
+            leading: const Icon(Icons.screen_lock_portrait),
+            content: Text(s.callScreenOff),
+            actions: [
+              TextButton(
+                key: const Key('call-screen-later'),
+                onPressed: () => widget.controller.setAlerts(widget.controller.alertSettings.copyWith(callScreenLater: true)),
+                child: Text(s.callScreenLater),
+              ),
+              FilledButton(
+                key: const Key('call-screen-open'),
+                onPressed: widget.controller.openCallScreenSettings,
+                child: Text(s.callScreenOpen),
+              ),
+            ],
+          ),
         Expanded(
           child: switch (_tab) {
             Tabs.calls => CallsScreen(controller: widget.controller, state: state),

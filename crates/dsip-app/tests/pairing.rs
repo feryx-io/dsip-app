@@ -22,17 +22,21 @@ async fn a_device_that_joined_by_codes_rings_for_its_identity() {
     assert_eq!(dsip_app::pairing::finish(&second, &welcome).unwrap(), ann.meta.identity);
     let joined = dsip_app::keys::load_identity(&second).unwrap();
     assert!(joined.controller.is_none());
+    let joined_ka = joined.key_agreement.as_ref().unwrap().delegation.frame();
 
-    let mut cfg = Config::new(joined, "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(joined, net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     let device = App::start(cfg).await.expect("the joined device binds as the identity");
     assert_eq!(device.state().me.identity, ann.meta.identity);
 
-    let mut cfg = Config::new(net.identity("Bob"), "wss://relay.invalid/dsip");
+    let mut cfg = Config::new(net.identity("Bob"), net.url());
     cfg.dialer = Some(net.dialer());
     cfg.audio = None;
     let bob = App::start(cfg).await.unwrap();
+    // as Ann's hint would have given them: her key record, and the key agreement key each of her devices holds
+    bob.hold_key_records(net.key_records());
+    bob.hold_key_agreement(serde_json::from_str(&joined_ka).unwrap());
     assert!(matches!(bob.command(Command::Call { to: ann.meta.identity.clone(), video: false }).await, Response::Call { .. }));
     tokio::time::timeout(Duration::from_secs(15), async {
         while !device.state().calls.values().any(|c| c.direction == Direction::Incoming && c.state == CallState::Ringing) {
