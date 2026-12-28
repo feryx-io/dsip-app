@@ -152,13 +152,13 @@ void main() {
     // the history says which calls were video calls, and calls back either way
     await tester.tap(find.text('Calls').last);
     await tester.pumpAndSettle();
-    // a call says what it was under the name and is called back from its line; pressed, it opens to the rest
-    expect(tester.widget<Text>(find.byKey(const Key('history-summary-$bobs'))).data, contains('Video call'));
-    expect(find.byKey(const Key('call-back-$bobs')), findsOneWidget);
+    // a call is one line, which way, who and when; pressed, it opens to the rest
+    expect(find.byKey(const Key('history-when-$bobs')), findsOneWidget);
+    expect(find.byKey(const Key('call-back-$bobs')), findsNothing);
     expect(find.byKey(const Key('history-details-$bobs')), findsNothing);
     await tester.tap(find.byKey(const Key('history-$bobs')));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('history-details-$bobs')), matching: find.textContaining('Video call ·')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('history-details-$bobs')), matching: find.textContaining('Video call')), findsOneWidget);
     await tester.tap(find.byKey(const Key('call-back-video-$bobs')));
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'call', 'to': 'did:key:z6MkBob', 'video': true});
@@ -203,7 +203,9 @@ void main() {
     // the same picture on her calls
     await tester.tap(find.text('Calls').last);
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('history-01M6BTTMQ9QMKY9SYTY8415VZ9')), matching: find.byKey(const Key('avatar-picture-$carol'))), findsOneWidget);
+    await tester.tap(find.byKey(const Key('history-01M6BTTMQ9QMKY9SYTY8415VZ9')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const Key('history-details-01M6BTTMQ9QMKY9SYTY8415VZ9')), matching: find.byKey(const Key('avatar-picture-$carol'))), findsOneWidget);
 
     // kept for the next start, until removed
     final again = Pictures(controller.pictures.dir);
@@ -316,7 +318,8 @@ void main() {
     await open(tester, 'Calls', size: const Size(1200, 1400));
     const missed = '01M6BTTMQ9QMKY9SYTY8415VZ9';
     final tile = find.byKey(const Key('history-$missed'));
-    expect(tester.widget<Text>(find.byKey(const Key('history-summary-$missed'))).data, startsWith('Missed · '));
+    expect(find.descendant(of: tile, matching: find.byIcon(Icons.call_missed)), findsOneWidget);
+    expect(tester.getSize(tile).height, lessThan(50), reason: 'one line');
     await tester.tap(tile);
     await tester.pumpAndSettle();
     final details = find.byKey(const Key('history-details-$missed'));

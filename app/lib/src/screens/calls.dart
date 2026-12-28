@@ -54,26 +54,20 @@ class _CallsScreenState extends State<CallsScreen> {
     await widget.controller.run({'command': 'clear_history'});
   }
 
-  /// The time of day [c] ended, as the locale writes it.
-  String _time(BuildContext context, CallRecord c) => MaterialLocalizations.of(context).formatTimeOfDay(
-    TimeOfDay.fromDateTime(shownTime(c.endedAt)),
-    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-  );
+  /// When [c] ended, as its line says it: the time of day, after the day unless that is today.
+  String _when(BuildContext context, Strings s, CallRecord c) {
+    final l = MaterialLocalizations.of(context);
+    final at = shownTime(c.endedAt);
+    final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+    return switch (daysAgo(c.endedAt)) {
+      0 => time,
+      1 => '${s.dayYesterday} $time',
+      _ => '${l.formatShortDate(at)} $time',
+    };
+  }
 
-  /// The day [c] ended, as the heading over that day's calls: today, yesterday, or the date.
-  String _day(BuildContext context, Strings s, CallRecord c) => switch (daysAgo(c.endedAt)) {
-    0 => s.dayToday,
-    1 => s.dayYesterday,
-    _ => MaterialLocalizations.of(context).formatMediumDate(shownTime(c.endedAt)),
-  };
-
-  /// Call [c] in a few words, under the name: which way it went, video if it was, how long, and when.
-  String _summary(BuildContext context, Strings s, CallRecord c) => [
-    c.missed ? s.callMissed : (c.direction == Direction.incoming ? s.callIncoming : s.callOutgoing),
-    if (c.video) s.callKindVideo,
-    if (c.durationS case final d?) lasted(d),
-    _time(context, c),
-  ].join(' · ');
+  /// Which way [c] went, in a word.
+  String _way(Strings s, CallRecord c) => c.missed ? s.callMissed : (c.direction == Direction.incoming ? s.callIncoming : s.callOutgoing);
 
   /// [seconds] as minutes and seconds, with hours when there are any: 2:05, 1:02:05.
   static String lasted(int seconds) {
@@ -86,24 +80,38 @@ class _CallsScreenState extends State<CallsScreen> {
   /// with it.
   Widget _details(BuildContext context, Strings s, CallRecord c) => Padding(
     key: Key('history-details-${c.session}'),
-    // under the name, past the avatar
-    padding: const EdgeInsetsDirectional.only(start: 56, bottom: 8),
+    // under the name, past the arrow
+    padding: const EdgeInsetsDirectional.only(start: 28, bottom: 8),
     child: Row(
       children: [
+        Avatar(
+          controller: widget.controller,
+          did: c.peer,
+          name: widget.state.names[c.peer] ?? c.peerName,
+          cardPicture: widget.state.cards[c.peer]?.picture,
+        ),
+        const SizedBox(width: 12),
         Expanded(
           child: Tooltip(
             message: s.callEndedCode(c.reason),
             child: Text(
               [
+                _way(s, c),
                 c.video ? s.callKindVideo : s.callKindAudio,
-                c.missed ? s.callMissed : s.callEnded(endedReason(s, c.reason)),
                 if (c.durationS case final d?) s.callDuration(lasted(d)),
+                if (!c.missed) s.callEnded(endedReason(s, c.reason)),
               ].join(' · '),
               style: Theme.of(context).textTheme.bodySmall,
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
           ),
+        ),
+        IconButton(
+          key: Key('call-back-${c.session}'),
+          tooltip: s.callBack,
+          icon: const Icon(Icons.call_outlined),
+          onPressed: () => placeCall(context, widget.controller, c.peer),
         ),
         // audio or video, whichever the call was; on a phone's width the video one is in the menu
         if (widget.state.video && roomForVideoButton(context))
@@ -184,59 +192,41 @@ class _CallsScreenState extends State<CallsScreen> {
               TextButton(key: const Key('calls-clear'), onPressed: _clear, child: Text(s.callsClear)),
             ],
           ),
-          for (final (i, c) in ended.indexed) ...[
-            // the calls of one day under its name
-            if (i == 0 || daysAgo(ended[i - 1].endedAt) != daysAgo(c.endedAt))
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    _day(context, s, c),
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                ),
-              ),
-            // a call: who, and under the name which way it went, how long and when; pressed, it opens to the rest
+          for (final c in ended) ...[
+            // a call on one line: which way it went, who, and when; pressed, it opens to the rest
             Semantics(
               expanded: _open == c.session,
-              child: ListTile(
+              child: InkWell(
                 key: Key('history-${c.session}'),
-                contentPadding: EdgeInsets.zero,
                 onTap: () => setState(() => _open = _open == c.session ? null : c.session),
-                leading: Avatar(
-                  controller: widget.controller,
-                  did: c.peer,
-                  name: widget.state.names[c.peer] ?? c.peerName,
-                  cardPicture: widget.state.cards[c.peer]?.picture,
-                ),
-                title: Text(widget.state.nameOf(c.peer, offered: c.peerName), maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Row(
-                  children: [
-                    ExcludeSemantics(
-                      child: Icon(
+                child: ConstrainedBox(
+                  // a finger's height on a phone
+                  constraints: BoxConstraints(minHeight: roomForVideoButton(context) ? 36 : 48),
+                  child: Row(
+                    children: [
+                      Icon(
                         c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
-                        size: 16,
+                        size: 18,
+                        semanticLabel: _way(s, c),
                         color: c.missed ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        _summary(context, s, c),
-                        key: Key('history-summary-${c.session}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.state.nameOf(c.peer, offered: c.peerName),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                trailing: IconButton(
-                  key: Key('call-back-${c.session}'),
-                  tooltip: s.callBack,
-                  icon: const Icon(Icons.call_outlined),
-                  onPressed: () => placeCall(context, widget.controller, c.peer),
+                      const SizedBox(width: 12),
+                      Text(
+                        _when(context, s, c),
+                        key: Key('history-when-${c.session}'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

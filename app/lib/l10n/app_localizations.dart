@@ -2677,12 +2677,6 @@ abstract class Strings {
   /// **'Voicemail sent.'**
   String get voicemailSent;
 
-  /// Heading over the calls made today in the call history.
-  ///
-  /// In en, this message translates to:
-  /// **'Today'**
-  String get dayToday;
-
   /// Heading over the calls made yesterday in the call history.
   ///
   /// In en, this message translates to:

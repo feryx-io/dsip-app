@@ -1544,9 +1544,6 @@ class StringsEn extends Strings {
   String get voicemailSent => 'Voicemail sent.';
 
   @override
-  String get dayToday => 'Today';
-
-  @override
   String get dayYesterday => 'Yesterday';
 
   @override
@@ -3150,9 +3147,6 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get voicemailSent => '[Ṽóíçéɱàíĺ šéñţ. one]';
-
-  @override
-  String get dayToday => '[Ţóđàý ]';
 
   @override
   String get dayYesterday => '[Ýéšţéŕđàý on]';

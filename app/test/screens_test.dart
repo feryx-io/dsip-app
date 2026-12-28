@@ -462,7 +462,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('history-details-01M6BTTMQ9QMKY9SYTY8415VZ0')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Ended · Lasted 2:05'), findsOneWidget);
+    expect(find.textContaining('Lasted 2:05 · Ended'), findsOneWidget);
     expect(find.byTooltip('Reason code: user.hangup'), findsOneWidget);
 
     // and back up to where a call is placed

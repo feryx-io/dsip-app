@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "window_place.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -13,6 +14,9 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  const bool maximized = RestoreWindowPlace(GetHandle());
+  placed_ = true;
 
   RECT frame = GetClientArea();
 
@@ -29,8 +33,8 @@ bool FlutterWindow::OnCreate() {
   tray_ = std::make_unique<Tray>(flutter_controller_->engine(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  flutter_controller_->engine()->SetNextFrameCallback([this, maximized]() {
+    ::ShowWindow(GetHandle(), maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -57,6 +61,15 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Where the user leaves the window, before the tray hides it. A move or a
+  // resize by hand ends in WM_EXITSIZEMOVE; one by the keyboard is kept when
+  // the window is closed.
+  if (placed_ && (message == WM_EXITSIZEMOVE || message == WM_CLOSE ||
+                  message == WM_ENDSESSION ||
+                  (message == WM_SIZE && wparam == SIZE_MAXIMIZED))) {
+    SaveWindowPlace(hwnd);
+  }
+
   // The tray first: a close hides the window, and Flutter would end the app.
   if (tray_) {
     std::optional<LRESULT> result =

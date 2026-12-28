@@ -273,6 +273,20 @@ async fn ended_calls_are_kept_in_the_history_across_restarts_until_deleted() {
     assert!(bob.state().history.iter().all(|c| c.direction == Direction::Incoming && c.peer_name.as_deref() == Some("Alice")));
     assert_ne!(h[0].session, h[1].session);
 
+    // one that was answered keeps how long it was up, at both ends
+    let id = call_of(alice.command(Command::Call { to: bob_did.clone(), video: false }).await);
+    until(&bob, "Bob's call rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    call_of(bob.command(Command::Answer { call: None }).await);
+    until(&alice, "answered at Alice", |s| matches!(s.calls[&id].state, CallState::Answered { .. })).await;
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    call_of(alice.command(Command::Hangup { call: None }).await);
+    for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
+        until(a, "three calls in the history", |s| s.history.len() == 3).await;
+        let last = a.state().history[2].clone();
+        assert!(last.answered && matches!(last.duration_s, Some(2..=4)), "{who}: {last:?}");
+    }
+    assert_eq!(alice.command(Command::ForgetCall { session: alice.state().history[2].session.clone() }).await, Response::Ok);
+
     // one deleted; the other is there after a restart; then none
     assert_eq!(alice.command(Command::ForgetCall { session: h[0].session.clone() }).await, Response::Ok);
     assert!(matches!(alice.command(Command::ForgetCall { session: h[0].session.clone() }).await, Response::Error { .. }));

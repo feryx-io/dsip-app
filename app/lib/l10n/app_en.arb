@@ -1114,8 +1114,6 @@
   },
   "voicemailRecord": "Record",
   "voicemailSent": "Voicemail sent.",
-  "dayToday": "Today",
-  "@dayToday": {"description": "Heading over the calls made today in the call history."},
   "dayYesterday": "Yesterday",
   "@dayYesterday": {"description": "Heading over the calls made yesterday in the call history."},
   "callOutgoing": "Outgoing",
