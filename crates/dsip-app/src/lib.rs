@@ -26,6 +26,7 @@ pub mod audio;
 pub mod backup;
 mod command;
 pub mod control;
+mod devices;
 pub mod keys;
 pub mod messaging;
 pub mod pairing;
@@ -53,7 +54,7 @@ pub use messaging::MessagingConfig;
 pub use settings::{init_identity, Mailbox, Settings};
 pub use wake::WakeConfig;
 pub use state::{
-    Audio as AudioState, AudioDevice, CallEncryption, CallPictures, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, Direction, FileWaits, Introduced, Me,
+    Audio as AudioState, AudioDevice, CallEncryption, CallPictures, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, DeviceView, Direction, FileWaits, Introduced, Me,
     MessageView, Messaging, PresenceState, PresenceView, Profile, Push, RecordingView, Registration, RequestView, State, Voice,
 };
 
@@ -333,6 +334,7 @@ impl App {
             identity: cfg.identity.meta.identity.clone(),
             device: cfg.identity.meta.device.clone(),
             display_name: cfg.identity.meta.display_name.clone(),
+            holds_key: cfg.identity.controller.is_some(),
         };
         let identity_dir = cfg.identity.dir.clone();
         owners_alone(&identity_dir);
@@ -389,6 +391,7 @@ impl App {
         let saved = |file: &str| std::fs::read(identity_dir.join(file)).ok();
         let cards = profile::load_cards(&identity_dir);
         let state = State {
+            devices: vec![],
             profile: profile::load_profile(&identity_dir),
             cards: profile::views(&identity_dir, &cards, dsip_transport::now_s()),
             me,
@@ -431,6 +434,9 @@ impl App {
                 auto_busy: AtomicBool::new(false),
             }),
         };
+        if app.state().me.holds_key {
+            app.devices_changed();
+        }
         if let Some(m) = cfg.messaging {
             let tx = messaging::spawn(app.clone(), m, identity_dir.clone(), relay.clone()).map_err(Error::Messaging)?;
             let _ = app.inner.messaging.set(tx);
@@ -451,8 +457,10 @@ impl App {
                     let key_agreement = keys.borrow_and_update().as_ref().map(|k| k.delegation.clone());
                     let endpoints = dsip_transport::hints::endpoints(Some(&relay), None);
                     // with the identity's key agreement delegation: senders seal to its key (§7.3, spec-gap 179)
-                    let hint = dsip_transport::hints::reachability_with(&identity, &device, &delegation, &endpoints, now, messaging::HINT_TTL_S,
-                                                                         key_agreement.as_ref());
+                    // and the revocations this device made (§7.4 "Presented alongside")
+                    let revoked = devices::revocations(&schedule_dir);
+                    let hint = dsip_transport::hints::reachability_presenting(&identity, &device, &delegation, &endpoints, now, messaging::HINT_TTL_S,
+                                                                               key_agreement.as_ref(), &[], &revoked);
                     for (node, r) in hints.publish(&hint).await {
                         tracing::info!("hint {now} → {node}: {r:?}");
                     }
@@ -463,7 +471,7 @@ impl App {
                         if messaging::schedule_due(&schedule_dir, &says, now) {
                             let until = [Some(&delegation), key_agreement.as_ref()].into_iter().flatten().filter_map(messaging::expires_at).min().unwrap_or(now);
                             // the credential bundle the hints name goes to the relay with them (DHT Hints Profile §2.1)
-                            let credentials = dsip_transport::hints::credentials(&identity, &device, &delegation, key_agreement.as_ref());
+                            let credentials = dsip_transport::hints::credentials_presenting(&identity, &device, &delegation, key_agreement.as_ref(), &revoked);
                             let ahead = dsip_transport::hints::schedule(&identity, &device, &credentials, &endpoints, now, messaging::SCHEDULE_HINTS, until, &[]);
                             match phone.hint_schedule(&ahead, Some(&credentials)).await {
                                 Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
@@ -757,6 +765,31 @@ impl App {
             Command::VoicemailOffer { to, reason } => self.ask(|reply| messaging::Req::VoicemailOffer { to, reason, reply }).await,
             Command::FetchFile { conversation, id } => self.ask(|reply| messaging::Req::FetchFile { conversation, id, reply }).await,
             Command::Thread { conversation } => self.ask(|reply| messaging::Req::Thread { conversation, reply }).await,
+            Command::Read { conversation, through } => self.ask(|reply| messaging::Req::Read { conversation, through, reply }).await,
+            Command::DeviceAdded => {
+                self.devices_changed();
+                if let Some(m) = self.inner.messaging.get() {
+                    let _ = m.send(messaging::Req::Devices { revocation: None });
+                }
+                Response::Ok
+            }
+            Command::RemoveDevice { device, reason } => {
+                if !devices::is_known(&self.inner.identity_dir, &device) {
+                    return Response::error("not one of this identity's other devices");
+                }
+                let revocation = match self.inner.phone.revoke_device(&device, &reason).await {
+                    Ok(r) => r,
+                    Err(e) => return Response::error(e.to_string()),
+                };
+                if let Err(e) = devices::removed(&self.inner.identity_dir, &device, &revocation) {
+                    return Response::error(e.to_string());
+                }
+                self.devices_changed();
+                if let Some(m) = self.inner.messaging.get() {
+                    let _ = m.send(messaging::Req::Devices { revocation: Some(Box::new(revocation)) });
+                }
+                Response::Ok
+            }
             Command::CreateGroup { members } => self.ask(|reply| messaging::Req::CreateGroup { members, reply }).await,
             Command::AddMember { conversation, identity } => {
                 self.ask(|reply| messaging::Req::AddMember { conversation, identity, reply }).await
@@ -1151,14 +1184,19 @@ impl App {
         answer.await.unwrap_or_else(|_| Response::error("messaging has stopped"))
     }
 
+    /// The identity's other devices as they are now, into the state.
+    pub(crate) fn devices_changed(&self) {
+        self.publish(Change::Devices { devices: devices::views(&self.inner.identity_dir) });
+    }
+
     /// Change the messaging state with `f` and publish it.
     pub(crate) fn set_messaging(&self, f: impl FnOnce(&mut Messaging)) {
-        let (mailbox, connected, admission, device_expires) = {
+        let (mailbox, connected, admission, device_expires, device_removed) = {
             let mut s = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             f(&mut s.messaging);
-            (s.messaging.mailbox.clone(), s.messaging.connected, s.messaging.admission.clone(), s.messaging.device_expires)
+            (s.messaging.mailbox.clone(), s.messaging.connected, s.messaging.admission.clone(), s.messaging.device_expires, s.messaging.device_removed)
         };
-        let _ = self.inner.changes.send(Change::Messaging { mailbox, connected, admission, device_expires });
+        let _ = self.inner.changes.send(Change::Messaging { mailbox, connected, admission, device_expires, device_removed });
     }
 
     fn act(&self, call: Option<u64>, pick: Pick, action: Action) -> Response {

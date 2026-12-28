@@ -34,14 +34,24 @@ class RustClient implements Client {
   }
 
   @override
-  Future<(String, String)> pairingStart(String dir) async => _codes(await bridge.pairingStart(dir: dir));
+  Future<(String, String)> pairingStart(String dir, String name) async =>
+      _codes(await bridge.pairingStart(dir: dir, name: name));
 
   @override
   Future<String> pairingPaste(String dir, String code) => bridge.pairingPaste(dir: dir, code: code);
 
   @override
-  Future<(String, String)> pairingWelcome(String dir, String join) async =>
-      _codes(await bridge.pairingWelcome(dir: dir, join: join));
+  Future<(String, String)> pairingLook(String join) async {
+    final j = jsonDecode(await bridge.pairingLook(join: join)) as Map<String, dynamic>;
+    return (j['join'] as String, j['check'] as String);
+  }
+
+  @override
+  Future<String> pairingWelcome(String dir, String join) => bridge.pairingWelcome(dir: dir, join: join);
+
+  @override
+  Future<WelcomeReceived> pairingCheck(String dir, String welcome) async =>
+      WelcomeReceived.fromJson(jsonDecode(await bridge.pairingCheck(dir: dir, welcome: welcome)) as Map<String, dynamic>);
 
   @override
   Future<String> pairingFinish(String dir, String welcome) => bridge.pairingFinish(dir: dir, welcome: welcome);
@@ -62,7 +72,10 @@ class RustClient implements Client {
   Future<String?> pairingInvite(String dir) => bridge.pairingInvite(dir: dir);
 
   @override
-  Future<String?> pairingInviteServe(Duration wait) => bridge.pairingInviteServe(waitMs: wait.inMilliseconds);
+  Future<String?> pairingInviteAsked(Duration wait) => bridge.pairingInviteAsked(waitMs: wait.inMilliseconds);
+
+  @override
+  Future<void> pairingInviteAnswer(bool matches) => bridge.pairingInviteAnswer(matches: matches);
 
   @override
   Future<WelcomeReceived> pairingAsk(String dir, String invite) async =>

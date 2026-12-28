@@ -3,6 +3,8 @@ package com.feryx.dsip
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -299,6 +301,43 @@ object CallSystem {
             }
             connection.setAudioRoute(mask)
         }
+    }
+
+    private val headsets = buildSet {
+        add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        add(AudioDeviceInfo.TYPE_USB_HEADSET)
+        add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AudioDeviceInfo.TYPE_HEARING_AID)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }
+
+    /**
+     * Where a voice message or voicemail played by the core is heard: `speaker` or `earpiece`, on a headset when one is
+     * connected whichever is asked; null when it has ended, and the choice is given back. The core plays it on a call's
+     * stream, which without a call Android sends to the earpiece (found on a real device). Answers where it goes, or
+     * null while there is a call: its audio is Telecom's.
+     */
+    fun playOn(context: Context, where: String?): String? {
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (where == null || calls.isNotEmpty()) {
+                audio.clearCommunicationDevice()
+                return null
+            }
+            val devices = audio.availableCommunicationDevices
+            devices.firstOrNull { it.type in headsets }?.let { if (audio.setCommunicationDevice(it)) return "headset" }
+            val type = if (where == "earpiece") AudioDeviceInfo.TYPE_BUILTIN_EARPIECE else AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            val device = devices.firstOrNull { it.type == type } ?: return null
+            return if (audio.setCommunicationDevice(device)) where else null
+        }
+        @Suppress("DEPRECATION")
+        if (calls.isEmpty()) {
+            val headset = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in headsets }
+            audio.isSpeakerphoneOn = where == "speaker" && !headset
+            return if (where == null) null else if (headset) "headset" else where
+        }
+        return null
     }
 
     // The screen goes off at the ear (Dart decides when: a call up on the earpiece).

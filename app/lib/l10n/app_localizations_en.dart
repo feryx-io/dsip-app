@@ -63,7 +63,7 @@ class StringsEn extends Strings {
 
   @override
   String get firstRunJoinIntro =>
-      'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.';
+      'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Compare the check code when it asks. Both devices need version 0.12.1 or later.';
 
   @override
   String get firstRunJoinCode => 'Join code';
@@ -763,6 +763,25 @@ class StringsEn extends Strings {
       'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.';
 
   @override
+  String get settingsReadReceipts =>
+      'Tell others when I\'ve read their messages';
+
+  @override
+  String get settingsReadReceiptsHint =>
+      'Off: only your own devices know what you have read.';
+
+  @override
+  String unreadMessages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unread messages',
+      one: '1 unread message',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get settingsConnection => 'Connection';
 
   @override
@@ -875,6 +894,45 @@ class StringsEn extends Strings {
       'Add another phone or computer to your identity. It gets its own key, and never your identity\'s key.';
 
   @override
+  String get settingsDevicesElsewhere =>
+      'Your devices are added and removed on the device that has your identity\'s key.';
+
+  @override
+  String get deviceUnnamed => 'A device without a name';
+
+  @override
+  String deviceAdded(String date, String check) {
+    return 'Added $date. Check code $check';
+  }
+
+  @override
+  String get deviceRemove => 'Remove';
+
+  @override
+  String deviceRemoveTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String get deviceRemoveWhat =>
+      'It can no longer call, receive or send as you, and it is taken out of your conversations. It keeps what it already has. Your other devices get new keys by themselves the next time they are online.';
+
+  @override
+  String get deviceRemoveWeb =>
+      'Your identity is on your own domain. Afterwards, publish its document again: Your own domain, below.';
+
+  @override
+  String get deviceRemoveUnused => 'I no longer use it';
+
+  @override
+  String get deviceRemoveLost => 'It is lost or stolen';
+
+  @override
+  String deviceRemoved(String name) {
+    return '$name was removed.';
+  }
+
+  @override
   String get settingsAddDevice => 'Add a device';
 
   @override
@@ -889,21 +947,37 @@ class StringsEn extends Strings {
       'Or, on the new device, choose Join another device and scan this code. Both devices must be on the same network.';
 
   @override
-  String addDeviceInvited(String check) {
-    return 'The new device has its welcome code. Check that it shows the same check code: $check.';
+  String get addDeviceInvited =>
+      'The new device has its welcome code. Finish on that device.';
+
+  @override
+  String addDeviceCompare(String check) {
+    return 'The new device shows a check code. Is it $check?';
   }
+
+  @override
+  String get addDeviceCompareWhy =>
+      'Add it only if they are the same. A device added can call and send messages as you.';
+
+  @override
+  String get addDeviceMatch => 'They match';
+
+  @override
+  String get addDeviceDiffer => 'They differ';
+
+  @override
+  String get addDeviceRefused =>
+      'The device was not added. Close this and start again on both devices.';
 
   @override
   String get addDeviceJoinNeeded =>
       'Scan the join code the new device shows, or paste what it copies.';
 
   @override
-  String get addDeviceMake => 'Make the welcome code';
+  String get addDeviceNext => 'Continue';
 
   @override
-  String addDeviceWelcome(String check) {
-    return 'Copy this welcome code to the new device. It should show the same check code: $check.';
-  }
+  String get addDeviceWelcome => 'Copy this welcome code to the new device.';
 
   @override
   String get settingsWeb => 'Your own domain';
@@ -1206,14 +1280,16 @@ class StringsEn extends Strings {
       'A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.';
 
   @override
+  String get firstRunConfirmThere =>
+      'Compare the check code with the one on the other device, and confirm it there.';
+
+  @override
   String firstRunWelcomeReceived(String name, String identity) {
     return 'Received from $name ($identity). Start only if this is your identity.';
   }
 
   @override
-  String addDeviceSent(String check) {
-    return 'Sent to the new device. Check that it shows the same check code: $check.';
-  }
+  String get addDeviceSent => 'Sent to the new device. Finish on that device.';
 
   @override
   String addDeviceNotSent(String reason) {
@@ -1397,6 +1473,10 @@ class StringsEn extends Strings {
   }
 
   @override
+  String get deviceRemovedHere =>
+      'This device was removed from your identity. To use it again, add it from the device that has your identity\'s key.';
+
+  @override
   String get deviceExpired =>
       'This device is no longer part of your identity: it was not renewed in time. Add it again from your main device.';
 
@@ -1415,6 +1495,12 @@ class StringsEn extends Strings {
 
   @override
   String get voiceMessage => 'Voice message';
+
+  @override
+  String get voicePlayAtEar => 'Play at your ear';
+
+  @override
+  String get voicePlayOnSpeaker => 'Play on the speaker';
 
   @override
   String get voicemail => 'Voicemail';
@@ -1568,7 +1654,7 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get firstRunJoinIntro =>
-      '[Óñ à đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý, óþéñ Šéţţíñĝš, Àđđ à đéṽíçé, ŵíţĥ ƀóţĥ đéṽíçéš óñ ţĥé šàɱé ñéţŵóŕķ. Ŵíţĥ à þĥóñé, šçàñ ţĥíš çóđé ţĥéŕé. Ŵíţĥ à çóɱþúţéŕ, šçàñ ţĥé çóđé íţ šĥóŵš ƒŕóɱ ĥéŕé. Çĥéçķ ƀóţĥ šĥóŵ ţĥé šàɱé çĥéçķ çóđé. one two three four five six seven eight nine ten]';
+      '[Óñ à đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý, óþéñ Šéţţíñĝš, Àđđ à đéṽíçé, ŵíţĥ ƀóţĥ đéṽíçéš óñ ţĥé šàɱé ñéţŵóŕķ. Ŵíţĥ à þĥóñé, šçàñ ţĥíš çóđé ţĥéŕé. Ŵíţĥ à çóɱþúţéŕ, šçàñ ţĥé çóđé íţ šĥóŵš ƒŕóɱ ĥéŕé. Çóɱþàŕé ţĥé çĥéçķ çóđé ŵĥéñ íţ àšķš. Ɓóţĥ đéṽíçéš ñééđ ṽéŕšíóñ 0.12.1 óŕ ĺàţéŕ. one two three four five six seven eight nine ten]';
 
   @override
   String get firstRunJoinCode => '[Ĵóíñ çóđé o]';
@@ -2277,6 +2363,25 @@ class StringsEnXa extends StringsEn {
       '[Óƒƒ: óñĺý þéóþĺé ýóú àççéþţéđ, óŕ ŵĥó àççéþţéđ ýóú, çàñ ŕíñĝ ýóú. Àñýóñé éĺšé íš àšķéđ ţó íñţŕóđúçé ţĥéɱšéĺṽéš ƒíŕšţ. one two three four five six se]';
 
   @override
+  String get settingsReadReceipts =>
+      '[Ţéĺĺ óţĥéŕš ŵĥéñ Í\'ṽé ŕéàđ ţĥéíŕ ɱéššàĝéš one two th]';
+
+  @override
+  String get settingsReadReceiptsHint =>
+      '[Óƒƒ: óñĺý ýóúŕ óŵñ đéṽíçéš ķñóŵ ŵĥàţ ýóú ĥàṽé ŕéàđ. one two thre]';
+
+  @override
+  String unreadMessages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count úñŕéàđ ɱéššàĝéš',
+      one: '1 úñŕéàđ ɱéššàĝé',
+    );
+    return '[$_temp0 one two three f]';
+  }
+
+  @override
   String get settingsConnection => '[Çóññéçţíóñ on]';
 
   @override
@@ -2389,6 +2494,45 @@ class StringsEnXa extends StringsEn {
       '[Àđđ àñóţĥéŕ þĥóñé óŕ çóɱþúţéŕ ţó ýóúŕ íđéñţíţý. Íţ ĝéţš íţš óŵñ ķéý, àñđ ñéṽéŕ ýóúŕ íđéñţíţý\'š ķéý. one two three four five s]';
 
   @override
+  String get settingsDevicesElsewhere =>
+      '[Ýóúŕ đéṽíçéš àŕé àđđéđ àñđ ŕéɱóṽéđ óñ ţĥé đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý\'š ķéý. one two three four f]';
+
+  @override
+  String get deviceUnnamed => '[À đéṽíçé ŵíţĥóúţ à ñàɱé one t]';
+
+  @override
+  String deviceAdded(String date, String check) {
+    return '[Àđđéđ $date. Çĥéçķ çóđé $check one tw]';
+  }
+
+  @override
+  String get deviceRemove => '[Ŕéɱóṽé o]';
+
+  @override
+  String deviceRemoveTitle(String name) {
+    return '[Ŕéɱóṽé $name? on]';
+  }
+
+  @override
+  String get deviceRemoveWhat =>
+      '[Íţ çàñ ñó ĺóñĝéŕ çàĺĺ, ŕéçéíṽé óŕ šéñđ àš ýóú, àñđ íţ íš ţàķéñ óúţ óƒ ýóúŕ çóñṽéŕšàţíóñš. Íţ ķééþš ŵĥàţ íţ àĺŕéàđý ĥàš. Ýóúŕ óţĥéŕ đéṽíçéš ĝéţ ñéŵ ķéýš ƀý ţĥéɱšéĺṽéš ţĥé ñéẋţ ţíɱé ţĥéý àŕé óñĺíñé. one two three four five six seven eight nine ten]';
+
+  @override
+  String get deviceRemoveWeb =>
+      '[Ýóúŕ íđéñţíţý íš óñ ýóúŕ óŵñ đóɱàíñ. Àƒţéŕŵàŕđš, þúƀĺíšĥ íţš đóçúɱéñţ àĝàíñ: Ýóúŕ óŵñ đóɱàíñ, ƀéĺóŵ. one two three four five s]';
+
+  @override
+  String get deviceRemoveUnused => '[Í ñó ĺóñĝéŕ úšé íţ one]';
+
+  @override
+  String get deviceRemoveLost => '[Íţ íš ĺóšţ óŕ šţóĺéñ one ]';
+
+  @override
+  String deviceRemoved(String name) {
+    return '[$name ŵàš ŕéɱóṽéđ. one]';
+  }
+
+  @override
   String get settingsAddDevice => '[Àđđ à đéṽíçé on]';
 
   @override
@@ -2403,21 +2547,38 @@ class StringsEnXa extends StringsEn {
       '[Óŕ, óñ ţĥé ñéŵ đéṽíçé, çĥóóšé Ĵóíñ àñóţĥéŕ đéṽíçé àñđ šçàñ ţĥíš çóđé. Ɓóţĥ đéṽíçéš ɱúšţ ƀé óñ ţĥé šàɱé ñéţŵóŕķ. one two three four five six ]';
 
   @override
-  String addDeviceInvited(String check) {
-    return '[Ţĥé ñéŵ đéṽíçé ĥàš íţš ŵéĺçóɱé çóđé. Çĥéçķ ţĥàţ íţ šĥóŵš ţĥé šàɱé çĥéçķ çóđé: $check. one two three four fi]';
+  String get addDeviceInvited =>
+      '[Ţĥé ñéŵ đéṽíçé ĥàš íţš ŵéĺçóɱé çóđé. Ƒíñíšĥ óñ ţĥàţ đéṽíçé. one two three ]';
+
+  @override
+  String addDeviceCompare(String check) {
+    return '[Ţĥé ñéŵ đéṽíçé šĥóŵš à çĥéçķ çóđé. Íš íţ $check? one two thr]';
   }
+
+  @override
+  String get addDeviceCompareWhy =>
+      '[Àđđ íţ óñĺý íƒ ţĥéý àŕé ţĥé šàɱé. À đéṽíçé àđđéđ çàñ çàĺĺ àñđ šéñđ ɱéššàĝéš àš ýóú. one two three four f]';
+
+  @override
+  String get addDeviceMatch => '[Ţĥéý ɱàţçĥ on]';
+
+  @override
+  String get addDeviceDiffer => '[Ţĥéý đíƒƒéŕ on]';
+
+  @override
+  String get addDeviceRefused =>
+      '[Ţĥé đéṽíçé ŵàš ñóţ àđđéđ. Çĺóšé ţĥíš àñđ šţàŕţ àĝàíñ óñ ƀóţĥ đéṽíçéš. one two three fou]';
 
   @override
   String get addDeviceJoinNeeded =>
       '[Šçàñ ţĥé ĵóíñ çóđé ţĥé ñéŵ đéṽíçé šĥóŵš, óŕ þàšţé ŵĥàţ íţ çóþíéš. one two three fo]';
 
   @override
-  String get addDeviceMake => '[Ḿàķé ţĥé ŵéĺçóɱé çóđé one t]';
+  String get addDeviceNext => '[Çóñţíñúé o]';
 
   @override
-  String addDeviceWelcome(String check) {
-    return '[Çóþý ţĥíš ŵéĺçóɱé çóđé ţó ţĥé ñéŵ đéṽíçé. Íţ šĥóúĺđ šĥóŵ ţĥé šàɱé çĥéçķ çóđé: $check. one two three four fi]';
-  }
+  String get addDeviceWelcome =>
+      '[Çóþý ţĥíš ŵéĺçóɱé çóđé ţó ţĥé ñéŵ đéṽíçé. one two th]';
 
   @override
   String get settingsWeb => '[Ýóúŕ óŵñ đóɱàíñ one]';
@@ -2725,14 +2886,17 @@ class StringsEnXa extends StringsEn {
       '[À þĥóñé ŵíţĥ ýóúŕ íđéñţíţý šçàñš ţĥíš ǪŔ çóđé. Óñ ţĥé šàɱé ñéţŵóŕķ, ţĥé ŵéĺçóɱé çóđé ţĥéñ çóɱéš ƀàçķ ĥéŕé ƀý íţšéĺƒ. one two three four five six s]';
 
   @override
+  String get firstRunConfirmThere =>
+      '[Çóɱþàŕé ţĥé çĥéçķ çóđé ŵíţĥ ţĥé óñé óñ ţĥé óţĥéŕ đéṽíçé, àñđ çóñƒíŕɱ íţ ţĥéŕé. one two three four ]';
+
+  @override
   String firstRunWelcomeReceived(String name, String identity) {
     return '[Ŕéçéíṽéđ ƒŕóɱ $name ($identity). Šţàŕţ óñĺý íƒ ţĥíš íš ýóúŕ íđéñţíţý. one two three fo]';
   }
 
   @override
-  String addDeviceSent(String check) {
-    return '[Šéñţ ţó ţĥé ñéŵ đéṽíçé. Çĥéçķ ţĥàţ íţ šĥóŵš ţĥé šàɱé çĥéçķ çóđé: $check. one two three fou]';
-  }
+  String get addDeviceSent =>
+      '[Šéñţ ţó ţĥé ñéŵ đéṽíçé. Ƒíñíšĥ óñ ţĥàţ đéṽíçé. one two thr]';
 
   @override
   String addDeviceNotSent(String reason) {
@@ -2917,6 +3081,10 @@ class StringsEnXa extends StringsEn {
   }
 
   @override
+  String get deviceRemovedHere =>
+      '[Ţĥíš đéṽíçé ŵàš ŕéɱóṽéđ ƒŕóɱ ýóúŕ íđéñţíţý. Ţó úšé íţ àĝàíñ, àđđ íţ ƒŕóɱ ţĥé đéṽíçé ţĥàţ ĥàš ýóúŕ íđéñţíţý\'š ķéý. one two three four five six ]';
+
+  @override
   String get deviceExpired =>
       '[Ţĥíš đéṽíçé íš ñó ĺóñĝéŕ þàŕţ óƒ ýóúŕ íđéñţíţý: íţ ŵàš ñóţ ŕéñéŵéđ íñ ţíɱé. Àđđ íţ àĝàíñ ƒŕóɱ ýóúŕ ɱàíñ đéṽíçé. one two three four five six ]';
 
@@ -2935,6 +3103,12 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get voiceMessage => '[Ṽóíçé ɱéššàĝé one]';
+
+  @override
+  String get voicePlayAtEar => '[Þĺàý àţ ýóúŕ éàŕ one]';
+
+  @override
+  String get voicePlayOnSpeaker => '[Þĺàý óñ ţĥé šþéàķéŕ one ]';
 
   @override
   String get voicemail => '[Ṽóíçéɱàíĺ on]';

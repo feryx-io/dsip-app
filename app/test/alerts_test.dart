@@ -12,7 +12,9 @@ import 'package:dsip_app/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'eventually.dart';
 import 'fake_client.dart';
+import 'fake_mobile.dart';
 
 const group = 'MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk';
 
@@ -97,6 +99,49 @@ void main() {
     await push(tester, message);
     expect(find.byKey(const Key('alert')), findsNothing, reason: 'it is being read');
     expect(alerter.shown, isEmpty);
+  });
+
+  testWidgets("a message while a phone's app is behind: the system's own notification where it has one, else the app's", (tester) async {
+    final mobile = FakeMobile()..ownMessages = true;
+    controller = Controller(client, SettingsStore(dir), alerter: alerter, mobile: mobile);
+    await open(tester);
+    controller.foreground = false;
+    await push(tester, message);
+    final id = ((message['message'] as Map)['id']) as String;
+    expect(mobile.messagesTold, [(group, id, 'did:key:z6MkBob', 'hi Alice')]);
+    expect(alerter.shown, isEmpty, reason: 'told once');
+    mobile.ownMessages = false;
+    await push(tester, message);
+    await eventually(tester, () => alerter.shown.length == 1, what: "the app's own alert");
+  });
+
+  testWidgets('a conversation in front of the user is read; one behind is unread until then', (tester) async {
+    final conversation = ((state['messaging'] as Map)['conversations'] as List).first as Map<String, dynamic>;
+    conversation['unread'] = 2;
+    await open(tester);
+    List<Map<String, dynamic>> reads() => client.commands.where((c) => c['command'] == 'read').toList();
+    expect(reads(), isEmpty, reason: 'nothing is open');
+    await tester.tap(find.text('Messages'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('2 unread messages')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('conversation-$group')));
+    await tester.pumpAndSettle();
+    expect(reads(), [{'command': 'read', 'conversation': group}]);
+    // read: the count goes
+    conversation['unread'] = 0;
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('unread-$group')), findsNothing);
+    // one that comes while the app is behind waits until the user is back
+    controller.foreground = false;
+    conversation['unread'] = 1;
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(reads(), hasLength(1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(reads(), hasLength(2));
   });
 
   testWidgets('a request, a missed call, and a call ringing while a desktop app is behind', (tester) async {

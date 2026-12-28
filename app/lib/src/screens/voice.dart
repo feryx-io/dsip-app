@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
+import '../mobile/platform.dart' show PlayOn;
 
 /// Voice messages and voicemail: a recording's length as `m:ss`.
 String clock(int ms) {
@@ -43,8 +44,18 @@ class VoiceNote extends StatelessWidget {
           icon: Icon(playing ? Icons.stop : (message.voicemail ? Icons.voicemail : Icons.play_arrow)),
           onPressed: path == null
               ? null
-              : () => controller.run(playing ? {'command': 'stop_playing'} : {'command': 'play', 'path': path}),
+              : () => playing ? controller.run({'command': 'stop_playing'}) : controller.playVoice(path),
         ),
+        // on a phone: the speaker or the ear; with a headset there is nothing to choose
+        if (playing && (controller.playingOn == PlayOn.speaker || controller.playingOn == PlayOn.earpiece))
+          IconButton(
+            key: const Key('play-on'),
+            tooltip: controller.playingOn == PlayOn.speaker ? s.voicePlayAtEar : s.voicePlayOnSpeaker,
+            color: color,
+            icon: Icon(controller.playingOn == PlayOn.speaker ? Icons.volume_up : Icons.hearing),
+            onPressed: () => controller
+                .setPlayingOn(controller.playingOn == PlayOn.speaker ? PlayOn.earpiece : PlayOn.speaker),
+          ),
         Flexible(
           child: Text(
             [label, if (message.durationMs != null) clock(message.durationMs!), if (path == null) s.attachmentFetching]

@@ -3,14 +3,14 @@
 //! the identity. Through no server:
 //!
 //! 1. [`start`], on the new device: its device key, kept in `pairing.json` until it is done, and a **join code**,
-//!    `DSIPJ2-` and the device's `did:dsip` with a checksum: short enough to type, and a QR. A `did:dsip` is the hash
+//!    `DSIPJ3-` and the device's `did:dsip` with a checksum: short enough to type, and a QR. A `did:dsip` is the hash
 //!    of the device's key record (§7.2), so the code names the device's keys without carrying them: DSIP 2.0's are
 //!    3.2 KB, where 1.0's fitted in the code (`DSIPJ1-`).
-//! 2. The **device card** ([`card`]), `DSIPD1-` and base64url of the device's key record and its MLS key: what the
-//!    other device needs to delegate it and to seal to it, about 6 KB. It is checked against the join code (the
-//!    record hashes to the DID; the delegation the new device takes names its own MLS key), so it needs no trusted
-//!    path: the other device fetches it over the local network (the handoff, below), or it is pasted after the join
-//!    code ([`full_join`]: `DSIPJ2-…/DSIPD1-…`).
+//! 2. The **device card** ([`card`]), `DSIPD2-` and base64url of the device's key record, its MLS key and the
+//!    device's signature over that: what the other device needs to delegate it and to seal to it, about 10 KB. It is
+//!    checked against the join code (the record hashes to the DID, and its key signed the card), so it needs no
+//!    trusted path: the other device fetches it over the local network (the handoff, below), or it is pasted after
+//!    the join code ([`full_join`]: `DSIPJ3-…/DSIPD2-…`).
 //! 3. [`welcome`], on a device holding the identity key: the identity's delegation of that device, and the key
 //!    agreement secret sealed to the key agreement key of the device's record (HPKE over X-Wing, §10.4's suite), as a
 //!    **welcome code**, `DSIPW3-` and base64url of a JSON object compressed with DEFLATE (RFC 1951): about 20 KB,
@@ -18,32 +18,38 @@
 //! 4. [`finish`], on the new device: the secret opened, the delegation checked, and the device joined
 //!    (`Identity::join`), its keys moved into the store.
 //!
-//! [`check_code`] is the same on both screens: the new device's DID, shortened, for the person to compare, so a join
-//! code swapped on its way is seen.
+//! [`check_code`] is the same on both screens: the new device's DID, shortened, for the person to compare. The device
+//! holding the identity shows it ([`look`]) and welcomes nothing until the person says that they match.
 //!
 //! **The handoff.** The new device listens on the local network while it shows its join code ([`Handoff`]), and the
-//! join code's QR form carries where: `DSIPJ2-…/192.168.1.20:40123`, the addresses after the code, each after a `/`
-//! (still QR's alphanumeric mode). A device that scans it asks there for the device card (one TCP connection: `CARD`
-//! and a newline, answered with the card), and then [`send`]s the welcome code there (another: the code and a
-//! newline, answered `OK` or `NO` and why). Nothing here needs to be secret or trusted: the card is checked against
-//! the join code, the welcome code is sealed to the device's key, and what it delegates is checked ([`check`]) as
-//! when it is pasted. A code from someone else's identity is shown as theirs before anything joins. Between devices
-//! on different networks both are pasted.
+//! join code's QR form carries where, and a secret made for this pairing: `DSIPJ3-…/K<secret>/192.168.1.20:40123`,
+//! each part after a `/` (still QR's alphanumeric mode). A device that scans it asks there for the device card, and
+//! then [`send`]s the welcome code there. Between devices on different networks both are pasted.
 //!
 //! **The invitation.** That needs the device holding the identity to scan, and a desktop has no camera. So it can
-//! invite instead ([`Invite`]): it listens, and shows a QR code of where and of a one-time token,
-//! `DSIPH1-<token>/192.168.1.5:40124`. The new device scans that and [`ask`]s there: one TCP connection, the token and
-//! its join code with its device card on one line, answered with the welcome code, or `NO` and why. The token stands
-//! for what scanning the new device's screen proves in the other direction: that the device asking is one whose
-//! holder sees this screen. It is good for one welcome, and the check code is shown on both screens as ever.
+//! invite instead ([`Invite`]): it listens, and shows a QR code of a secret and of where,
+//! `DSIPH2-<secret>/192.168.1.5:40124`. The new device scans that and [`ask`]s there with its join code and card. The
+//! person compares the check codes and says so on the inviting device ([`Invite::welcome`]), which only then makes
+//! the welcome code and answers with it. An invitation is good for one device.
+//!
+//! **The secret** stands for having seen the other device's screen, and is never sent. On a connection the listening
+//! device first sends a nonce; every line after it is sealed (XChaCha20-Poly1305) under a key derived from the secret
+//! and that nonce, and says what it is (`Channel`). So a device that did not see the QR code can neither ask for
+//! anything, nor hand anything over, nor read what passes. The listener takes one welcome code.
+//!
+//! App versions before 0.12.1 had `DSIPJ2-` and `DSIPH1-` codes; the two do not pair, and say so.
 //!
 //! Spec: none (infrastructure). §7.3–§7.4 say what the device ends holding; how it receives it is the identity's own.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use dsip_core::envelope::Envelope;
 use dsip_core::keys::KeyPair;
 use serde::{Deserialize, Serialize};
@@ -51,11 +57,11 @@ use serde_json::{json, Value};
 
 use crate::Error;
 
-const JOIN: &str = "DSIPJ2";
+const JOIN: &str = "DSIPJ3";
 /// The device card's prefix.
-const CARD: &str = "DSIPD1-";
-/// What a device asks a [`Handoff`] for its card with.
-const CARD_ASK: &str = "CARD";
+const CARD: &str = "DSIPD2-";
+/// What the device signs its card's keys after.
+const CARD_SIGNED: &[u8] = b"dsip pairing device card v2\0";
 /// The welcome code's prefix: its JSON compressed.
 const WELCOME: &str = "DSIPW3-";
 /// The most a welcome code's JSON may decompress to: it is about 20 KiB; more is not a welcome code.
@@ -66,10 +72,16 @@ const SENT_MAX: usize = 96 * 1024;
 /// The most addresses a join code's QR form carries.
 const ADDRESSES_MAX: usize = 4;
 /// How long a handoff connection may take, at each step.
-const STEP: std::time::Duration = std::time::Duration::from_secs(5);
+const STEP: Duration = Duration::from_secs(5);
 const PENDING: &str = "pairing.json";
 /// An invitation's prefix (see the module's "invitation").
-const INVITE: &str = "DSIPH1";
+const INVITE: &str = "DSIPH2";
+/// What a device of an older app version needs.
+const TOO_OLD: &str = "the other device has an older version of the app: update both to 0.12.1 or later";
+/// How long a connection may take to say what it has to say, in all.
+const TURN: Duration = Duration::from_secs(10);
+/// How long the new device waits for the person to compare the check codes on the inviting one.
+const ANSWER: Duration = Duration::from_secs(180);
 
 fn bad(why: impl Into<String>) -> Error {
     Error::Keys(why.into())
@@ -85,6 +97,9 @@ fn checksum(body: &[u8]) -> [u8; 2] {
 #[derive(Serialize, Deserialize)]
 struct Pending {
     device: String,
+    /// What the device calls itself, for the identity's list of its devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 /// A code as typed, in capitals, without the spaces and dashes between groups.
@@ -92,30 +107,37 @@ fn normal(code: &str) -> String {
     code.to_ascii_uppercase().chars().filter(|c| !c.is_whitespace() && *c != '-').collect()
 }
 
-/// The device's key, shortened for the person to compare on both screens: its DID's last eight characters.
+/// The device's key, shortened for the person to compare on both screens: the first twelve characters of its DID's hash
+/// (60 bits), in fours.
 pub fn check_code(device_did: &str) -> String {
-    let tail: String = device_did.chars().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
-    format!("{}-{}", &tail[..4], &tail[4..])
+    let hash = device_did.strip_prefix(dsip_core::did::DID_DSIP).unwrap_or(device_did);
+    let short: Vec<char> = hash.chars().take(12).collect();
+    short.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
+}
+
+fn kept(dir: &Path) -> Result<Pending, Error> {
+    std::fs::read(dir.join(PENDING))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or_else(|| bad("this device has not started joining (no join code was made here)"))
 }
 
 /// The device starting to join in `dir`, from what [`start`] kept.
 fn pending(dir: &Path) -> Result<KeyPair, Error> {
-    let pending: Pending = std::fs::read(dir.join(PENDING))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .ok_or_else(|| bad("this device has not started joining (no join code was made here)"))?;
+    let pending = kept(dir)?;
     KeyPair::from_hex(&pending.device).ok_or_else(|| bad(format!("{PENDING} is damaged: start again")))
 }
 
 /// The new device's first step: its device key, kept in `dir` (the identity folder it will join into, which must not
-/// hold an identity yet), and the join code to give the other device. Its check code too.
-pub fn start(dir: &Path) -> Result<(String, String), Error> {
+/// hold an identity yet), and the join code to give the other device. Its check code too. `name` is what the device is
+/// called in the identity's list of its devices ("Ann's phone").
+pub fn start(dir: &Path, name: &str) -> Result<(String, String), Error> {
     if dir.join("identity.json").exists() {
         return Err(bad(format!("{} holds an identity already", dir.display())));
     }
     std::fs::create_dir_all(dir).map_err(|e| bad(format!("{}: {e}", dir.display())))?;
     let device = KeyPair::generate();
-    let pending = Pending { device: device.secret_hex() };
+    let pending = Pending { device: device.secret_hex(), name: crate::devices::shown_name(name) };
     let path = dir.join(PENDING);
     std::fs::write(&path, serde_json::to_vec(&pending).expect("JSON")).map_err(|e| bad(format!("{PENDING}: {e}")))?;
     #[cfg(unix)]
@@ -126,7 +148,7 @@ pub fn start(dir: &Path) -> Result<(String, String), Error> {
     Ok((join_code(&device), check_code(&device.did())))
 }
 
-/// The join code of `device`: `DSIPJ2-`, its `did:dsip`'s 52 characters and four of a checksum, in groups of five.
+/// The join code of `device`: `DSIPJ3-`, its `did:dsip`'s 52 characters and four of a checksum, in groups of five.
 fn join_code(device: &KeyPair) -> String {
     let did = device.did();
     let name = did.strip_prefix(dsip_core::did::DID_DSIP).expect("a device key's DID is a did:dsip").to_ascii_uppercase();
@@ -141,8 +163,10 @@ fn read_join(code: &str) -> Result<String, Error> {
     let text = text.strip_prefix(JOIN).ok_or_else(|| {
         if text.starts_with("DSIPJ1") {
             bad("a join code of DSIP 1.0 (DSIPJ1-): the device joining needs the app's current version")
+        } else if text.starts_with("DSIPJ2") {
+            bad(TOO_OLD)
         } else {
-            bad("not a join code (it starts DSIPJ2-)")
+            bad("not a join code (it starts DSIPJ3-)")
         }
     })?;
     // the 52 base32 characters of a did:dsip, and four of the checksum
@@ -153,11 +177,21 @@ fn read_join(code: &str) -> Result<String, Error> {
     Ok(format!("{}{}", dsip_core::did::DID_DSIP, text[..52].to_ascii_lowercase()))
 }
 
-/// The device card of the device starting to join in `dir`: its key record and its MLS key (see the module's 2).
+/// The device card of the device starting to join in `dir`: its key record and its MLS key, signed (see the
+/// module's 2).
 pub fn card(dir: &Path) -> Result<String, Error> {
     let device = pending(dir)?;
-    let card = json!({"record": device.record_b64(), "mls": dsip_core::b64::encode(&device.mls_public())});
+    let mls = device.mls_public();
+    let name = kept(dir)?.name.unwrap_or_default();
+    let sig = device.sign(&card_signed(device.record(), &mls, &name));
+    let card = json!({"name": name, "record": device.record_b64(), "mls": dsip_core::b64::encode(&mls), "sig": dsip_core::b64::encode(&sig)});
     Ok(format!("{CARD}{}", dsip_core::b64::encode(card.to_string().as_bytes())))
+}
+
+/// What a card's signature is over: its label, the key record and the MLS key, which have one length each, and the
+/// name.
+fn card_signed(record: &[u8], mls: &[u8], name: &str) -> Vec<u8> {
+    [CARD_SIGNED, record, mls, name.as_bytes()].concat()
 }
 
 /// `join_code` in the form to paste on the other device when the two are not on one network: the code, then the
@@ -166,10 +200,11 @@ pub fn full_join(dir: &Path, join_code: &str) -> Result<String, Error> {
     Ok(format!("{}/{}", join_code.split('/').next().unwrap_or_default().trim(), card(dir)?))
 }
 
-/// The key record and MLS key in `card`, when they are `device`'s: the record hashes to its DID (§7.2). The MLS key is
-/// not named by the DID; the new device takes no delegation that names another ([`open`]).
-fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let text = card.trim().strip_prefix(CARD).ok_or_else(|| bad("not a device card (it starts DSIPD1-)"))?;
+/// The key record, MLS key and name in `card`, when they are `device`'s: the record hashes to its DID (§7.2), and its key
+/// signed both. The DID does not name the MLS key: without the signature the identity could be brought to delegate
+/// this device with another's.
+fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>, String), Error> {
+    let text = card.trim().strip_prefix(CARD).ok_or_else(|| bad(if card.contains("DSIPD1-") { TOO_OLD } else { "not a device card (it starts DSIPD2-)" }))?;
     let c: Value = dsip_core::b64::decode(text).and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| bad("the device card is incomplete"))?;
     let bytes = |k: &str| c[k].as_str().and_then(dsip_core::b64::decode).unwrap_or_default();
     let (record, mls) = (bytes("record"), bytes("mls"));
@@ -179,45 +214,73 @@ fn read_card(card: &str, device: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
     if mls.len() != dsip_core::delegation::MLS_KEY_LEN {
         return Err(bad("the device card holds no MLS key"));
     }
-    Ok((record, mls))
+    let signer = dsip_core::did::record_keys(device, &record).map(|(sig, _)| sig);
+    if !signer.is_some_and(|k| dsip_core::keys::verify(k, &card_signed(&record, &mls, c["name"].as_str().unwrap_or_default()), &bytes("sig"))) {
+        return Err(bad("the device card is not signed by the device it is of"));
+    }
+    Ok((record, mls, c["name"].as_str().unwrap_or_default().to_string()))
 }
 
-/// The device card that goes with `join`: the one pasted after the code, else the one the device gives at the
-/// addresses the code's QR form carries.
-fn card_of(join: &str) -> Result<String, Error> {
-    if let Some(card) = join.split('/').skip(1).map(str::trim).find(|p| p.starts_with(CARD)) {
-        return Ok(card.to_string());
-    }
-    let addresses = join_addresses(join);
-    if addresses.is_empty() {
+/// The first part of `join` that is a device card.
+fn pasted_card(join: &str) -> Option<&str> {
+    join.split('/').skip(1).map(str::trim).find(|p| p.starts_with("DSIPD"))
+}
+
+/// The device whose join code is `join`, looked at before anything is made for it: the code with its device card, for
+/// [`welcome`], and its check code, for the person to compare with the one the new device shows. The card is the one
+/// pasted after the code, else the one the device gives at the addresses the code's QR form carries.
+pub fn look(join: &str) -> Result<(String, String), Error> {
+    let device = read_join(join)?;
+    let card = match pasted_card(join) {
+        Some(card) => card.to_string(),
+        None => fetch_card(join)?,
+    };
+    read_card(&card, &device)?;
+    Ok((format!("{}/{card}", join.split('/').next().unwrap_or_default().trim()), check_code(&device)))
+}
+
+fn fetch_card(join: &str) -> Result<String, Error> {
+    let (addresses, secret) = (join_addresses(join), join_secret(join));
+    let Some(secret) = secret.filter(|_| !addresses.is_empty()) else {
         return Err(bad("the join code alone does not carry the device's keys: scan its QR code on the same network, or paste the whole of what the new device copies"));
-    }
-    let mut why = bad("no address to ask");
-    for a in addresses {
-        let got = (|| -> Result<String, Error> {
-            let io = |e: std::io::Error| bad(format!("{a}: {e}"));
-            let mut stream = TcpStream::connect_timeout(&a, STEP).map_err(io)?;
-            stream.set_read_timeout(Some(STEP)).map_err(io)?;
-            stream.set_write_timeout(Some(STEP)).map_err(io)?;
-            stream.write_all(format!("{CARD_ASK}\n").as_bytes()).map_err(io)?;
-            read_line(&mut stream, SENT_MAX)
-        })();
-        match got {
-            Ok(card) if card.starts_with(CARD) => return Ok(card),
-            Ok(_) => why = bad(format!("{a} is not a device joining")),
+    };
+    first_of(&addresses, |a| {
+        let mut ch = Channel::connect(a, secret)?;
+        ch.send("card?", "")?;
+        ch.recv("card", TURN)
+    })
+    .map(|(card, _)| card)
+}
+
+/// What `with` got from the first of `addresses` it got something from, and that address; else why the last gave
+/// nothing. Only addresses of a local network are asked: a code can name any.
+fn first_of<T>(addresses: &[SocketAddr], with: impl Fn(SocketAddr) -> Result<T, Error>) -> Result<(T, SocketAddr), Error> {
+    let mut why = bad("no address of this network to ask");
+    for &a in addresses.iter().filter(|a| is_local(a)) {
+        match with(a) {
+            Ok(got) => return Ok((got, a)),
             Err(e) => why = e,
         }
     }
     Err(why)
 }
 
+/// Whether `a` is an address a local network gives (RFC 1918, link-local, RFC 6598), or this device's own.
+fn is_local(a: &SocketAddr) -> bool {
+    match a.ip() {
+        std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local() || v.is_loopback() || (v.octets()[0] == 100 && v.octets()[1] & 0xc0 == 64),
+        std::net::IpAddr::V6(_) => false,
+    }
+}
+
 /// The other device's step, on one holding the identity key (the identity in `dir`): the identity's delegation of
 /// the device `join` names, and the key agreement secret sealed to it, as the welcome code. `join` is the join code
-/// with its device card pasted after it ([`full_join`]), or in its QR form, whose addresses give the card. The
-/// device's check code too, to compare with the one the new device shows.
+/// with its device card after it ([`full_join`], [`look`]). The device's check code too: the person has compared it
+/// with the one the new device shows before this is called, since what is signed here cannot be taken back.
 pub fn welcome(dir: &Path, join: &str) -> Result<(String, String), Error> {
     let device = read_join(join)?;
-    let (record, mls) = read_card(&card_of(join)?, &device)?;
+    let card = pasted_card(join).ok_or_else(|| bad("the join code alone does not carry the device's keys"))?;
+    let (record, mls, name) = read_card(card, &device)?;
     let (_, ka_public) = dsip_core::did::record_keys(&device, &record).ok_or_else(|| bad("the device card is not the join code's device's"))?;
     crate::keys::ensure_key_agreement(dir)?;
     let id = crate::keys::load_identity(dir)?;
@@ -233,6 +296,8 @@ pub fn welcome(dir: &Path, join: &str) -> Result<(String, String), Error> {
         "enc": dsip_core::b64::encode(&enc),
         "ct": dsip_core::b64::encode(&ct),
     });
+    // §7.4: from here on it is one of the identity's devices, whether or not the code reaches it
+    crate::devices::added(dir, &device, crate::devices::shown_name(&name), dsip_transport::now_s())?;
     let packed = miniz_oxide::deflate::compress_to_vec(w.to_string().as_bytes(), 10);
     Ok((format!("{WELCOME}{}", dsip_core::b64::encode(&packed)), check_code(&device)))
 }
@@ -318,6 +383,136 @@ pub fn join_addresses(code: &str) -> Vec<SocketAddr> {
     code.trim().split('/').skip(1).filter_map(|a| a.trim().parse().ok()).take(ADDRESSES_MAX).collect()
 }
 
+/// The secret a join code's QR form carries, after a `K`.
+fn join_secret(code: &str) -> Option<&str> {
+    code.trim().split('/').skip(1).find_map(|p| p.trim().strip_prefix('K')).filter(|s| !s.is_empty())
+}
+
+/// A pairing's secret: 128 bits, in QR's alphanumeric mode.
+fn new_secret() -> String {
+    data_encoding::BASE32_NOPAD.encode(&dsip_core::keys::random::<16>())
+}
+
+/// One connection between two devices of which one has seen the other's QR code: lines sealed under the secret in it
+/// (see the module's "secret").
+struct Channel {
+    stream: TcpStream,
+    key: [u8; 32],
+}
+
+impl Channel {
+    /// The listening side: a nonce of its own, sent in clear.
+    fn accept(stream: TcpStream, secret: &str) -> Result<Channel, Error> {
+        stream.set_nonblocking(false).map_err(|e| bad(e.to_string()))?;
+        let nonce = dsip_core::b64::encode(&dsip_core::keys::random::<16>());
+        let mut ch = Channel { stream, key: Channel::key(secret, &nonce) };
+        ch.write(&nonce)?;
+        Ok(ch)
+    }
+
+    fn connect(to: SocketAddr, secret: &str) -> Result<Channel, Error> {
+        let mut stream = TcpStream::connect_timeout(&to, STEP).map_err(|e| bad(format!("{to}: {e}")))?;
+        let nonce = read_line(&mut stream, 64, Instant::now() + STEP)?;
+        Ok(Channel { stream, key: Channel::key(secret, &nonce) })
+    }
+
+    fn key(secret: &str, nonce: &str) -> [u8; 32] {
+        use sha2::Digest;
+        // both are of base32's or base64url's characters, so the space ends the secret
+        sha2::Sha256::digest(format!("dsip pairing channel v3 {secret} {nonce}").as_bytes()).into()
+    }
+
+    fn write(&mut self, line: &str) -> Result<(), Error> {
+        self.stream.set_write_timeout(Some(STEP)).map_err(|e| bad(e.to_string()))?;
+        self.stream.write_all(format!("{line}\n").as_bytes()).map_err(|e| bad(e.to_string()))
+    }
+
+    /// Send `text`, as a `what`.
+    fn send(&mut self, what: &str, text: &str) -> Result<(), Error> {
+        let nonce = dsip_core::keys::random::<24>();
+        let sealed = XChaCha20Poly1305::new((&self.key).into())
+            .encrypt(XNonce::from_slice(&nonce), Payload { msg: text.as_bytes(), aad: what.as_bytes() })
+            .map_err(|_| bad("sealing"))?;
+        self.write(&dsip_core::b64::encode(&[&nonce[..], &sealed].concat()))
+    }
+
+    /// The other device's line of the kind `what`, within `wait`. A `no` instead is its reason, as an error.
+    fn recv(&mut self, what: &str, wait: Duration) -> Result<String, Error> {
+        let (kind, text) = self.recv_any(&[what, "no"], wait)?;
+        if kind == "no" && what != "no" {
+            return Err(bad(format!("the other device said no: {text}")));
+        }
+        Ok(text)
+    }
+
+    /// The other device's line, of one of `kinds`: which, and its text.
+    fn recv_any<'k>(&mut self, kinds: &[&'k str], wait: Duration) -> Result<(&'k str, String), Error> {
+        let line = read_line(&mut self.stream, SENT_MAX, Instant::now() + wait)?;
+        let sealed = dsip_core::b64::decode(line.trim()).filter(|b| b.len() > 24).ok_or_else(|| bad("not a device pairing with this one"))?;
+        let (nonce, ct) = sealed.split_at(24);
+        let cipher = XChaCha20Poly1305::new((&self.key).into());
+        kinds
+            .iter()
+            .find_map(|k| Some((*k, String::from_utf8(cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: k.as_bytes() }).ok()?).ok()?)))
+            .ok_or_else(|| bad("the other device did not see this pairing's QR code: scan the one shown now"))
+    }
+
+    /// Whether the other device is still there: it says nothing while it waits.
+    fn open(&self) -> bool {
+        let quiet = self.stream.set_nonblocking(true).is_ok()
+            && matches!(self.stream.peek(&mut [0u8; 1]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock);
+        self.stream.set_nonblocking(false).is_ok() && quiet
+    }
+}
+
+/// Where a device listens on the local network while it shows a QR code, and the secret in that.
+struct Post {
+    listener: TcpListener,
+    addresses: Vec<SocketAddr>,
+    secret: String,
+}
+
+impl Post {
+    /// On every interface, on a port the system chooses, with a new secret.
+    fn open() -> Result<Post, Error> {
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| bad(format!("listening: {e}")))?;
+        let port = listener.local_addr().map_err(|e| bad(e.to_string()))?.port();
+        listener.set_nonblocking(true).map_err(|e| bad(e.to_string()))?;
+        Ok(Post { listener, addresses: local_addresses(port), secret: new_secret() })
+    }
+
+    fn port(&self) -> u16 {
+        self.listener.local_addr().map(|a| a.port()).unwrap_or_default()
+    }
+
+    /// `text` with each address after a `/`.
+    fn with_addresses(&self, text: String) -> String {
+        self.addresses.iter().fold(text, |t, a| format!("{t}/{a}"))
+    }
+
+    /// What `answer` makes of a connection within `wait`: each is answered in turn, and one it makes nothing of is
+    /// followed by the next.
+    fn serve<T>(&self, wait: Duration, answer: impl Fn(Channel) -> Result<Option<T>, Error>) -> Result<Option<T>, Error> {
+        let until = Instant::now() + wait;
+        loop {
+            match self.listener.accept() {
+                Ok((stream, from)) => match Channel::accept(stream, &self.secret).and_then(&answer) {
+                    Ok(Some(got)) => return Ok(Some(got)),
+                    Ok(None) => {}
+                    Err(e) => tracing::info!("pairing: a connection from {from} came to nothing: {e}"),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= until {
+                        return Ok(None);
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(bad(format!("listening: {e}"))),
+            }
+        }
+    }
+}
+
 /// A welcome code received by the [`Handoff`], or asked for with [`ask`]: checked for this device, not joined yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Received {
@@ -330,87 +525,67 @@ pub struct Received {
 }
 
 /// The new device listening on the local network, to give its device card and take its welcome code, while it shows
-/// its join code: see the module's
-/// "handoff". Dropped, it stops.
+/// its join code: see the module's "handoff". Dropped, it stops.
 pub struct Handoff {
     dir: PathBuf,
-    listener: TcpListener,
-    addresses: Vec<SocketAddr>,
+    post: Post,
+    /// Whether it took a welcome code: it takes one.
+    taken: AtomicBool,
 }
 
 impl Handoff {
     /// Listen for the welcome code of the device starting to join in `dir`, on every interface, on a port the system
     /// chooses.
     pub fn listen(dir: &Path) -> Result<Handoff, Error> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| bad(format!("listening: {e}")))?;
-        let port = listener.local_addr().map_err(|e| bad(e.to_string()))?.port();
-        listener.set_nonblocking(true).map_err(|e| bad(e.to_string()))?;
-        Ok(Handoff { dir: dir.to_path_buf(), listener, addresses: local_addresses(port) })
+        Ok(Handoff { dir: dir.to_path_buf(), post: Post::open()?, taken: false.into() })
     }
 
     /// Where another device on this network reaches it: this device's IPv4 addresses with the port (none when it has
     /// none but the loopback's).
     pub fn addresses(&self) -> &[SocketAddr] {
-        &self.addresses
+        &self.post.addresses
     }
 
     /// The port it listens on.
     pub fn port(&self) -> u16 {
-        self.listener.local_addr().map(|a| a.port()).unwrap_or_default()
+        self.post.port()
     }
 
-    /// `join_code` in its QR form: the code, then each address after a `/`. The code alone when there are none.
+    /// `join_code` in its QR form: the code, the secret, then each address, after a `/` each. The code alone when
+    /// there are no addresses.
     pub fn qr(&self, join_code: &str) -> String {
-        let mut qr = join_code.to_string();
-        for a in &self.addresses {
-            qr.push('/');
-            qr.push_str(&a.to_string());
+        if self.post.addresses.is_empty() {
+            return join_code.to_string();
         }
-        qr
+        self.post.with_addresses(format!("{join_code}/K{}", self.post.secret))
     }
 
-    /// A welcome code for this device, when one comes within `wait`: each connection read and answered in turn, one
-    /// that is not answered `NO` and the next one read.
+    /// The welcome code for this device, when it comes within `wait` from a device that saw the QR code. One that is
+    /// not for this device is answered so, and the next one read.
     pub fn receive(&self, wait: Duration) -> Result<Option<Received>, Error> {
-        let until = Instant::now() + wait;
-        loop {
-            match self.listener.accept() {
-                Ok((stream, from)) => match self.answer(stream) {
-                    Ok(r) => return Ok(Some(r)),
-                    Err(e) => tracing::info!("a welcome code from {from} was not taken: {e}"),
-                },
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= until {
-                        return Ok(None);
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
+        self.post.serve(wait, |mut ch| {
+            let (kind, text) = ch.recv_any(&["card?", "welcome"], TURN)?;
+            if self.taken.load(Ordering::SeqCst) {
+                let _ = ch.send("no", "this device has its welcome code already");
+                return Ok(None);
+            }
+            if kind == "card?" {
+                ch.send("card", &card(&self.dir)?)?;
+                return Ok(None);
+            }
+            match check(&self.dir, &text) {
+                Ok((identity, name)) => {
+                    self.taken.store(true, Ordering::SeqCst);
+                    // it is here, whatever becomes of the answer
+                    let _ = ch.send("ok", "");
+                    Ok(Some(Received { welcome: text.trim().to_string(), identity, name }))
                 }
-                Err(e) => return Err(bad(format!("listening: {e}"))),
+                Err(e) => {
+                    let _ = ch.send("no", &e.to_string());
+                    Err(e)
+                }
             }
-        }
-    }
-
-    fn answer(&self, mut stream: TcpStream) -> Result<Received, Error> {
-        let io = |e: std::io::Error| bad(e.to_string());
-        stream.set_nonblocking(false).map_err(io)?;
-        stream.set_read_timeout(Some(STEP)).map_err(io)?;
-        stream.set_write_timeout(Some(STEP)).map_err(io)?;
-        let line = read_line(&mut stream, SENT_MAX)?;
-        if line.trim() == CARD_ASK {
-            // the other device asks for this one's keys before it can make the welcome code
-            stream.write_all(format!("{}\n", card(&self.dir)?).as_bytes()).map_err(io)?;
-            return Err(bad("asked for the device card"));
-        }
-        match check(&self.dir, &line) {
-            Ok((identity, name)) => {
-                stream.write_all(b"OK\n").map_err(io)?;
-                Ok(Received { welcome: line.trim().to_string(), identity, name })
-            }
-            Err(e) => {
-                let _ = stream.write_all(format!("NO {e}\n").as_bytes());
-                Err(e)
-            }
-        }
+        })
     }
 }
 
@@ -418,194 +593,141 @@ impl Handoff {
 /// module's "invitation". Dropped, it stops.
 pub struct Invite {
     dir: PathBuf,
-    listener: TcpListener,
-    addresses: Vec<SocketAddr>,
-    token: String,
-    /// Whether a device was welcomed with the token: it is good for one.
-    spent: std::sync::atomic::AtomicBool,
-}
-
-/// A device welcomed through an [`Invite`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Welcomed {
-    /// The device's DID.
-    pub device: String,
-    /// Its check code, to compare with the one it shows.
-    pub check: String,
+    post: Post,
+    /// The device that asked, waiting for the person: its connection, its join code with its card, its check code.
+    asking: Mutex<Option<(Channel, String, String)>>,
+    /// Whether a device has asked with the secret: the invitation is good for one.
+    spent: AtomicBool,
 }
 
 impl Invite {
     /// Listen for a new device to ask for its welcome code, on every interface, on a port the system chooses, with a
-    /// new one-time token.
+    /// new secret.
     pub fn listen(dir: &Path) -> Result<Invite, Error> {
         // only a device holding the identity key welcomes: said now, not when a device asks
         crate::keys::load_identity(dir)?.identity_key()?;
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| bad(format!("listening: {e}")))?;
-        let port = listener.local_addr().map_err(|e| bad(e.to_string()))?.port();
-        listener.set_nonblocking(true).map_err(|e| bad(e.to_string()))?;
-        let token = data_encoding::BASE32_NOPAD.encode(&dsip_core::keys::random::<10>());
-        Ok(Invite { dir: dir.to_path_buf(), listener, addresses: local_addresses(port), token, spent: false.into() })
+        Ok(Invite { dir: dir.to_path_buf(), post: Post::open()?, asking: Mutex::new(None), spent: false.into() })
     }
 
     /// Where a device on this network reaches it (none when this device has no address but the loopback's).
     pub fn addresses(&self) -> &[SocketAddr] {
-        &self.addresses
+        &self.post.addresses
     }
 
     /// The port it listens on.
     pub fn port(&self) -> u16 {
-        self.listener.local_addr().map(|a| a.port()).unwrap_or_default()
+        self.post.port()
     }
 
-    /// The invitation as a QR code's text: `DSIPH1-`, the token, then each address after a `/` (QR's alphanumeric
+    /// The invitation as a QR code's text: `DSIPH2-`, the secret, then each address after a `/` (QR's alphanumeric
     /// mode).
     pub fn qr(&self) -> String {
-        let mut qr = format!("{INVITE}-{}", self.token);
-        for a in &self.addresses {
-            qr.push('/');
-            qr.push_str(&a.to_string());
-        }
-        qr
+        self.post.with_addresses(format!("{INVITE}-{}", self.post.secret))
     }
 
-    /// Welcome the device that asks within `wait` with this invitation's token: each connection read and answered in
-    /// turn, one that is not welcomed answered `NO` and the next one read. Once a device is welcomed the token is
-    /// spent: make another [`Invite`] for another device.
-    pub fn serve(&self, wait: Duration) -> Result<Option<Welcomed>, Error> {
-        let until = Instant::now() + wait;
-        loop {
-            match self.listener.accept() {
-                Ok((stream, from)) => match self.answer(stream) {
-                    Ok(w) => return Ok(Some(w)),
-                    Err(e) => tracing::info!("a device asking from {from} was not welcomed: {e}"),
-                },
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= until {
-                        return Ok(None);
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
+    /// The check code of the device that asks within `wait`, having seen the QR code. It waits, with nothing made for
+    /// it, until [`Invite::welcome`] or [`Invite::refuse`]. An invitation takes one device: make another for another.
+    pub fn asked(&self, wait: Duration) -> Result<Option<String>, Error> {
+        self.post.serve(wait, |mut ch| {
+            let join = ch.recv("join", TURN)?;
+            let looked = if self.spent.load(Ordering::SeqCst) {
+                Err(bad("this invitation was used: show a new one"))
+            } else if pasted_card(&join).is_none() {
+                Err(bad("no device card")) // nothing is fetched from an address the asking device names
+            } else {
+                look(&join)
+            };
+            match looked {
+                Ok((join, check)) => {
+                    self.spent.store(true, Ordering::SeqCst);
+                    *self.asking.lock().unwrap_or_else(|e| e.into_inner()) = Some((ch, join, check.clone()));
+                    Ok(Some(check))
                 }
-                Err(e) => return Err(bad(format!("listening: {e}"))),
+                Err(e) => {
+                    let _ = ch.send("no", &e.to_string());
+                    Err(e)
+                }
             }
-        }
+        })
     }
 
-    fn answer(&self, mut stream: TcpStream) -> Result<Welcomed, Error> {
-        let io = |e: std::io::Error| bad(e.to_string());
-        stream.set_nonblocking(false).map_err(io)?;
-        stream.set_read_timeout(Some(STEP)).map_err(io)?;
-        stream.set_write_timeout(Some(STEP)).map_err(io)?;
-        let line = read_line(&mut stream, SENT_MAX)?;
-        let made = (|| -> Result<(String, Welcomed), Error> {
-            let (token, join) = line.trim().split_once(' ').ok_or_else(|| bad("not a device asking to join"))?;
-            if token != self.token || self.spent.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(bad("not this invitation's token: scan the QR code this device shows now"));
-            }
-            // pasted form only: nothing is fetched from an address the asking device names
-            let join = join.split('/').filter(|p| !p.trim().parse::<SocketAddr>().is_ok()).collect::<Vec<_>>().join("/");
-            let (welcome_code, check) = welcome(&self.dir, &join)?;
-            Ok((welcome_code, Welcomed { device: read_join(&join)?, check }))
-        })();
-        match made {
-            Ok((welcome_code, w)) => {
-                self.spent.store(true, std::sync::atomic::Ordering::SeqCst);
-                stream.write_all(format!("{welcome_code}\n").as_bytes()).map_err(io)?;
-                Ok(w)
-            }
+    /// The person compared the check codes and they match: welcome the device that asked.
+    pub fn welcome(&self) -> Result<(), Error> {
+        let (mut ch, join, _) = self.take()?;
+        if !ch.open() {
+            return Err(bad("the new device is no longer waiting: start again on both"));
+        }
+        match welcome(&self.dir, &join) {
+            Ok((code, _)) => ch.send("welcome", &code),
             Err(e) => {
-                let _ = stream.write_all(format!("NO {e}\n").as_bytes());
+                let _ = ch.send("no", &e.to_string());
                 Err(e)
             }
         }
     }
+
+    /// The check codes differ, or the person thinks better of it: the device that asked is told no.
+    pub fn refuse(&self) -> Result<(), Error> {
+        self.take()?.0.send("no", "the person there did not confirm this device")
+    }
+
+    fn take(&self) -> Result<(Channel, String, String), Error> {
+        self.asking.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or_else(|| bad("no device is asking"))
+    }
 }
 
 /// The new device's side of an invitation: the device starting to join in `dir` asks the device whose invitation
-/// `invite` is (its QR code's text) for its welcome code, and checks it as [`check`] does. Nothing is joined yet.
+/// `invite` is (its QR code's text) for its welcome code, waits while the person compares the check codes there, and
+/// checks it as [`check`] does. Nothing is joined yet.
 pub fn ask(dir: &Path, invite: &str) -> Result<Received, Error> {
     let text = invite.trim();
-    let token = text
-        .split('/')
-        .next()
-        .and_then(|p| p.strip_prefix(INVITE))
-        .and_then(|p| p.strip_prefix('-'))
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| bad("not an invitation (it starts DSIPH1-)"))?;
+    let first = text.split('/').next().unwrap_or_default();
+    let secret = first.strip_prefix(INVITE).and_then(|p| p.strip_prefix('-')).filter(|t| !t.is_empty())
+        .ok_or_else(|| bad(if first.starts_with("DSIPH1-") { TOO_OLD } else { "not an invitation (it starts DSIPH2-)" }))?;
     let addresses = join_addresses(text);
     if addresses.is_empty() {
         return Err(bad("the invitation says nowhere to ask"));
     }
     let join = full_join(dir, &join_code(&pending(dir)?))?;
-    let mut why = bad("no address to ask");
-    for a in addresses {
-        let got = (|| -> Result<String, Error> {
-            let io = |e: std::io::Error| bad(format!("{a}: {e}"));
-            let mut stream = TcpStream::connect_timeout(&a, STEP).map_err(io)?;
-            // the other device signs a delegation and seals before it answers
-            stream.set_read_timeout(Some(STEP * 4)).map_err(io)?;
-            stream.set_write_timeout(Some(STEP)).map_err(io)?;
-            stream.write_all(format!("{token} {join}\n").as_bytes()).map_err(io)?;
-            let reply = read_line(&mut stream, SENT_MAX)?;
-            match reply.strip_prefix("NO") {
-                Some(no) => Err(bad(format!("the other device did not welcome this one: {}", no.trim()))),
-                None if reply.starts_with(WELCOME) => Ok(reply.trim().to_string()),
-                None => Err(bad(format!("{a} is not a device inviting"))),
-            }
-        })();
-        match got {
-            Ok(welcome_code) => {
-                let (identity, name) = check(dir, &welcome_code)?;
-                return Ok(Received { welcome: welcome_code, identity, name });
-            }
-            Err(e) => why = e,
-        }
-    }
-    Err(why)
+    let (mut ch, _) = first_of(&addresses, |a| Channel::connect(a, secret))?;
+    ch.send("join", &join)?;
+    let welcome = ch.recv("welcome", ANSWER)?;
+    let (identity, name) = check(dir, &welcome)?;
+    Ok(Received { welcome, identity, name })
 }
 
 /// Send `welcome_code` to the new device at the addresses its join code's QR form carries (`join_code`): the address
-/// that took it. None when the code carries none (it was pasted): then the welcome code is shown, to copy to the new device.
+/// that took it. None when the code carries none (it was pasted): then the welcome code is shown, to copy to the new
+/// device.
 pub fn send(join_code: &str, welcome_code: &str) -> Result<Option<SocketAddr>, Error> {
     let addresses = join_addresses(join_code);
-    if addresses.is_empty() {
+    let Some(secret) = join_secret(join_code).filter(|_| !addresses.is_empty()) else {
         return Ok(None);
-    }
-    send_to(&addresses, welcome_code).map(Some)
+    };
+    let (_, to) = first_of(&addresses, |a| {
+        let mut ch = Channel::connect(a, secret)?;
+        ch.send("welcome", welcome_code.trim())?;
+        ch.recv("ok", TURN)
+    })?;
+    Ok(Some(to))
 }
 
-/// Send `welcome_code` to the first of `addresses` that takes it; why the last did not, when none did.
-pub fn send_to(addresses: &[SocketAddr], welcome_code: &str) -> Result<SocketAddr, Error> {
-    let mut why = bad("no address to send it to");
-    for &a in addresses {
-        let sent = (|| -> Result<(), Error> {
-            let io = |e: std::io::Error| bad(format!("{a}: {e}"));
-            let mut stream = TcpStream::connect_timeout(&a, STEP).map_err(io)?;
-            stream.set_read_timeout(Some(STEP)).map_err(io)?;
-            stream.set_write_timeout(Some(STEP)).map_err(io)?;
-            stream.write_all(format!("{}\n", welcome_code.trim()).as_bytes()).map_err(io)?;
-            let reply = read_line(&mut stream, 1024)?;
-            match reply.strip_prefix("NO") {
-                None if reply.trim() == "OK" => Ok(()),
-                Some(no) => Err(bad(format!("the new device did not take it: {}", no.trim()))),
-                None => Err(bad(format!("{a} is not a device joining"))),
-            }
-        })();
-        match sent {
-            Ok(()) => return Ok(a),
-            Err(e) => why = e,
-        }
-    }
-    Err(why)
-}
-
-/// A line from `stream`, of at most `max` bytes, without its newline: the end of the stream ends it too.
-fn read_line(stream: &mut TcpStream, max: usize) -> Result<String, Error> {
+/// A line from `stream`, of at most `max` bytes, without its newline, all of it by `until`.
+fn read_line(stream: &mut TcpStream, max: usize, until: Instant) -> Result<String, Error> {
     let mut got = Vec::new();
     let mut buf = [0u8; 4096];
     loop {
-        let n = stream.read(&mut buf).map_err(|e| bad(format!("reading: {e}")))?;
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(bad("the other device took too long"));
+        }
+        stream.set_read_timeout(Some(left)).map_err(|e| bad(e.to_string()))?;
+        let n = stream.read(&mut buf).map_err(|e| match e.kind() {
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => bad("the other device took too long"),
+            _ => bad(format!("reading: {e}")),
+        })?;
         if n == 0 {
-            break;
+            return Err(bad("the other device closed the connection"));
         }
         got.extend_from_slice(&buf[..n]);
         if let Some(end) = got.iter().position(|&b| b == b'\n') {
@@ -647,22 +769,30 @@ mod tests {
         let did = crate::init_identity(&first, "Ann").unwrap();
 
         // the new device: a join code, which names its DID and is short enough to type
-        let (join, check) = start(&second).unwrap();
-        assert!(join.starts_with("DSIPJ2-") && join.len() == 7 + 56 + 11, "a did:dsip and a checksum: {join}");
+        let (join, check) = start(&second, "a phone").unwrap();
+        assert!(join.starts_with("DSIPJ3-") && join.len() == 7 + 56 + 11, "a did:dsip and a checksum: {join}");
         assert_eq!(read_join(&join).unwrap(), pending(&second).unwrap().did());
         // typed alone it does not carry the device's keys, and says what to do
         assert!(matches!(welcome(&first, &join), Err(Error::Keys(m)) if m.contains("does not carry")));
         // pasted with its device card (the code itself in lower case with spaces, as a person may give it)
         let pasted = full_join(&second, &join).unwrap();
         let (code, card) = pasted.split_once('/').unwrap();
-        assert!(card.starts_with(CARD) && card.len() < 8 * 1024, "{} characters", card.len());
+        assert!(card.starts_with(CARD) && card.len() < 16 * 1024, "{} characters", card.len());
         let (welcome_code, check_there) = welcome(&first, &format!("{}/{card}", code.to_lowercase().replace('-', " "))).unwrap();
         assert_eq!(check_there, check, "the same check code on both screens");
         assert!(welcome_code.starts_with(WELCOME) && welcome_code.len() < 32 * 1024, "{} characters", welcome_code.len());
         // a card of another device is not this join code's
-        let (third_join, _) = start(&base.join("third")).unwrap();
+        let (third_join, _) = start(&base.join("third"), "a phone").unwrap();
         let swapped = format!("{join}/{}", super::card(&base.join("third")).unwrap());
         assert!(matches!(welcome(&first, &swapped), Err(Error::Keys(m)) if m.contains("not the join code's")));
+        assert!(look(&swapped).is_err());
+        // nor is one with another's MLS key, which the device did not sign
+        let mut other: Value = serde_json::from_slice(&dsip_core::b64::decode(card.strip_prefix(CARD).unwrap()).unwrap()).unwrap();
+        other["mls"] = json!(dsip_core::b64::encode(&KeyPair::generate().mls_public()));
+        let changed = format!("{join}/{CARD}{}", dsip_core::b64::encode(other.to_string().as_bytes()));
+        assert!(matches!(welcome(&first, &changed), Err(Error::Keys(m)) if m.contains("not signed")));
+        // looking makes nothing, and gives what the welcome is made of
+        assert_eq!(look(&pasted).unwrap(), (pasted.clone(), check.clone()));
 
         assert_eq!(finish(&second, &welcome_code).unwrap(), did);
         let (a, b) = (crate::keys::load_identity(&first).unwrap(), crate::keys::load_identity(&second).unwrap());
@@ -677,7 +807,7 @@ mod tests {
         // a welcome code for another device does not open here; a mistyped join code is said so
         let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &third_join).unwrap()).unwrap();
         assert!(matches!(finish(&base.join("fourth"), &other_welcome), Err(Error::Keys(m)) if m.contains("not started")));
-        let (_, _) = start(&base.join("fourth")).unwrap();
+        let (_, _) = start(&base.join("fourth"), "a phone").unwrap();
         assert!(matches!(finish(&base.join("fourth"), &other_welcome), Err(Error::Keys(m)) if m.contains("not for this device")));
         let i = join.len() - 2;
         let typo = format!("{}{}{}", &join[..i], if &join[i..i + 1] == "A" { "B" } else { "A" }, &join[i + 1..]);
@@ -685,92 +815,138 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
-    #[test]
-    fn the_welcome_code_comes_back_over_the_local_network_to_the_device_that_scanned_nothing() {
-        let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let base = std::env::temp_dir().join(format!("dsip-app-pairing-handoff-{}", std::process::id()));
+    /// `qr` with this machine's loopback for its addresses.
+    fn here(qr: &str, port: u16) -> String {
+        let kept: Vec<&str> = qr.split('/').filter(|p| p.parse::<SocketAddr>().is_err()).collect();
+        format!("{}/127.0.0.1:{port}", kept.join("/"))
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("dsip-app-pairing-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        let (first, second) = (base.join("first"), base.join("second"));
-        let did = crate::init_identity(&first, "Ann").unwrap();
-
-        // the new device: its join code, and the same with where it listens, for the QR code
-        let (join, _) = start(&second).unwrap();
-        let handoff = Handoff::listen(&second).unwrap();
-        let here = SocketAddr::from((Ipv4Addr::LOCALHOST, handoff.port()));
-        let qr = format!("{join}/{here}/not-an-address");
-        assert_eq!(join_addresses(&qr), vec![here], "the addresses after the code; what is not one is passed over");
-        assert!(join_addresses(&join).is_empty(), "a code as typed carries none");
-        let own = handoff.qr(&join);
-        assert!(own.starts_with(&join) && join_addresses(&own).len() == handoff.addresses().len());
-        assert!(handoff.addresses().iter().all(|a| !a.ip().is_loopback() && a.port() == handoff.port()));
-
-        // a welcome code for another device is refused, and the handoff goes on listening
-        let (other_join, _) = start(&base.join("third")).unwrap();
-        let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &other_join).unwrap()).unwrap();
-        // the device holding the identity reads the QR form as the join code, asks the new device for its card where
-        // the QR says it listens, and sends the welcome code back there
-        let sender = std::thread::spawn(move || {
-            let (welcome_code, _) = welcome(&first, &qr).unwrap();
-            let refused = send_to(&[here], &other_welcome);
-            (refused, send(&qr, &welcome_code), welcome_code)
-        });
-        let got = handoff.receive(Duration::from_secs(20)).unwrap().expect("received");
-        let (refused, sent, welcome_code) = sender.join().unwrap();
-        assert!(matches!(refused, Err(Error::Keys(m)) if m.contains("not for this device")), "said why");
-        assert_eq!(sent.unwrap(), Some(here));
-        assert_eq!(got, Received { welcome: welcome_code.clone(), identity: did.clone(), name: "Ann".into() });
-        assert!(!second.join("identity.json").exists(), "checked, not joined: the person starts it");
-        assert_eq!(finish(&second, &got.welcome).unwrap(), did);
-
-        // nothing sent: nothing received; nowhere to send: the code is shown instead
-        assert_eq!(handoff.receive(Duration::from_millis(200)).unwrap(), None);
-        assert_eq!(send(&join, &welcome_code).unwrap(), None);
-        drop(handoff);
-        assert!(send_to(&[here], &welcome_code).is_err(), "a handoff dropped listens no more");
-        std::fs::remove_dir_all(base).unwrap();
+        base
     }
 
     #[test]
-    fn a_device_with_no_camera_invites_and_the_new_device_asks_it_for_its_welcome_code() {
+    fn the_welcome_code_comes_back_over_the_local_network_to_the_device_that_scanned_nothing() {
         let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let base = std::env::temp_dir().join(format!("dsip-app-pairing-invite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = folder("handoff");
+        let (first, second) = (base.join("first"), base.join("second"));
+        let did = crate::init_identity(&first, "Ann").unwrap();
+
+        // the new device: its join code, and the same with a secret and where it listens, for the QR code
+        let (join, check_here) = start(&second, "a phone").unwrap();
+        let handoff = Handoff::listen(&second).unwrap();
+        let own = handoff.qr(&join);
+        assert!(own.starts_with(&join) && join_addresses(&own).len() == handoff.addresses().len());
+        assert!(own.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || "-./:".contains(c)), "QR's alphanumeric mode: {own}");
+        assert!(handoff.addresses().iter().all(|a| !a.ip().is_loopback() && a.port() == handoff.port()));
+        let qr = format!("{join}/K{}/127.0.0.1:{}/not-an-address", handoff.post.secret, handoff.port());
+        assert_eq!(join_addresses(&qr).len(), 1, "the addresses after the code; what is not one is passed over");
+        assert!(join_addresses(&join).is_empty() && join_secret(&join).is_none(), "a code as typed carries neither");
+
+        let (other_join, _) = start(&base.join("third"), "a phone").unwrap();
+        let (other_welcome, _) = welcome(&first, &full_join(&base.join("third"), &other_join).unwrap()).unwrap();
+        // the device holding the identity asks for the card where the QR says, shows the check code, and once the
+        // person says it matches sends the welcome code back there
+        let sender = std::thread::spawn(move || {
+            // one that found the port and did not see the QR code gets nothing and hands nothing over
+            let unseen = qr.replace(&handoff_secret(&qr), &new_secret());
+            let guessed = (look(&unseen), send(&unseen, &other_welcome));
+            let (full, check_there) = look(&qr).unwrap();
+            let (welcome_code, _) = welcome(&first, &full).unwrap();
+            let refused = send(&qr, &other_welcome);
+            let sent = send(&qr, &welcome_code);
+            (guessed, check_there, refused, sent, welcome_code, qr)
+        });
+        let got = handoff.receive(Duration::from_secs(30)).unwrap().expect("received");
+        let (guessed, check_there, refused, sent, welcome_code, qr) = sender.join().unwrap();
+        assert!(guessed.0.is_err() && guessed.1.is_err(), "{guessed:?}");
+        assert_eq!(check_there, check_here, "the same check code on both screens");
+        assert!(matches!(refused, Err(Error::Keys(m)) if m.contains("not for this device")), "said why");
+        assert_eq!(sent.unwrap().map(|a| a.port()), Some(handoff.port()));
+        assert_eq!(got, Received { welcome: welcome_code.clone(), identity: did.clone(), name: "Ann".into() });
+        assert!(!second.join("identity.json").exists(), "checked, not joined: the person starts it");
+
+        // it takes one
+        let again = { let (qr, w) = (qr.clone(), welcome_code.clone()); std::thread::spawn(move || send(&qr, &w)) };
+        assert_eq!(handoff.receive(Duration::from_secs(2)).unwrap(), None);
+        assert!(matches!(again.join().unwrap(), Err(Error::Keys(m)) if m.contains("already")));
+        assert_eq!(finish(&second, &got.welcome).unwrap(), did);
+
+        // nowhere to send: the code is shown instead
+        assert_eq!(send(&join, &welcome_code).unwrap(), None);
+        drop(handoff);
+        assert!(send(&qr, &welcome_code).is_err(), "a handoff dropped listens no more");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    fn handoff_secret(qr: &str) -> String {
+        join_secret(qr).unwrap().to_string()
+    }
+
+    #[test]
+    fn a_device_with_no_camera_invites_and_welcomes_once_the_person_has_compared_the_codes() {
+        let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let base = folder("invite");
         let (first, second, third) = (base.join("first"), base.join("second"), base.join("third"));
         let did = crate::init_identity(&first, "Ann").unwrap();
-        let (_, check) = start(&second).unwrap();
-        start(&third).unwrap();
+        let (_, check) = start(&second, "a phone").unwrap();
+        start(&third, "a phone").unwrap();
 
-        // the device holding the identity shows where it listens, and a token good for one device
         let invite = Invite::listen(&first).unwrap();
-        let here = SocketAddr::from((Ipv4Addr::LOCALHOST, invite.port()));
         let shown = invite.qr();
-        assert!(shown.starts_with("DSIPH1-") && join_addresses(&shown).len() == invite.addresses().len());
+        assert!(shown.starts_with("DSIPH2-") && join_addresses(&shown).len() == invite.addresses().len());
         assert!(shown.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || "-./:".contains(c)), "QR's alphanumeric mode: {shown}");
-        let token = shown.split('/').next().unwrap().to_string();
-        let scanned = format!("{token}/{here}");
+        let scanned = here(&shown, invite.port());
+        assert!(matches!(invite.welcome(), Err(Error::Keys(m)) if m.contains("no device")));
 
         let asker = {
-            let (second, third, scanned) = (second.clone(), third.clone(), scanned.clone());
+            let (second, third, scanned, port) = (second.clone(), third.clone(), scanned.clone(), invite.port());
             std::thread::spawn(move || {
-                // a device that did not see the QR code has no token: refused, and the invitation stands
-                let guessed = ask(&third, &format!("DSIPH1-AAAAAAAAAAAAAAAA/{here}"));
+                // a device that did not see the QR code: nothing comes of it, and the invitation stands
+                let guessed = ask(&third, &format!("DSIPH2-{}/127.0.0.1:{port}", new_secret()));
                 (guessed, ask(&second, &scanned))
             })
         };
-        let welcomed = invite.serve(Duration::from_secs(30)).unwrap().expect("welcomed");
+        assert_eq!(invite.asked(Duration::from_secs(30)).unwrap().as_deref(), Some(check.as_str()), "the same check code on both screens");
+        // the person compares: the new device waits, and has nothing yet
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!asker.is_finished(), "nothing is handed over before the person confirms");
+        invite.welcome().unwrap();
         let (guessed, got) = asker.join().unwrap();
-        assert!(matches!(guessed, Err(Error::Keys(m)) if m.contains("token")), "said why");
+        assert!(guessed.is_err());
         let got = got.unwrap();
-        assert_eq!(welcomed, Welcomed { device: pending(&second).unwrap().did(), check }, "the same check code on both screens");
         assert_eq!((got.identity.as_str(), got.name.as_str()), (did.as_str(), "Ann"));
         assert!(!second.join("identity.json").exists(), "checked, not joined: the person starts it");
         assert_eq!(finish(&second, &got.welcome).unwrap(), did);
         assert!(crate::keys::load_identity(&second).unwrap().controller.is_none());
 
-        // nobody asking: nothing; not an invitation, or one that says nowhere: said so
-        assert_eq!(invite.serve(Duration::from_millis(200)).unwrap(), None);
-        assert!(matches!(ask(&third, "DSIPJ2-AAAA"), Err(Error::Keys(m)) if m.contains("not an invitation")));
-        assert!(matches!(ask(&third, &token), Err(Error::Keys(m)) if m.contains("nowhere")));
+        // the invitation was for one device
+        let late = { let (third, scanned) = (third.clone(), scanned.clone()); std::thread::spawn(move || ask(&third, &scanned)) };
+        assert_eq!(invite.asked(Duration::from_secs(2)).unwrap(), None);
+        assert!(matches!(late.join().unwrap(), Err(Error::Keys(m)) if m.contains("was used")));
+
+        // the codes differ: refused, and told so; a device that went away is not welcomed
+        let next = Invite::listen(&first).unwrap();
+        let refused = { let (third, scanned) = (third.clone(), here(&next.qr(), next.port())); std::thread::spawn(move || ask(&third, &scanned)) };
+        assert!(next.asked(Duration::from_secs(30)).unwrap().is_some());
+        next.refuse().unwrap();
+        assert!(matches!(refused.join().unwrap(), Err(Error::Keys(m)) if m.contains("did not confirm")));
+        let gone = Invite::listen(&first).unwrap();
+        let left = {
+            let (join, secret, port) = (full_join(&third, &join_code(&pending(&third).unwrap())).unwrap(), gone.post.secret.clone(), gone.port());
+            std::thread::spawn(move || Channel::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)), &secret).unwrap().send("join", &join).unwrap())
+        };
+        assert!(gone.asked(Duration::from_secs(30)).unwrap().is_some());
+        left.join().unwrap();
+        assert!(matches!(gone.welcome(), Err(Error::Keys(m)) if m.contains("no longer waiting")));
+
+        // not an invitation, one of an older version, one that says nowhere, one of another network: said so
+        assert!(matches!(ask(&third, "DSIPJ3-AAAA"), Err(Error::Keys(m)) if m.contains("not an invitation")));
+        assert!(matches!(ask(&third, "DSIPH1-AAAA/192.168.1.5:4000"), Err(Error::Keys(m)) if m.contains("older version")));
+        assert!(matches!(ask(&third, "DSIPH2-AAAA"), Err(Error::Keys(m)) if m.contains("nowhere")));
+        assert!(matches!(ask(&third, "DSIPH2-AAAA/8.8.8.8:53"), Err(Error::Keys(m)) if m.contains("this network")));
         drop(invite);
         assert!(ask(&third, &scanned).is_err(), "an invitation dropped listens no more");
         // a device without the identity key cannot invite
@@ -779,15 +955,33 @@ mod tests {
     }
 
     #[test]
-    fn a_handoff_takes_no_more_than_a_welcome_code() {
-        let dir = std::env::temp_dir().join(format!("dsip-app-pairing-flood-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn a_handoff_takes_no_more_than_a_welcome_code_and_waits_no_longer_than_a_turn() {
+        let dir = folder("flood");
         let handoff = Handoff::listen(&dir).unwrap();
-        let here = SocketAddr::from((Ipv4Addr::LOCALHOST, handoff.port()));
-        let sender = std::thread::spawn(move || send_to(&[here], &"A".repeat(SENT_MAX * 2)));
+        let to = SocketAddr::from((Ipv4Addr::LOCALHOST, handoff.port()));
+        let secret = handoff.post.secret.clone();
+        let sender = std::thread::spawn(move || {
+            let mut ch = Channel::connect(to, &secret).unwrap();
+            ch.write(&"A".repeat(SENT_MAX * 2)).and_then(|()| ch.recv("ok", STEP))
+        });
         assert_eq!(handoff.receive(Duration::from_secs(3)).unwrap(), None);
         assert!(sender.join().unwrap().is_err());
-        let _ = std::fs::remove_dir_all(dir);
+
+        // one that sends a byte now and then does not hold the listener
+        let slow = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let at = slow.local_addr().unwrap();
+        let drip = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(at).unwrap();
+            while s.write_all(b"A").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let (mut stream, _) = slow.accept().unwrap();
+        let began = Instant::now();
+        assert!(matches!(read_line(&mut stream, SENT_MAX, Instant::now() + Duration::from_millis(500)), Err(Error::Keys(m)) if m.contains("too long")));
+        assert!(began.elapsed() < Duration::from_secs(2));
+        drop(stream);
+        drip.join().unwrap();
     }
 
     #[test]
@@ -797,8 +991,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let (first, second) = (base.join("first"), base.join("second"));
         crate::init_identity(&first, "Ann").unwrap();
-        start(&second).unwrap();
+        start(&second, "a phone").unwrap();
         assert!(matches!(welcome(&first, "DSIPJ1-AAAAA-BBBBB"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
+        assert!(matches!(look("DSIPJ2-AAAAA-BBBBB"), Err(Error::Keys(m)) if m.contains("older version")));
         assert!(matches!(finish(&second, "DSIPW2-abc"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
         assert!(matches!(finish(&second, "DSIPW1-abc"), Err(Error::Keys(m)) if m.contains("DSIP 1.0")));
         std::fs::remove_dir_all(base).unwrap();
@@ -809,7 +1004,7 @@ mod tests {
         let _one = crate::keys::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("dsip-app-pairing-bomb-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        start(&dir).unwrap();
+        start(&dir, "a phone").unwrap();
         let bomb = miniz_oxide::deflate::compress_to_vec(&vec![b' '; WELCOME_MAX * 64], 10);
         let code = format!("{WELCOME}{}", dsip_core::b64::encode(&bomb));
         assert!(matches!(finish(&dir, &code), Err(Error::Keys(m)) if m.contains("incomplete")));

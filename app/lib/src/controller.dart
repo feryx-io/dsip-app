@@ -435,6 +435,35 @@ class Controller extends ChangeNotifier {
     await restart(chosen);
   }
 
+  /// Whether others are told when the user has read their messages; off unless turned on (M§10.5).
+  bool get readReceipts => settings?['read_receipts'] as bool? ?? false;
+
+  /// Tell others what the user has read, or not, kept in the settings: the app starts again with it.
+  Future<void> setReadReceipts(bool on) async {
+    final s = settings;
+    if (s == null || inCall || restarting) return;
+    final chosen = settings = {...s, 'read_receipts': on};
+    client.log('setting: read receipts ${on ? 'on' : 'off'}');
+    notifyListeners();
+    await restart(chosen);
+  }
+
+  String? _reading;
+
+  /// The conversation on the screen in front of the user is read: said once for what is unread in it.
+  Future<void> readShown() async {
+    final group = visibleConversation;
+    if (group == null || !foreground || tab != Tabs.messages || _reading == group) return;
+    if (!(state?.messaging.conversations.any((c) => c.group == group && c.unread > 0) ?? false)) return;
+    _reading = group;
+    try {
+      // not an error to show: it is read again at the next message or visit
+      await client.command({'command': 'read', 'conversation': group});
+    } finally {
+      _reading = null;
+    }
+  }
+
   /// Settings kept from DSIP 1.0 name the mailbox by a `did:key`, which no 2.0 mailbox has: the app binds by the DID
   /// the mailbox at that address has [now] (dsip-app's `mailbox_now`), and it is saved here in the old one's place, so
   /// the next start asks nothing. A mailbox named by any other DID is left as the user wrote it.
@@ -460,6 +489,8 @@ class Controller extends ChangeNotifier {
     }
     await client.start(settings);
     _updates = client.updates().listen((u) {
+      // what played has ended: the phone's sound goes where it goes by itself
+      if (state?.voice.playing != null && u.state.voice.playing == null) unawaited(setPlayingOn(null));
       final before = state;
       state = u.state;
       _alertFor(u, before);
@@ -544,6 +575,27 @@ class Controller extends ChangeNotifier {
     return invite;
   }
 
+  /// Where the voice message playing is heard, on a phone; null with none playing, or where the system did not say.
+  PlayOn? playingOn;
+
+  /// Play the voice message at [path]: on a phone from its speaker, or a headset (the user may take it to the ear,
+  /// [setPlayingOn]).
+  Future<void> playVoice(String path) async {
+    await setPlayingOn(PlayOn.speaker);
+    final r = await run({'command': 'play', 'path': path});
+    if (errorOf(r) != null) await setPlayingOn(null);
+  }
+
+  /// Take what plays to the speaker or the ear; null when it has ended.
+  Future<void> setPlayingOn(PlayOn? where) async {
+    final phone = mobile;
+    if (phone == null) return;
+    final to = await phone.playOn(where).catchError((Object _) => null);
+    if (to == playingOn) return;
+    playingOn = to;
+    notifyListeners();
+  }
+
   /// A voicemail to offer, after a call placed here went unanswered: cleared once read.
   VoicemailOffer? _voicemailOffer;
   VoicemailOffer? takeVoicemailOffer() {
@@ -615,8 +667,15 @@ class Controller extends ChangeNotifier {
         final reading = foreground && tab == Tabs.messages && visibleConversation == m.conversation;
         if (m.mine || reading) return;
         final what = m.text ?? (m.audio ? (m.voicemail ? s.voicemail : s.voiceMessage) : s.threadNotText(m.kind));
-        alert(m.conversation.hashCode & 0x3fffffff, Alert(now.nameOf(m.from), what,
-            'conversation:${m.conversation}'));
+        final told = Alert(now.nameOf(m.from), what, 'conversation:${m.conversation}');
+        final id = m.conversation.hashCode & 0x3fffffff;
+        final phone = mobile;
+        if (foreground || phone == null) return alert(id, told);
+        // Android's own, with Reply and Mark as read; another system has no such notification, and shows the app's
+        phone
+            .tellMessage(conversation: m.conversation, message: m.id, name: told.title, text: told.body)
+            .catchError((Object _) => false)
+            .then((shown) => shown ? null : alert(id, told));
       case 'requests' when a.requests:
         final known = {for (final r in before.messaging.requests) r.id};
         for (final r in now.messaging.requests.where((r) => !known.contains(r.id))) {
@@ -642,6 +701,12 @@ class Controller extends ChangeNotifier {
   }
 
   /// Do [command]; on an error response, [error] says why. Returns the response.
+  /// What this device is called, for the identity's list of its devices: a phone's model, a computer's name.
+  Future<String> deviceName() async {
+    final phone = await mobile?.deviceName().catchError((Object _) => null);
+    return phone ?? Platform.localHostname;
+  }
+
   Future<Map<String, dynamic>> run(Map<String, dynamic> command) async {
     final r = await client.command(command);
     final e = errorOf(r);

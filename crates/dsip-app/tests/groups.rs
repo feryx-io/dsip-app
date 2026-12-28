@@ -36,6 +36,7 @@ async fn app(net: &Network, dir: &Path, name: &str, tls: &tokio_rustls::TlsAccep
         ca: Some(dir.join("cert.pem")),
         state_dir: dir.join(format!("{name}-messaging")),
         fetch_did_web: false,
+        read_receipts: false,
     });
     App::start(cfg).await.expect("the app starts")
 }

@@ -82,19 +82,27 @@ differs. `--move` checks, then makes the identity that `did:web` once nothing di
 and its keys stay where they are. Contacts see it as a new identity. The app does the same: Settings, Your own domain.
 
 Another device of the same identity, without the identity key (A6): on the new device `dsip-app join --identity
-~/.dsip/alice-laptop` prints a join code and a check code. The join code (`DSIPJ2-…`) is the new device's `did:dsip`:
+~/.dsip/alice-laptop` prints a join code and a check code. The join code (`DSIPJ3-…`) is the new device's `did:dsip`:
 it names the device's keys without carrying them, since DSIP 2.0's are 3.2 KB. While the new device shows it, it
-listens on the local network, and the code's QR form carries where (`DSIPJ2-…/192.168.1.20:40123`). On a device that
-has the identity, `dsip-app welcome --identity ~/.dsip/alice <that form>` asks the new device there for its keys,
-checks them against the code, and sends the welcome code back (the same check code beside it), so nothing is typed.
-The new device joins: its own key, the identity's delegation of it, and the identity's key agreement key, so it opens
-what is sealed to the identity and signs nothing as it. It checks the welcome code, and says which identity it is
-from before anything joins. Between devices on different networks both go by paste: `join` prints the join code with
-the device's keys after it (about 6 KB), `welcome` given that prints the welcome code (about 20 KB), which is pasted
-back. Neither is typed, and the welcome code is no longer a QR code. The app does the same: "Join another device" at
-the first run, and Settings, Your devices, Add a device. A computer has no camera to scan a phone's join code with,
-so Add a device also shows a QR code of its own (`DSIPH1-…`, where it listens and a one-time token): the phone joining
-scans that, and asks the computer for its welcome code there.
+listens on the local network, and the code's QR form carries where, and a secret for this pairing
+(`DSIPJ3-…/K…/192.168.1.20:40123`). On a device that has the identity, `dsip-app welcome --identity ~/.dsip/alice
+<that form>` asks the new device there for its keys, checks them against the code, shows the check code, and once you
+say that the new device shows the same sends the welcome code back. What passes between the two is sealed under the
+secret, which is never sent, so a device that did not see the QR code takes no part. The new device joins: its own key,
+the identity's delegation of it, and the identity's key agreement key, so it opens what is sealed to the identity and
+signs nothing as it. It checks the welcome code, says which identity it is from, and asks before anything joins.
+(`--yes` on either does not ask.) Between devices on different networks both go by paste: `join` prints the join code
+with the device's keys after it (about 10 KB), `welcome` given that prints the welcome code (about 20 KB), which is
+pasted back. The app does the same: "Join another device" at the first run, and Settings, Your devices, Add a device. A
+computer has no camera to scan a phone's join code with, so Add a device also shows a QR code of its own (`DSIPH2-…`, a
+secret and where it listens): the phone joining scans that and asks there, and the computer welcomes it once you
+confirm that both show the same check code. Both devices need version 0.12.1 or later.
+
+The device with the identity key remembers those it added (`devices.json` in the identity folder) and brings each into
+the identity's conversations once it has started. It also renews their places in the identity, which last 30 days, so
+open the app on it now and then. Settings, Your devices lists them and removes one: its delegation is revoked at the
+relay and the mailbox, it is taken out of every conversation, and the identity's key agreement key is replaced by one it
+does not have, which the devices that stay get by themselves. What it has already it keeps.
 
 With a mailbox, the same app messages:
 

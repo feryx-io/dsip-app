@@ -4,13 +4,42 @@ library;
 
 /// Who this app is.
 class Me {
-  const Me({required this.identity, required this.device, required this.displayName});
+  const Me({required this.identity, required this.device, required this.displayName, this.holdsKey = false});
   final String identity;
   final String device;
   final String displayName;
 
-  factory Me.fromJson(Map<String, dynamic> j) =>
-      Me(identity: j['identity'] as String, device: j['device'] as String, displayName: j['display_name'] as String);
+  /// This device holds the identity key: it can add devices and remove them.
+  final bool holdsKey;
+
+  factory Me.fromJson(Map<String, dynamic> j) => Me(
+    identity: j['identity'] as String,
+    device: j['device'] as String,
+    displayName: j['display_name'] as String,
+    holdsKey: j['holds_key'] as bool? ?? false,
+  );
+}
+
+/// Another device of this identity, on a device that holds the identity key.
+class DeviceView {
+  const DeviceView({required this.device, this.name, required this.check, required this.addedAt});
+  final String device;
+
+  /// The name it gave itself when it joined.
+  final String? name;
+
+  /// Its check code, as both screens showed it then.
+  final String check;
+
+  /// When it was added, unix seconds.
+  final int addedAt;
+
+  factory DeviceView.fromJson(Map<String, dynamic> j) => DeviceView(
+    device: j['device'] as String,
+    name: j['name'] as String?,
+    check: j['check'] as String,
+    addedAt: j['added_at'] as int,
+  );
 }
 
 enum Direction { outgoing, incoming }
@@ -278,6 +307,7 @@ class ConversationView {
     this.peer,
     required this.members,
     required this.pending,
+    this.unread = 0,
   });
   final String group;
   final String conversation;
@@ -286,6 +316,9 @@ class ConversationView {
   final List<String> members;
   final int pending;
 
+  /// Messages of others not read yet, on any of this identity's devices.
+  final int unread;
+
   factory ConversationView.fromJson(Map<String, dynamic> j) => ConversationView(
     group: j['group'] as String,
     conversation: j['conversation'] as String,
@@ -293,6 +326,7 @@ class ConversationView {
     peer: j['peer'] as String?,
     members: [for (final m in j['members'] as List) m as String],
     pending: j['pending'] as int,
+    unread: j['unread'] as int? ?? 0,
   );
 }
 
@@ -383,7 +417,11 @@ class Messaging {
     this.introduced = const [],
     this.admission,
     this.deviceExpires,
+    this.deviceRemoved = false,
   });
+
+  /// The identity removed this device: it works again only when it is added again.
+  final bool deviceRemoved;
 
   /// When this device's place in its identity runs out, unix seconds, while it has not been renewed.
   final int? deviceExpires;
@@ -409,6 +447,7 @@ class Messaging {
     introduced: [for (final i in j['introduced'] as List? ?? const []) Introduced.fromJson(i as Map<String, dynamic>)],
     admission: j['admission'] as String?,
     deviceExpires: j['device_expires'] as int?,
+    deviceRemoved: j['device_removed'] as bool? ?? false,
   );
 }
 
@@ -514,7 +553,12 @@ class AppState {
     this.voice = const VoiceState(),
     this.profile = const Profile(),
     this.cards = const {},
+    this.devices = const [],
   });
+
+  /// This identity's other devices, the one added last first; only where [Me.holdsKey].
+  final List<DeviceView> devices;
+
   /// The app makes and takes video calls here: it has a camera and H.264.
   final bool video;
   final Me me;
@@ -567,6 +611,7 @@ class AppState {
       for (final MapEntry(:key, :value) in (j['cards'] as Map<String, dynamic>? ?? const {}).entries)
         key: ProfileCard.fromJson(value as Map<String, dynamic>),
     },
+    devices: [for (final d in j['devices'] as List? ?? const []) DeviceView.fromJson(d as Map<String, dynamic>)],
   );
 }
 

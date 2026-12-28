@@ -43,6 +43,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a device its identity removed says so, and how it comes back', (tester) async {
+    (state['messaging'] as Map<String, dynamic>)
+      ..['connected'] = false
+      ..['device_removed'] = true;
+    await open(tester);
+    expect(find.byKey(const Key('device-removed')), findsOneWidget);
+    expect(find.textContaining('was removed from your identity'), findsOneWidget);
+  });
+
   test('a message and a thread are read whole', () {
     final t = [for (final x in (m['thread'] as Map)['messages'] as List) MessageView.fromJson(x as Map<String, dynamic>)];
     expect(t.map((x) => x.mine), [true, false, false, false, false, false]);

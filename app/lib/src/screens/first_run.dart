@@ -56,6 +56,9 @@ class _FirstRunState extends State<FirstRun> {
   /// The identity a welcome code came from over the local network: its name and DID.
   (String, String)? _received;
   bool _listening = false;
+
+  /// Whether this device has asked an inviting one, where the person now compares the check codes.
+  bool _asking = false;
   bool _busy = false;
   String? _failed;
 
@@ -72,7 +75,7 @@ class _FirstRunState extends State<FirstRun> {
     try {
       final client = widget.controller.client;
       final dir = widget.controller.store.defaultIdentity;
-      final codes = await client.pairingStart(dir);
+      final codes = await client.pairingStart(dir, await widget.controller.deviceName());
       if (!mounted) return;
       setState(() => _join = codes);
       // and listen for the welcome code: a phone that scans the QR sends it back by itself
@@ -96,17 +99,22 @@ class _FirstRunState extends State<FirstRun> {
 
   /// The invitation scanned: this device asks the one showing it for its welcome code.
   Future<void> _ask() async {
+    setState(() {
+      _asking = true;
+      _failed = null;
+    });
     try {
       final got = await widget.controller.client.pairingAsk(widget.controller.store.defaultIdentity, _invite.text.trim());
       if (!mounted) return;
       setState(() {
         _welcome.text = got.welcome;
         _received = (got.name, got.identity);
-        _failed = null;
       });
       _stopListening();
     } catch (e) {
       if (mounted) setState(() => _failed = Strings.of(context).firstRunFailed('$e'));
+    } finally {
+      if (mounted) setState(() => _asking = false);
     }
   }
 
@@ -126,6 +134,18 @@ class _FirstRunState extends State<FirstRun> {
       _failed = null;
     });
     final identity = _origin == Origin.folder ? _text(_folder)! : widget.controller.store.defaultIdentity;
+    // a welcome code that was pasted: whose it is is said first, and the next press joins
+    if (_origin == Origin.join && _received == null) {
+      try {
+        final got = await widget.controller.client.pairingCheck(identity, _welcome.text.trim());
+        if (mounted) setState(() => _received = (got.name, got.identity));
+      } catch (e) {
+        if (mounted) setState(() => _failed = s.firstRunFailed('$e'));
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
     // a backup file keeps the servers it was made with: those, rather than any named here
     Map<String, dynamic>? kept;
     if (_origin == Origin.restore) {
@@ -298,15 +318,23 @@ class _FirstRunState extends State<FirstRun> {
                         },
                       ),
                       // the device that has the identity has no camera: it shows a code for this one to scan
-                      if (_received == null) ScanButton(prefix: 'DSIPH1-', into: _invite, onScanned: _ask),
+                      if (_received == null && !_asking) ScanButton(prefix: 'DSIPH', into: _invite, onScanned: _ask),
                       const SizedBox(height: 4),
-                      Text(s.firstRunCheckCode(check), key: const Key('check-code')),
+                      Text(s.firstRunCheckCode(check), key: const Key('check-code'), style: Theme.of(context).textTheme.titleMedium),
+                      if (_asking) ...[
+                        const SizedBox(height: 4),
+                        Text(s.firstRunConfirmThere, key: const Key('confirm-there')),
+                        const SizedBox(height: 8),
+                        const LinearProgressIndicator(),
+                      ],
                     ] else
                       const LinearProgressIndicator(),
                     const SizedBox(height: 12),
                     TextFormField(
                       key: const Key('welcome'),
                       controller: _welcome,
+                      // another code: whose it is has not been said
+                      onChanged: (_) => setState(() => _received = null),
                       minLines: 2,
                       maxLines: 6,
                       decoration: InputDecoration(labelText: s.firstRunWelcome, helperText: s.firstRunWelcomeHint),

@@ -113,6 +113,31 @@ class FakeMobile implements MobilePlatform {
   @override
   Future<void> setProximity(bool on) async => proximity.add(on);
 
+  /// The messages told of by the system's own notification (Android); none where it has no such ([ownMessages]).
+  final messagesTold = <(String conversation, String message, String name, String text)>[];
+  bool ownMessages = false;
+
+  @override
+  Future<bool> tellMessage({required String conversation, required String message, required String name, required String text}) async {
+    if (ownMessages) messagesTold.add((conversation, message, name, text));
+    return ownMessages;
+  }
+
+  /// Where the app asked for a voice message to be heard, in order.
+  final playedOn = <PlayOn?>[];
+
+  /// A headset is connected: what plays is heard there, whatever is asked.
+  bool headset = false;
+
+  @override
+  Future<String?> deviceName() async => 'Pixel 9';
+
+  @override
+  Future<PlayOn?> playOn(PlayOn? where) async {
+    playedOn.add(where);
+    return where != null && headset ? PlayOn.headset : where;
+  }
+
   /// What the user tapped at the system, until the app takes it.
   String? tapped;
   final _opened = StreamController<void>.broadcast();

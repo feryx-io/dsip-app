@@ -37,6 +37,12 @@ pub struct Settings {
     /// Spec: §19.4.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calls_from_anyone: Option<bool>,
+    /// Tell others when the user has read their messages (a `read` receipt). Off by default: how far a conversation is
+    /// read then goes to this identity's own devices alone.
+    ///
+    /// Spec: M§10.5.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_receipts: bool,
     /// STUN servers for the calls' media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stun: Vec<String>,
@@ -115,6 +121,7 @@ impl Settings {
                 ca: self.ca.clone(),
                 state_dir: self.messaging_state.clone().unwrap_or_else(|| self.identity.join("messaging")),
                 fetch_did_web: self.fetch_did_web,
+                read_receipts: self.read_receipts,
             });
         }
         Ok(cfg)

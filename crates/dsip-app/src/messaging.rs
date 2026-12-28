@@ -105,6 +105,9 @@ pub struct MessagingConfig {
     pub state_dir: PathBuf,
     /// Fetch `did:web` documents to find those identities' mailboxes (§7.2).
     pub fetch_did_web: bool,
+    /// Tell the other members of a conversation how far the user has read it; without it, only this identity's own
+    /// devices are told (M§10.5).
+    pub read_receipts: bool,
 }
 
 /// A request to the messaging thread.
@@ -120,6 +123,10 @@ pub(crate) enum Req {
     SendAudio { to: String, path: String, purpose: String, session: Option<String>, reply: oneshot::Sender<Response> },
     VoicemailOffer { to: String, reason: String, reply: oneshot::Sender<Response> },
     Thread { conversation: String, reply: oneshot::Sender<Response> },
+    /// The user read the conversation through message `through`, or all of it.
+    /// The identity's other devices changed: one was added, or removed with `revocation`.
+    Devices { revocation: Option<Box<dsip_core::envelope::Envelope>> },
+    Read { conversation: String, through: Option<String>, reply: oneshot::Sender<Response> },
     /// Fetch the attachment of message `id`, which waits for the user.
     FetchFile { conversation: String, id: String, reply: oneshot::Sender<Response> },
     CreateGroup { members: Vec<String>, reply: oneshot::Sender<Response> },
@@ -145,7 +152,7 @@ pub(crate) enum Req {
 }
 
 /// The messenger's host: what it hears goes to the app's state.
-struct AppHost {
+pub(crate) struct AppHost {
     app: App,
     me: String,
     /// A binding happened: sync live and publish the hint (the messenger's own redial syncs once, not live).
@@ -167,6 +174,11 @@ struct AppHost {
     asked: std::collections::BTreeMap<String, Waits>,
 }
 
+/// Whether a server refused this device because its identity revoked it (§7.4): the verdict's name, in the refusal.
+fn says_removed(error: &str) -> bool {
+    error.contains("delegation-revoked")
+}
+
 /// An attachment the messenger did not fetch by itself, with what fetching it takes ([`Messenger::fetch_blob`]).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Waits {
@@ -179,6 +191,11 @@ struct Waits {
 }
 
 impl AppHost {
+    /// The identity's other devices changed in the file the app keeps them in.
+    pub(crate) fn devices_changed(&self) {
+        self.app.devices_changed();
+    }
+
     /// Where an attachment is listed in [`AppHost::waits`].
     fn place(group: &str, id: &str) -> String {
         format!("{group} {id}")
@@ -311,12 +328,16 @@ impl Host<SqliteProvider> for AppHost {
             Output::Connected { mailbox, .. } => {
                 tracing::info!("messaging: bound to mailbox {mailbox}");
                 self.bound = true;
-                self.app.set_messaging(|m| m.connected = true);
+                self.app.set_messaging(|m| (m.connected, m.device_removed) = (true, false));
             }
-            Output::Disconnected | Output::ConnectionError(_) => {
-                self.app.set_messaging(|m| m.connected = false);
+            Output::Disconnected => self.app.set_messaging(|m| m.connected = false),
+            Output::ConnectionError(error) => self.app.set_messaging(|m| (m.connected, m.device_removed) = (false, m.device_removed || says_removed(&error))),
+            Output::ReconnectFailed { error, wait_s } => {
+                tracing::info!("messaging: redial failed ({error}); again in {wait_s} s");
+                if says_removed(&error.to_string()) {
+                    self.app.set_messaging(|m| m.device_removed = true);
+                }
             }
-            Output::ReconnectFailed { error, wait_s } => tracing::info!("messaging: redial failed ({error}); again in {wait_s} s"),
             Output::Error(e) => tracing::warn!("messaging: {e}"),
             _ => {}
         }
@@ -374,7 +395,15 @@ fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
         .conversations(now)
         .into_iter()
         .filter(|c| c.kind != "personal" && !app.hidden(&c.group))
-        .map(|c| ConversationView { group: c.group, conversation: c.conversation, kind: c.kind, peer: c.peer, members: c.members, pending: c.pending })
+        .map(|c| ConversationView {
+            unread: engine.unread(&c.group),
+            group: c.group,
+            conversation: c.conversation,
+            kind: c.kind,
+            peer: c.peer,
+            members: c.members,
+            pending: c.pending,
+        })
         .collect();
     let requests: Vec<RequestView> = engine
         .requests()
@@ -438,6 +467,11 @@ pub(crate) fn spawn(app: App, cfg: MessagingConfig, identity_dir: PathBuf, relay
 
 /// Seconds between tries at learning a mailbox's DID ([`mailbox_now`]).
 const MAILBOX_ASK_S: u64 = 5;
+/// How soon what is still to do for the identity's other devices is tried again, the first time; then each time twice as
+/// long after, up to [`DEVICES_CHECK_S`]. A device just added puts its KeyPackages at the mailbox once it starts.
+const DEVICES_AGAIN_S: u64 = 5;
+/// How often it is looked over when all is done: a conversation a contact began while a device was away.
+const DEVICES_CHECK_S: u64 = 3600;
 
 /// The DID the mailbox at `cfg`'s address has now, from the `hello` it answers this device's with (M§4.3): asked
 /// until it answers.
@@ -488,6 +522,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     let mut engine = Engine::open(&engine_identity, &cfg.mailbox.0, &cfg.mailbox.1, store, &saved, now as f64).map_err(|e| err(&e.0))?;
     // Impl: for the time apps before 0.12.0 are in use, whose delegations last a year (§7.4 "Lifetime")
     engine.set_delegation_lifetime(DelegationLifetime::Optional);
+    engine.set_read_disclosed(cfg.read_receipts, now as f64);
     let kept = saved["dsip-app"].clone();
     let mcfg = dsip_messenger::Config {
         identity: identity.clone(),
@@ -533,6 +568,10 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     let contacts: Vec<String> = app.state().names.into_keys().collect();
     mx.engine_mut().dealt_with(&contacts);
     app.set_messaging(|m| m.mailbox = Some(cfg.mailbox.0.clone()));
+    // §7.4: every `hello` presents them, so that the mailbox ends what they revoke
+    mx.engine_mut().set_revocations(crate::devices::revocations(&id.dir));
+    let holds_key = id.controller.is_some();
+    let (mut devices_due, mut devices_again) = (tokio::time::Instant::now(), DEVICES_AGAIN_S);
     if let Err(e) = mx.connect(&mut host).await {
         tracing::warn!("messaging: mailbox {}: {e}; redialling", cfg.mailbox.1);
         mx.lost_connection();
@@ -540,6 +579,8 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     refresh(&app, mx.engine());
     let mut clock = tokio::time::interval(Duration::from_secs(1));
     let mut hint_due = tokio::time::Instant::now();
+    // the hints of the coming days on their way to the mailbox, and what they say ([`schedule_sent`])
+    let mut leaving = None;
     // the grants are looked over shortly after the start, when the mailbox is bound, then at the policy's pace
     let mut renew_due = tokio::time::Instant::now() + Duration::from_secs(app.inner.grants.check_s.min(20));
     hand_over(&mut mx, &mut host, &cfg.state_dir).await;
@@ -552,6 +593,16 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                 let _ = w.send(crate::wake::Kick::Check);
             }
             hint_due = tokio::time::Instant::now();
+            devices_due = hint_due;
+        }
+        if holds_key && tokio::time::Instant::now() >= devices_due && mx.connection().is_some() {
+            // a device just added has its KeyPackages at the mailbox once it has started; one that is away stays so
+            let done = crate::devices::tend(&mut mx, &mut host, &id.dir).await.unwrap_or_else(|e| {
+                tracing::warn!("devices: {e}");
+                false
+            });
+            devices_due = tokio::time::Instant::now() + Duration::from_secs(if done { DEVICES_CHECK_S } else { devices_again });
+            devices_again = if done { DEVICES_AGAIN_S } else { (devices_again * 2).min(DEVICES_CHECK_S) };
         }
         if tokio::time::Instant::now() >= hint_due && mx.connection().is_some() && !cfg.hints_nodes.is_empty() {
             // §7.3, §7.4: what the hint's credential bundle says is the phone's, as it is now
@@ -565,8 +616,10 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                 e.extra.insert("voicemail".into(), serde_json::json!({"max_duration_s": VOICEMAIL_MAX_S}));
             }
             // §19.4 (spec-gap 189): the hint says this identity takes profile cards, whether or not it sends its own
-            let hint = dsip_transport::hints::reachability_listing(&identity, &id.device, &delegation, &endpoints, issued, HINT_TTL_S, ka,
-                                                                    &[dsip_core::profile_card::PROFILE_CARD_EXT]);
+            // §7.4 "Presented alongside": and the revocations this device made
+            let revoked = crate::devices::revocations(&id.dir);
+            let hint = dsip_transport::hints::reachability_presenting(&identity, &id.device, &delegation, &endpoints, issued, HINT_TTL_S, ka,
+                                                                       &[dsip_core::profile_card::PROFILE_CARD_EXT], &revoked);
             for (node, r) in hints.publish(&hint).await {
                 tracing::info!("hint {issued} → {node}: {r:?}");
             }
@@ -580,23 +633,28 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                 if schedule_due(&cfg.state_dir, &says, now) {
                     let until = [Some(&delegation), ka].into_iter().flatten().filter_map(expires_at).min().unwrap_or(now);
                     // the credential bundle the hints name goes to the mailbox with them (DHT Hints Profile §2.1)
-                    let credentials = dsip_transport::hints::credentials(&identity, &id.device, &delegation, ka);
+                    let credentials = dsip_transport::hints::credentials_presenting(&identity, &id.device, &delegation, ka, &revoked);
                     let ahead = dsip_transport::hints::schedule(&identity, &id.device, &credentials, &endpoints, now, SCHEDULE_HINTS, until,
                                                                  &[dsip_core::profile_card::PROFILE_CARD_EXT]);
-                    match mx.hint_schedule(&mut host, &ahead, Some(&credentials)).await {
-                        Ok(dsip_transport::wake::Answer::Accepted { .. }) => {
-                            tracing::info!("hint schedule: {} hints left with the mailbox", ahead.len());
-                            schedule_sent(&cfg.state_dir, &says, now);
-                        }
-                        Ok(other) => tracing::warn!("hint schedule: the mailbox refused it: {other:?}"),
-                        Err(e) => tracing::warn!("hint schedule: {e}"),
-                    }
+                    // some megabytes: a message of it each time round the loop, with everything else in between
+                    leaving = Some((dsip_messenger::ScheduleUpload::new(&ahead, Some(&credentials)), says));
                 }
             }
         }
         tokio::select! {
             req = rx.recv() => match req {
                 Some(Req::Stop) | None => break,
+                Some(Req::Devices { revocation }) => {
+                    if let Some(r) = revocation {
+                        // M§12.4: the mailbox ends its binding, its registration and its KeyPackages
+                        let out = mx.engine_mut().revoke_device(*r, dsip_transport::now_s() as f64);
+                        if let Err(e) = mx.handle(&mut host, vec![out]).await {
+                            tracing::warn!("messaging: telling the mailbox of a removed device: {e}");
+                        }
+                        hint_due = tokio::time::Instant::now() + Duration::from_secs(1);
+                    }
+                    (devices_due, devices_again) = (tokio::time::Instant::now(), DEVICES_AGAIN_S);
+                }
                 Some(r) => request(&mut mx, &mut host, r).await,
             },
             Some(frame) = mx.recv() => mx.received(&mut host, frame).await,
@@ -616,6 +674,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                     if let Err(e) = mx.handle(&mut host, out).await {
                         tracing::warn!("messaging: the new key agreement key: {e}");
                     }
+                    devices_due = tokio::time::Instant::now(); // it says which devices are to go (M§12.4)
                 }
                 hint_due = tokio::time::Instant::now() + Duration::from_secs(1);
             }
@@ -623,6 +682,19 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             Ok(()) = held.changed() => {
                 let now = held.borrow_and_update().clone();
                 mx.engine_mut().note_grants(&now);
+            }
+            () = std::future::ready(()), if leaving.is_some() && mx.connection().is_some() => {
+                let (mut upload, says) = leaving.take().expect("checked");
+                match mx.hint_schedule_part(&mut host, &mut upload).await {
+                    Ok(None) => leaving = Some((upload, says)),
+                    Ok(Some(dsip_transport::wake::Answer::Accepted { .. })) => {
+                        tracing::info!("hint schedule: the coming days' hints are left with the mailbox");
+                        schedule_sent(&cfg.state_dir, &says, dsip_transport::now_s());
+                    }
+                    Ok(Some(other)) => tracing::warn!("hint schedule: the mailbox refused it: {other:?}"),
+                    // begun anew when the mailbox is bound again: it was not noted as sent
+                    Err(e) => tracing::warn!("hint schedule: {e}"),
+                }
             }
             _ = clock.tick() => {
                 if tokio::time::Instant::now() >= renew_due {
@@ -718,6 +790,25 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 })
                 .collect();
             let _ = reply.send(Response::Thread { messages });
+        }
+        Req::Read { conversation, through, reply } => {
+            // M§10.3: only what the hub has numbered can be read through
+            let last = through.or_else(|| {
+                let thread = mx.engine().thread(&conversation);
+                thread.iter().rev().find(|m| m["seq"].is_i64()).and_then(|m| m["object"]["id"].as_str()).map(String::from)
+            });
+            let r = match last {
+                Some(id) => {
+                    let out = mx.engine_mut().read_through(&conversation, &id, dsip_transport::now_s() as f64);
+                    match mx.handle(host, out).await {
+                        Ok(()) => mx.save(host).map_err(|e| e.to_string()),
+                        Err(e) => Err(e.to_string()),
+                    }
+                }
+                None => Ok(()), // nothing in it to read
+            };
+            refresh(&host.app, mx.engine());
+            let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::FetchFile { conversation, id, reply } => {
             let place = AppHost::place(&conversation, &id);
@@ -831,7 +922,8 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             };
             let _ = reply.send(r);
         }
-        Req::Stop => {}
+        // both are the loop's own
+        Req::Stop | Req::Devices { .. } => {}
     }
 }
 
@@ -1020,6 +1112,14 @@ async fn key_packages(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, id
     Ok(answer)
 }
 
+/// The KeyPackages of this identity's other devices, for a new conversation (M§7.2, M§7.3); none when it has none, as
+/// far as this device knows: with the first, the personal group is made ([`crate::devices`]).
+async fn own_packages(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) -> Option<Value> {
+    mx.engine().personal()?;
+    let me = host.me.clone();
+    mx.fetch_key_packages(host, &me, None).await.map_err(|e| tracing::info!("our own devices: none added to the conversation ({e})")).ok()
+}
+
 /// M§7.3: a group conversation with `members`, hubbed at our mailbox, with our own other devices; every add in one
 /// commit, sent once the hub holds the group.
 async fn create_group(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, members: &[String]) -> Result<Response, String> {
@@ -1030,13 +1130,7 @@ async fn create_group(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, me
         let answer = key_packages(mx, host, m, now).await?;
         targets.insert(m.clone(), answer);
     }
-    let own = match mx.fetch_key_packages(host, &me, None).await {
-        Ok(a) => Some(a),
-        Err(e) => {
-            tracing::info!("our own devices: none added to the group ({e})");
-            None
-        }
-    };
+    let own = own_packages(mx, host).await;
     let before: std::collections::HashSet<String> = mx.engine().conversations(now).into_iter().map(|c| c.group).collect();
     let frames = mx.engine_mut().create_group(&targets, own.as_ref(), now).map_err(|e| e.0)?;
     let gid = mx.engine().conversations(now).into_iter().map(|c| c.group).find(|g| !before.contains(g)).ok_or("no group created")?;
@@ -1057,7 +1151,7 @@ async fn add_member(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, gid:
 }
 
 /// Send a commit to the conversation's hub, durably first (M§9.2), and take what follows.
-async fn commit(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, frame: &str) -> Result<(), String> {
+pub(crate) async fn commit(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, frame: &str) -> Result<(), String> {
     mx.save(host).map_err(|e| e.to_string())?;
     mx.send_frame(host, frame).await.map_err(|e| e.to_string())?;
     mx.settle(host).await;
@@ -1267,7 +1361,8 @@ async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost
         None => {
             let answer = mx.fetch_key_packages(host, to, None).await.map_err(|e| e.to_string())?;
             mx.engine_mut().key_package_devices(to, &answer, now).map_err(|e| e.0)?;
-            let frames = mx.engine_mut().create_direct(to, &answer, None, now).map_err(|e| e.0)?;
+            let own = own_packages(mx, host).await;
+            let frames = mx.engine_mut().create_direct(to, &answer, own.as_ref(), now).map_err(|e| e.0)?;
             let gid = frames
                 .first()
                 .and_then(|f| dsip_core::envelope::Envelope::from_frame(f).ok())

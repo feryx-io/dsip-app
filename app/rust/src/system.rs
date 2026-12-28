@@ -268,6 +268,8 @@ pub(crate) enum SystemEvent {
     Message {
         /// The conversation's group id.
         conversation: String,
+        /// The message's id.
+        message: String,
         /// Who sent it, as a person reads it: the name the user gave them, or the DID shortened.
         name: String,
         /// Its text, for a text message.
@@ -284,7 +286,7 @@ pub(crate) fn message_event(message: &dsip_app::MessageView, state: &State) -> O
         return None;
     }
     let name = state.names.get(&message.from).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| short_did(&message.from));
-    Some(SystemEvent::Message { conversation: message.conversation.clone(), name, text: message.text.clone(), what: message.kind.clone() })
+    Some(SystemEvent::Message { conversation: message.conversation.clone(), message: message.id.clone(), name, text: message.text.clone(), what: message.kind.clone() })
 }
 
 /// The calls as the system's call screen has them, kept in step with the app's: whether each was told answered.
@@ -428,6 +430,61 @@ pub(crate) fn command_for(action: &Action, state: &State) -> Option<Command> {
         },
         _ => return None,
     })
+}
+
+/// What the user did at a message's notification.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub(crate) enum MessageAction {
+    /// Mark the conversation read, through the message told of.
+    Read { conversation: String, message: String },
+    /// Answer with `text`, having read the message told of.
+    Reply { conversation: String, message: String, text: String },
+}
+
+impl MessageAction {
+    /// The commands it is, in order.
+    pub(crate) fn commands(self) -> Vec<Command> {
+        let read = |conversation, message| Command::Read { conversation, through: Some(message) };
+        match self {
+            MessageAction::Read { conversation, message } => vec![read(conversation, message)],
+            MessageAction::Reply { conversation, message, text } => {
+                vec![Command::Message { to: conversation.clone(), text }, read(conversation, message)]
+            }
+        }
+    }
+}
+
+/// How long what was done at a notification may wait to leave this device before the system may stop the process.
+const SENDING: Duration = Duration::from_secs(5);
+
+/// Carry out what the user did at a message's notification (`json` a [`MessageAction`]), starting the app when the
+/// system has stopped it since. A reply is kept before this returns, so one that did not go in time goes at the next
+/// start.
+pub(crate) async fn act_on_message(json: &str) -> anyhow::Result<()> {
+    let action: MessageAction = serde_json::from_str(json)?;
+    if current().is_none() {
+        wake().await?;
+    }
+    let app = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    runtime()
+        .spawn(async move {
+            let conversation = match &action {
+                MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => conversation.clone(),
+            };
+            for command in action.commands() {
+                if let dsip_app::Response::Error { message } = app.command(command).await {
+                    anyhow::bail!(message);
+                }
+            }
+            let waiting = |s: &State| s.messaging.conversations.iter().any(|c| c.group == conversation && c.pending > 0);
+            let until = tokio::time::Instant::now() + SENDING;
+            while waiting(&app.state()) && tokio::time::Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Ok(())
+        })
+        .await?
 }
 
 /// Carry out what the user did at the system's call screen (`json` an [`Action`]).
@@ -610,13 +667,24 @@ mod tests {
         let told = message_event(&message, &s).unwrap();
         assert_eq!(
             serde_json::to_value(&told).unwrap(),
-            serde_json::json!({"kind": "message", "conversation": "G1", "name": "did:key:z6MkhaXg…2doK", "text": "are you there?", "what": "text"})
+            serde_json::json!({"kind": "message", "conversation": "G1", "message": "M1", "name": "did:key:z6MkhaXg…2doK", "text": "are you there?", "what": "text"})
         );
         s.names.insert(message.from.clone(), "Carol".into());
         assert!(matches!(message_event(&message, &s), Some(SystemEvent::Message { name, .. }) if name == "Carol"));
         // one's own, synced from another device, is not told
         let mine = dsip_app::MessageView { mine: true, ..message };
         assert_eq!(message_event(&mine, &s), None);
+    }
+
+    #[test]
+    fn what_the_user_does_at_a_messages_notification_is_commands() {
+        let commands = |json| serde_json::from_str::<MessageAction>(json).unwrap().commands();
+        let is_read = |c: &Command| matches!(c, Command::Read { conversation, through: Some(m) } if conversation == "G1" && m == "M1");
+        let read = commands(r#"{"action":"read","conversation":"G1","message":"M1"}"#);
+        assert!(read.len() == 1 && is_read(&read[0]), "{read:?}");
+        let reply = commands(r#"{"action":"reply","conversation":"G1","message":"M1","text":"on my way"}"#);
+        assert!(matches!(&reply[0], Command::Message { to, text } if to == "G1" && text == "on my way"), "{reply:?}");
+        assert!(reply.len() == 2 && is_read(&reply[1]), "answered is read: {reply:?}");
     }
 
     #[test]

@@ -195,7 +195,7 @@ abstract class Strings {
   /// No description provided for @firstRunJoinIntro.
   ///
   /// In en, this message translates to:
-  /// **'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.'**
+  /// **'On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Compare the check code when it asks. Both devices need version 0.12.1 or later.'**
   String get firstRunJoinIntro;
 
   /// No description provided for @firstRunJoinCode.
@@ -1363,6 +1363,24 @@ abstract class Strings {
   /// **'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.'**
   String get settingsCallsFromAnyoneHint;
 
+  /// No description provided for @settingsReadReceipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell others when I\'ve read their messages'**
+  String get settingsReadReceipts;
+
+  /// No description provided for @settingsReadReceiptsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: only your own devices know what you have read.'**
+  String get settingsReadReceiptsHint;
+
+  /// No description provided for @unreadMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 unread message} other{{count} unread messages}}'**
+  String unreadMessages(int count);
+
   /// No description provided for @settingsConnection.
   ///
   /// In en, this message translates to:
@@ -1567,6 +1585,66 @@ abstract class Strings {
   /// **'Add another phone or computer to your identity. It gets its own key, and never your identity\'s key.'**
   String get settingsDevicesIntro;
 
+  /// No description provided for @settingsDevicesElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Your devices are added and removed on the device that has your identity\'s key.'**
+  String get settingsDevicesElsewhere;
+
+  /// No description provided for @deviceUnnamed.
+  ///
+  /// In en, this message translates to:
+  /// **'A device without a name'**
+  String get deviceUnnamed;
+
+  /// No description provided for @deviceAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added {date}. Check code {check}'**
+  String deviceAdded(String date, String check);
+
+  /// No description provided for @deviceRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get deviceRemove;
+
+  /// No description provided for @deviceRemoveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}?'**
+  String deviceRemoveTitle(String name);
+
+  /// No description provided for @deviceRemoveWhat.
+  ///
+  /// In en, this message translates to:
+  /// **'It can no longer call, receive or send as you, and it is taken out of your conversations. It keeps what it already has. Your other devices get new keys by themselves the next time they are online.'**
+  String get deviceRemoveWhat;
+
+  /// No description provided for @deviceRemoveWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Your identity is on your own domain. Afterwards, publish its document again: Your own domain, below.'**
+  String get deviceRemoveWeb;
+
+  /// No description provided for @deviceRemoveUnused.
+  ///
+  /// In en, this message translates to:
+  /// **'I no longer use it'**
+  String get deviceRemoveUnused;
+
+  /// No description provided for @deviceRemoveLost.
+  ///
+  /// In en, this message translates to:
+  /// **'It is lost or stolen'**
+  String get deviceRemoveLost;
+
+  /// No description provided for @deviceRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was removed.'**
+  String deviceRemoved(String name);
+
   /// No description provided for @settingsAddDevice.
   ///
   /// In en, this message translates to:
@@ -1594,8 +1672,38 @@ abstract class Strings {
   /// No description provided for @addDeviceInvited.
   ///
   /// In en, this message translates to:
-  /// **'The new device has its welcome code. Check that it shows the same check code: {check}.'**
-  String addDeviceInvited(String check);
+  /// **'The new device has its welcome code. Finish on that device.'**
+  String get addDeviceInvited;
+
+  /// No description provided for @addDeviceCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'The new device shows a check code. Is it {check}?'**
+  String addDeviceCompare(String check);
+
+  /// No description provided for @addDeviceCompareWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Add it only if they are the same. A device added can call and send messages as you.'**
+  String get addDeviceCompareWhy;
+
+  /// No description provided for @addDeviceMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'They match'**
+  String get addDeviceMatch;
+
+  /// No description provided for @addDeviceDiffer.
+  ///
+  /// In en, this message translates to:
+  /// **'They differ'**
+  String get addDeviceDiffer;
+
+  /// No description provided for @addDeviceRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The device was not added. Close this and start again on both devices.'**
+  String get addDeviceRefused;
 
   /// No description provided for @addDeviceJoinNeeded.
   ///
@@ -1603,17 +1711,17 @@ abstract class Strings {
   /// **'Scan the join code the new device shows, or paste what it copies.'**
   String get addDeviceJoinNeeded;
 
-  /// No description provided for @addDeviceMake.
+  /// No description provided for @addDeviceNext.
   ///
   /// In en, this message translates to:
-  /// **'Make the welcome code'**
-  String get addDeviceMake;
+  /// **'Continue'**
+  String get addDeviceNext;
 
   /// No description provided for @addDeviceWelcome.
   ///
   /// In en, this message translates to:
-  /// **'Copy this welcome code to the new device. It should show the same check code: {check}.'**
-  String addDeviceWelcome(String check);
+  /// **'Copy this welcome code to the new device.'**
+  String get addDeviceWelcome;
 
   /// No description provided for @settingsWeb.
   ///
@@ -2131,6 +2239,12 @@ abstract class Strings {
   /// **'A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.'**
   String get firstRunJoinNearby;
 
+  /// No description provided for @firstRunConfirmThere.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare the check code with the one on the other device, and confirm it there.'**
+  String get firstRunConfirmThere;
+
   /// A welcome code arrived over the local network; it names the identity it would join.
   ///
   /// In en, this message translates to:
@@ -2140,8 +2254,8 @@ abstract class Strings {
   /// No description provided for @addDeviceSent.
   ///
   /// In en, this message translates to:
-  /// **'Sent to the new device. Check that it shows the same check code: {check}.'**
-  String addDeviceSent(String check);
+  /// **'Sent to the new device. Finish on that device.'**
+  String get addDeviceSent;
 
   /// No description provided for @addDeviceNotSent.
   ///
@@ -2443,6 +2557,12 @@ abstract class Strings {
   /// **'This device stops working on {date} unless your main device renews it. Open the app on your main device before then.'**
   String deviceExpires(String date);
 
+  /// No description provided for @deviceRemovedHere.
+  ///
+  /// In en, this message translates to:
+  /// **'This device was removed from your identity. To use it again, add it from the device that has your identity\'s key.'**
+  String get deviceRemovedHere;
+
   /// No description provided for @deviceExpired.
   ///
   /// In en, this message translates to:
@@ -2478,6 +2598,18 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Voice message'**
   String get voiceMessage;
+
+  /// No description provided for @voicePlayAtEar.
+  ///
+  /// In en, this message translates to:
+  /// **'Play at your ear'**
+  String get voicePlayAtEar;
+
+  /// No description provided for @voicePlayOnSpeaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Play on the speaker'**
+  String get voicePlayOnSpeaker;
 
   /// A recording a caller left after a call that was not answered.
   ///

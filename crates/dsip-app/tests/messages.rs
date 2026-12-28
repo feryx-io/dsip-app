@@ -64,6 +64,7 @@ async fn app(net: &Network, dir: &Path, name: &str, mailbox: (String, String), h
         ca: Some(dir.join("cert.pem")),
         state_dir: dir.join(format!("{name}-messaging")),
         fetch_did_web: false,
+        read_receipts: name == "Bob", // he tells others what he has read; nobody else does
     });
     App::start(cfg).await.expect("the app starts")
 }
@@ -164,7 +165,7 @@ async fn an_app_stopped_starts_again_at_once() {
         cfg.dialer = Some(net.dialer());
         cfg.audio = None;
         cfg.messaging = Some(MessagingConfig { mailbox: mb.clone(), hints_nodes: vec![hints.clone()], ca: Some(dir.join("cert.pem")),
-                                               state_dir: dir.join("Alice-messaging"), fetch_did_web: false });
+                                               state_dir: dir.join("Alice-messaging"), fetch_did_web: false, read_receipts: false });
         App::start(cfg)
     };
     let mut alice = start().await.expect("the app starts");
@@ -240,6 +241,15 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     })
     .await;
     until(&bob, "Bob's conversation", |s| s.messaging.conversations.iter().any(|c| c.group == conversation && c.peer.as_deref() == Some(&alice_did))).await;
+    // M§10.3: he reads it, and she is told, since he lets others know
+    until(&bob, "unread", |s| s.messaging.conversations[0].unread == 1).await;
+    assert_eq!(bob.command(Command::Read { conversation: conversation.clone(), through: None }).await, Response::Ok);
+    assert_eq!(bob.state().messaging.conversations[0].unread, 0);
+    next(&mut a_changes, "Alice's message, read", |c| match c {
+        Change::MessageStatus { conversation: x, statuses } if *x == conversation && statuses.get(&m.id).map(String::as_str) == Some("read") => Some(()),
+        _ => None,
+    })
+    .await;
 
     // and answers in it
     let r = bob.command(Command::Message { to: alice_did.clone(), text: "hi Alice".into() }).await;
@@ -261,7 +271,12 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     let messages = thread(&alice, &conversation).await;
     let texts: Vec<_> = messages.iter().map(|m| (m.mine, m.text.clone().unwrap_or_default())).collect();
     assert_eq!(texts, vec![(true, "found you".to_string()), (false, "hi Alice".to_string())]);
-    assert_eq!((messages[0].status.as_deref(), messages[1].status.as_deref()), (Some("delivered"), None));
+    assert_eq!((messages[0].status.as_deref(), messages[1].status.as_deref()), (Some("read"), None));
+    // M§10.5: she reads his answer and he is not told, since she does not let others know
+    assert_eq!(alice.state().messaging.conversations[0].unread, 1);
+    let r = alice.command(Command::Read { conversation: conversation.clone(), through: Some(messages[1].id.clone()) }).await;
+    assert_eq!(r, Response::Ok);
+    assert_eq!(alice.state().messaging.conversations[0].unread, 0);
 
     // a contact (M§8.2): an identity and the name Alice has for it, for Bob to introduce himself to
     let carol = "did:dsip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -280,6 +295,10 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     for a in [&alice, &bob] {
         assert_eq!(a.command(Command::DeleteMessage { conversation: conversation.clone(), id: m.id.clone() }).await, Response::Ok);
     }
+
+    // the contact went after she read: her reading had time to reach him, and did not
+    let his: Vec<_> = thread(&bob, &conversation).await.into_iter().filter(|m| m.mine).map(|m| m.status).collect();
+    assert_eq!(his, [Some("delivered".to_string())]);
 
     // a file: sealed, uploaded to Alice's mailbox, sent; Bob's app fetches it, decrypts it and says where it is
     let file = dir.join("plan.pdf");

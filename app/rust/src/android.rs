@@ -93,6 +93,14 @@ pub extern "system" fn Java_com_feryx_dsip_DsipNative_act(mut env: JNIEnv, _clas
     outcome(&mut env, result)
 }
 
+/// `DsipNative.actOnMessage(json)`: what the user did at a message's notification.
+#[no_mangle]
+pub extern "system" fn Java_com_feryx_dsip_DsipNative_actOnMessage(mut env: JNIEnv, _class: JClass, json: JString) -> jstring {
+    let json = text(&mut env, &json);
+    let result = crate::api::app::runtime().block_on(crate::system::act_on_message(&json));
+    outcome(&mut env, result)
+}
+
 /// One log line on its way to logcat: `tracing`'s writer for one event, written out whole when dropped.
 pub(crate) struct Logcat(Vec<u8>);
 

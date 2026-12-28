@@ -33,6 +33,9 @@ pub struct State {
     /// The names this device's user gave identities (`SetName`), by identity: shown before a caller's own name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub names: BTreeMap<String, String>,
+    /// This identity's other devices, the one added last first; only on a device that holds the identity key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<DeviceView>,
     /// The calls that ended, oldest first, kept across restarts ([`crate::HISTORY_FILE`]); at most
     /// [`crate::HISTORY_MAX`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -243,6 +246,10 @@ pub struct Messaging {
     /// was added to the identity has to be added again unless the device with the identity key comes online first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_expires: Option<i64>,
+    /// The identity removed this device (§7.4): the mailbox refuses its delegation as revoked. It works again only when
+    /// it is added again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub device_removed: bool,
     /// The conversations this device is in (its identity's personal group left out).
     pub conversations: Vec<ConversationView>,
     /// Introductions waiting for an answer (M§14.1).
@@ -295,6 +302,9 @@ pub struct ConversationView {
     pub members: Vec<String>,
     /// Messages sent here not yet accepted by its hub.
     pub pending: usize,
+    /// Messages of others not yet read, here or on another device of this identity ([`Command::Read`](crate::Command)).
+    #[serde(default)]
+    pub unread: usize,
 }
 
 /// A message.
@@ -415,6 +425,23 @@ pub struct Me {
     pub device: String,
     /// The display name others are shown (a claim, §18.2).
     pub display_name: String,
+    /// This device holds the identity key: it can add devices and remove them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds_key: bool,
+}
+
+/// Another device of this identity, on a device that holds the identity key (`devices`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceView {
+    /// Its DID.
+    pub device: String,
+    /// The name it gave itself when it joined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its check code, as both screens showed it then.
+    pub check: String,
+    /// When it was added (Unix seconds).
+    pub added_at: i64,
 }
 
 /// What encrypts a call's media, as its media stack negotiated it with the other side's ([`CallView::encryption`]).
@@ -665,6 +692,11 @@ pub struct AudioDevice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "change")]
 pub enum Change {
+    /// This identity's other devices, all of them as they are now.
+    Devices {
+        /// As [`State::devices`].
+        devices: Vec<DeviceView>,
+    },
     /// The names given identities, all of them as they are now.
     Names {
         /// Identity to name.
@@ -699,6 +731,9 @@ pub enum Change {
         /// When this device's place in its identity runs out, not renewed ([`Messaging::device_expires`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         device_expires: Option<i64>,
+        /// The identity removed this device ([`Messaging::device_removed`]).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        device_removed: bool,
     },
     /// The conversations changed (one added, its members, its pending count).
     Conversations {
@@ -823,10 +858,12 @@ impl State {
     /// Apply `change`, as a screen following the app does.
     pub fn apply(&mut self, change: &Change) {
         match change {
+            Change::Devices { devices } => self.devices = devices.clone(),
             Change::CallAdded { call } | Change::CallChanged { call } => {
                 self.calls.insert(call.id, call.clone());
             }
-            Change::Messaging { mailbox, connected, admission, device_expires } => {
+            Change::Messaging { mailbox, connected, admission, device_expires, device_removed } => {
+                self.messaging.device_removed = *device_removed;
                 self.messaging.device_expires = *device_expires;
                 self.messaging.mailbox = mailbox.clone();
                 self.messaging.connected = *connected;

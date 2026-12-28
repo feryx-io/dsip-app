@@ -8,12 +8,14 @@ import 'dart:io';
 
 import 'package:dsip_app/src/app.dart';
 import 'package:dsip_app/src/controller.dart';
+import 'package:dsip_app/src/mobile/platform.dart';
 import 'package:dsip_app/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'alerts_test.dart' show FakeAlerter;
 import 'fake_client.dart';
+import 'fake_mobile.dart';
 import 'eventually.dart';
 
 const group = 'MDFNNkVLUlRWRzNDNTVERk1RNDAxRzNNQTk';
@@ -79,6 +81,37 @@ void main() {
     await tester.tap(find.byKey(const Key('play-01M6EKRTVG3C55DFMQ401G3MC2')));
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'stop_playing'});
+  });
+
+  testWidgets('on a phone a voice message plays on the speaker, and is taken to the ear and back', (tester) async {
+    final mobile = FakeMobile();
+    controller = Controller(client, SettingsStore(dir), alerter: alerter, mobile: mobile);
+    await open(tester);
+    await conversation(tester);
+    const play = Key('play-01M6EKRTVG3C55DFMQ401G3MC2'), on = Key('play-on');
+    await tester.tap(find.byKey(play));
+    await tester.pumpAndSettle();
+    expect(mobile.playedOn, [PlayOn.speaker]);
+    client.push(withVoice({'playing': voicePath}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(on));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Play on the speaker'), findsOneWidget);
+    await tester.tap(find.byKey(on));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Play at your ear'), findsOneWidget);
+    // it has played out: the phone's sound is given back
+    client.push(withVoice({}));
+    await tester.pumpAndSettle();
+    expect(mobile.playedOn, [PlayOn.speaker, PlayOn.earpiece, PlayOn.speaker, null]);
+    expect(find.byKey(on), findsNothing);
+    // a headset: nothing to choose
+    mobile.headset = true;
+    await tester.tap(find.byKey(play));
+    client.push(withVoice({'playing': voicePath}));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Stop'), findsOneWidget);
+    expect(find.byKey(on), findsNothing);
   });
 
   testWidgets('a voice message is recorded in the conversation and sent there, or dropped', (tester) async {

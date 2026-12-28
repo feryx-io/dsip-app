@@ -183,6 +183,19 @@ class MainActivity : FlutterActivity() {
                     CallSystem.setAudioRoute(call.text("route"))
                     result.success(null)
                 }
+                "tellMessage" -> result.success(
+                    MessageAlert.tell(
+                        this,
+                        MessageAlert.Told(
+                            call.argument<String>("conversation").orEmpty(),
+                            call.argument<String>("message").orEmpty(),
+                            call.argument<String>("name").orEmpty(),
+                            call.argument<String>("text").orEmpty(),
+                        ),
+                    ),
+                )
+                "deviceName" -> result.success(android.os.Build.MODEL)
+                "playOn" -> result.success(CallSystem.playOn(this, call.argument<String>("where")))
                 "setProximity" -> {
                     CallSystem.setProximity(this, call.argument<Boolean>("on") == true)
                     result.success(null)

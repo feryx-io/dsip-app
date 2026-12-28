@@ -93,6 +93,21 @@ void main() {
     expect(kept!['ring'], isTrue);
   });
 
+  testWidgets('others are told what is read only when the user says so', (tester) async {
+    state['calls'] = <dynamic>[];
+    await open(tester);
+    final tile = find.byKey(const Key('read-receipts'));
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(tile));
+    await eventually(tester, () => client.logged.any((l) => l.startsWith('restart: started')), what: 'started again with the choice');
+    expect(client.started!['read_receipts'], isTrue);
+    client.push(state);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+  });
+
   testWidgets('a stranger is refused unless anyone may call: the switch starts the app again with the choice', (tester) async {
     // no call up: the app starts again to change it, so the switch waits for calls to end
     state['calls'] = <dynamic>[];
@@ -225,6 +240,7 @@ void main() {
 
   testWidgets('a backup asks for the passphrase twice, then shows the recovery code (A6b)', (tester) async {
     await open(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('backup')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(find.byKey(const Key('backup')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('backup')));
@@ -256,6 +272,7 @@ void main() {
 
   /// Make a backup with [passphrase] from the settings, up to the code shown.
   Future<void> backUp(WidgetTester tester) async {
+    await tester.scrollUntilVisible(find.byKey(const Key('backup')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(find.byKey(const Key('backup')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('backup')));
@@ -371,6 +388,66 @@ void main() {
     expect(client.started, saved, reason: 'started again');
   });
 
+  /// The join code given: the new device's check code is shown, nothing is made, and the person says they match.
+  Future<void> matching(WidgetTester tester) async {
+    await tester.runAsync(() => tester.tap(find.text('Continue')));
+    await eventually(tester, () => shows(find.byKey(const Key('compare'))), what: 'the check code to compare');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('QX7K-2DSA'), findsOneWidget);
+    expect(client.welcomed, isEmpty, reason: 'nothing is made before the person confirms');
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('codes-match'))));
+  }
+
+  testWidgets('the other devices are listed, and one is removed once the user says why', (tester) async {
+    await open(tester);
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: list);
+    await tester.pumpAndSettle();
+    expect(find.text("Alice's phone"), findsOneWidget);
+    expect(find.textContaining('Check code'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('remove-did:key:z6MkAlicePhone')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('remove-did:key:z6MkAlicePhone')));
+    await tester.pumpAndSettle();
+    expect(find.text("Remove Alice's phone?"), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(client.commands.where((c) => c['command'] == 'remove_device'), isEmpty);
+    await tester.tap(find.byKey(const Key('remove-did:key:z6MkAlicePhone')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('remove-lost'))));
+    await eventually(tester, () => client.commands.any((c) => c['command'] == 'remove_device'), what: 'the device removed');
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'remove_device', 'device': 'did:key:z6MkAlicePhone', 'reason': 'lost'});
+  });
+
+  testWidgets('a device that joined adds and removes none: it says where to', (tester) async {
+    (state['me'] as Map<String, dynamic>).remove('holds_key');
+    state.remove('devices');
+    await open(tester);
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.textContaining("the device that has your identity's key"), 300, scrollable: list);
+    expect(find.byKey(const Key('add-device')), findsNothing);
+  });
+
+  testWidgets('check codes that differ: nothing is made for the device', (tester) async {
+    await open(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
+    await tester.ensureVisible(find.byKey(const Key('add-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-device')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('join')), 'DSIPJ3-AAAAA-BBBBB/DSIPD2-CARD');
+    await tester.runAsync(() => tester.tap(find.text('Continue')));
+    await eventually(tester, () => shows(find.byKey(const Key('codes-differ'))), what: 'the check code to compare');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('codes-differ')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('refused')), findsOneWidget);
+    expect(client.welcomed, isEmpty);
+    expect(client.sent, isEmpty);
+  });
+
   testWidgets('a device is added: its join code in, the welcome code and check code out (A6)', (tester) async {
     await open(tester);
     await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
@@ -378,23 +455,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-device')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Make the welcome code'));
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(find.text('Scan the join code the new device shows, or paste what it copies.'), findsOneWidget);
     // pasted whole: the code, and the new device's keys after it
-    await tester.enterText(find.byKey(const Key('join')), 'DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD');
-    await tester.runAsync(() => tester.tap(find.text('Make the welcome code')));
+    await tester.enterText(find.byKey(const Key('join')), 'DSIPJ3-AAAAA-BBBBB/DSIPD2-CARD');
+    await matching(tester);
     await eventually(tester, () => client.welcomed.isNotEmpty, what: 'the welcome code made');
     await tester.pumpAndSettle();
-    expect(client.welcomed, ['DSIPJ2-AAAAA-BBBBB/DSIPD1-CARD']);
+    expect(client.welcomed, ['DSIPJ3-AAAAA-BBBBB/DSIPD2-CARD']);
     expect(find.byKey(const Key('welcome-code')), findsOneWidget);
     expect(find.byKey(const Key('welcome-qr')), findsNothing, reason: 'a welcome code is too long for a QR code: it is copied');
-    expect(find.textContaining('QX7K-2DSA'), findsOneWidget);
   });
 
   testWidgets('on a phone, the join code is scanned from the new device\'s screen (A6)', (tester) async {
     scanAvailable = () => true;
-    scanCode = (_, prefix) async => prefix == 'DSIPJ2-' ? 'DSIPJ2-SCANNED' : null;
+    scanCode = (_, prefix) async => prefix == 'DSIPJ' ? 'DSIPJ3-SCANNED' : null;
     addTearDown(() {
       scanAvailable = () => false;
       scanCode = (_, _) async => null;
@@ -405,16 +481,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-device')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('scan-DSIPJ2-')));
+    await tester.tap(find.byKey(const Key('scan-DSIPJ')));
     await tester.pumpAndSettle();
-    await tester.runAsync(() => tester.tap(find.text('Make the welcome code')));
+    await matching(tester);
     await eventually(tester, () => client.welcomed.isNotEmpty, what: 'the welcome code made');
     await tester.pumpAndSettle();
-    expect(client.welcomed, ['DSIPJ2-SCANNED']);
+    expect(client.welcomed, ['DSIPJ3-SCANNED/DSIPD2-CARD']);
   });
 
   testWidgets('a device with no camera shows a code for the new device to scan, and says when it was welcomed (A6)', (tester) async {
-    client.inviteQr = 'DSIPH1-TOKEN/192.168.1.5:40124';
+    client.inviteQr = 'DSIPH2-TOKEN/192.168.1.5:40124';
     await open(tester);
     await tester.scrollUntilVisible(find.byKey(const Key('add-device')), 300, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(find.byKey(const Key('add-device')));
@@ -429,8 +505,13 @@ void main() {
     client.toWelcome = 'QX7K-2DSA';
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('QX7K-2DSA'), findsOneWidget, reason: 'its check code, to compare');
+    expect(client.inviteAnswers, isEmpty);
+    expect(client.handoffStopped, isFalse, reason: 'it waits for the answer');
+    await tester.tap(find.byKey(const Key('codes-match')));
+    await tester.pumpAndSettle();
+    expect(client.inviteAnswers, [true]);
     expect(find.byKey(const Key('invited')), findsOneWidget);
-    expect(find.textContaining('QX7K-2DSA'), findsOneWidget);
     expect(find.byKey(const Key('invite-qr')), findsNothing, reason: 'the token is spent');
     expect(find.byKey(const Key('join')), findsNothing);
     expect(client.handoffStopped, isTrue, reason: 'one device, then no more listening');
@@ -450,34 +531,33 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-device')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('scan-DSIPJ2-')));
+    await tester.tap(find.byKey(const Key('scan-DSIPJ')));
     await tester.pumpAndSettle();
-    await tester.runAsync(() => tester.tap(find.text('Make the welcome code')));
+    await matching(tester);
     await eventually(tester, () => client.welcomed.isNotEmpty, what: 'the welcome code made');
     await tester.pumpAndSettle();
   }
 
   testWidgets('a join code scanned with where the new device listens: the welcome code is sent there (A6)', (tester) async {
     client.sendTo = '192.168.1.20:40123';
-    await scanAndWelcome(tester, 'DSIPJ2-SCANNED/192.168.1.20:40123');
-    expect(find.text('DSIPJ2-SCANNED'), findsNothing, reason: 'the field is gone once the welcome code is made');
-    expect(client.welcomed, ['DSIPJ2-SCANNED/192.168.1.20:40123'], reason: 'with where the new device listens: its keys are asked for there');
-    expect(client.sent, [('DSIPJ2-SCANNED/192.168.1.20:40123', 'DSIPW3-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA')]);
+    await scanAndWelcome(tester, 'DSIPJ3-SCANNED/192.168.1.20:40123');
+    expect(find.text('DSIPJ3-SCANNED'), findsNothing, reason: 'the field is gone once the welcome code is made');
+    expect(client.looked, ['DSIPJ3-SCANNED/192.168.1.20:40123'], reason: 'with where the new device listens: its keys are asked for there');
+    expect(client.sent, [('DSIPJ3-SCANNED/192.168.1.20:40123', 'DSIPW3-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA')]);
     expect(find.byKey(const Key('welcome-sent')), findsOneWidget);
-    expect(find.textContaining('QX7K-2DSA'), findsOneWidget, reason: 'the check code to compare');
     expect(find.byKey(const Key('welcome-qr')), findsNothing, reason: 'nothing to scan: it was sent');
   });
 
   testWidgets('a welcome code that could not be sent is shown to copy instead (A6)', (tester) async {
     client.sendFails = Exception('no route');
-    await scanAndWelcome(tester, 'DSIPJ2-SCANNED/192.168.1.20:40123');
+    await scanAndWelcome(tester, 'DSIPJ3-SCANNED/192.168.1.20:40123');
     expect(find.byKey(const Key('welcome-not-sent')), findsOneWidget);
     expect(find.textContaining('no route'), findsOneWidget);
     expect(find.byKey(const Key('welcome-code')), findsOneWidget);
   });
 
   testWidgets('a join code that carries nowhere to send to: nothing is sent, the welcome code is shown (A6)', (tester) async {
-    await scanAndWelcome(tester, 'DSIPJ2-SCANNED');
+    await scanAndWelcome(tester, 'DSIPJ3-SCANNED');
     expect(client.sent, isEmpty);
     expect(find.byKey(const Key('welcome-code')), findsOneWidget);
   });

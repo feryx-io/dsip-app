@@ -78,19 +78,36 @@ class FakeClient implements Client {
 
   /// The welcome codes [pairingFinish] was given, with their dirs; the join codes [pairingWelcome] was given.
   final finished = <(String, String)>[];
+  final looked = <String>[];
   final welcomed = <String>[];
 
   @override
-  Future<(String, String)> pairingStart(String dir) async => ('DSIPJ2-AAAAA-BBBBB', 'QX7K-2DSA');
-
-  @override
-  Future<String> pairingPaste(String dir, String code) async => '$code/DSIPD1-CARD';
-
-  @override
-  Future<(String, String)> pairingWelcome(String dir, String join) async {
-    welcomed.add(join);
-    return ('DSIPW3-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA', 'QX7K-2DSA');
+  Future<(String, String)> pairingStart(String dir, String name) async {
+    startedAs = name;
+    return ('DSIPJ3-AAAAA-BBBBB', 'QX7K-2DSA');
   }
+
+  /// The name [pairingStart] was given.
+  String? startedAs;
+
+  @override
+  Future<String> pairingPaste(String dir, String code) async => '$code/DSIPD2-CARD';
+
+  @override
+  Future<(String, String)> pairingLook(String join) async {
+    looked.add(join);
+    return ('${join.split('/').first}/DSIPD2-CARD', 'QX7K-2DSA');
+  }
+
+  @override
+  Future<String> pairingWelcome(String dir, String join) async {
+    welcomed.add(join);
+    return 'DSIPW3-q1bKTClKzSvJLM6sUrJSSkzJyy9KTcxRqsoDAA';
+  }
+
+  @override
+  Future<WelcomeReceived> pairingCheck(String dir, String welcome) async =>
+      WelcomeReceived(welcome: welcome, identity: 'did:dsip:ann', name: 'Ann');
 
   @override
   Future<String> pairingFinish(String dir, String welcome) async {
@@ -121,18 +138,23 @@ class FakeClient implements Client {
   @override
   Future<void> pairingStop() async => handoffStopped = true;
 
-  /// The invitation [pairingInvite] gives (null: it cannot invite); the check code [pairingInviteServe] gives next,
-  /// once; the invitations [pairingAsk] was given, and what it answers or throws.
+  /// The invitation [pairingInvite] gives (null: it cannot invite); the check code [pairingInviteAsked] gives next,
+  /// once; what [pairingInviteAnswer] was told; the invitations [pairingAsk] was given, and what it answers or throws.
   String? inviteQr;
   String? toWelcome;
   final asked = <(String, String)>[];
   WelcomeReceived? askGives;
+  Completer<void>? askWaits;
 
   @override
   Future<String?> pairingInvite(String dir) async => inviteQr;
 
   @override
-  Future<String?> pairingInviteServe(Duration wait) async {
+  Future<void> pairingInviteAnswer(bool matches) async => inviteAnswers.add(matches);
+  final inviteAnswers = <bool>[];
+
+  @override
+  Future<String?> pairingInviteAsked(Duration wait) async {
     await Future<void>.delayed(const Duration(milliseconds: 10));
     final c = toWelcome;
     toWelcome = null;
@@ -142,6 +164,7 @@ class FakeClient implements Client {
   @override
   Future<WelcomeReceived> pairingAsk(String dir, String invite) async {
     asked.add((dir, invite));
+    await askWaits?.future;
     final r = askGives;
     if (r == null) throw StateError('the other device did not welcome this one');
     return r;

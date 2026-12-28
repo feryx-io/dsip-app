@@ -16,7 +16,7 @@
   "firstRunFolderNeeded": "Enter the identity folder.",
   "firstRunRestore": "Restore from a backup",
   "firstRunJoin": "Join another device",
-  "firstRunJoinIntro": "On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Check both show the same check code.",
+  "firstRunJoinIntro": "On a device that has your identity, open Settings, Add a device, with both devices on the same network. With a phone, scan this code there. With a computer, scan the code it shows from here. Compare the check code when it asks. Both devices need version 0.12.1 or later.",
   "firstRunJoinCode": "Join code",
   "firstRunJoinCopy": "Copy for a device on another network",
   "firstRunJoinCopied": "Copied. Paste it on the other device, then paste the welcome code it gives here.",
@@ -484,6 +484,12 @@
   "settingsCalls": "Calls",
   "settingsCallsFromAnyone": "Let anyone call me",
   "settingsCallsFromAnyoneHint": "Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.",
+  "settingsReadReceipts": "Tell others when I've read their messages",
+  "settingsReadReceiptsHint": "Off: only your own devices know what you have read.",
+  "unreadMessages": "{count, plural, =1{1 unread message} other{{count} unread messages}}",
+  "@unreadMessages": {
+    "placeholders": {"count": {"type": "int"}}
+  },
   "settingsConnection": "Connection",
   "settingsIdentityFolder": "Identity folder",
   "settingsStun": "STUN server (optional)",
@@ -528,26 +534,50 @@
   "settingsLogNotShared": "No app here can take the file. Save it as a file instead.",
   "settingsDevices": "Your devices",
   "settingsDevicesIntro": "Add another phone or computer to your identity. It gets its own key, and never your identity's key.",
+  "settingsDevicesElsewhere": "Your devices are added and removed on the device that has your identity's key.",
+  "deviceUnnamed": "A device without a name",
+  "deviceAdded": "Added {date}. Check code {check}",
+  "@deviceAdded": {
+    "placeholders": {
+      "date": {"type": "String"},
+      "check": {"type": "String"}
+    }
+  },
+  "deviceRemove": "Remove",
+  "deviceRemoveTitle": "Remove {name}?",
+  "@deviceRemoveTitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "deviceRemoveWhat": "It can no longer call, receive or send as you, and it is taken out of your conversations. It keeps what it already has. Your other devices get new keys by themselves the next time they are online.",
+  "deviceRemoveWeb": "Your identity is on your own domain. Afterwards, publish its document again: Your own domain, below.",
+  "deviceRemoveUnused": "I no longer use it",
+  "deviceRemoveLost": "It is lost or stolen",
+  "deviceRemoved": "{name} was removed.",
+  "@deviceRemoved": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "settingsAddDevice": "Add a device",
   "addDeviceTitle": "Add a device",
   "addDeviceJoin": "The new device's join code: scanned, or pasted whole",
   "addDeviceInvite": "Or, on the new device, choose Join another device and scan this code. Both devices must be on the same network.",
-  "addDeviceInvited": "The new device has its welcome code. Check that it shows the same check code: {check}.",
-  "@addDeviceInvited": {
+  "addDeviceInvited": "The new device has its welcome code. Finish on that device.",
+  "addDeviceCompare": "The new device shows a check code. Is it {check}?",
+  "@addDeviceCompare": {
     "placeholders": {
       "check": {"type": "String"}
     }
   },
+  "addDeviceCompareWhy": "Add it only if they are the same. A device added can call and send messages as you.",
+  "addDeviceMatch": "They match",
+  "addDeviceDiffer": "They differ",
+  "addDeviceRefused": "The device was not added. Close this and start again on both devices.",
   "addDeviceJoinNeeded": "Scan the join code the new device shows, or paste what it copies.",
-  "addDeviceMake": "Make the welcome code",
-  "addDeviceWelcome": "Copy this welcome code to the new device. It should show the same check code: {check}.",
-  "@addDeviceWelcome": {
-    "placeholders": {
-      "check": {
-        "type": "String"
-      }
-    }
-  },
+  "addDeviceNext": "Continue",
+  "addDeviceWelcome": "Copy this welcome code to the new device.",
   "settingsWeb": "Your own domain",
   "settingsWebIntro": "Use a DID on a domain you control (did:web) in place of this device's key. You can then change keys without losing the identity. People who know you now will see it as a new identity, and need to accept you again.",
   "settingsWebStart": "Set up",
@@ -884,6 +914,7 @@
     }
   },
   "firstRunJoinNearby": "A phone with your identity scans this QR code. On the same network, the welcome code then comes back here by itself.",
+  "firstRunConfirmThere": "Compare the check code with the one on the other device, and confirm it there.",
   "firstRunWelcomeReceived": "Received from {name} ({identity}). Start only if this is your identity.",
   "@firstRunWelcomeReceived": {
     "description": "A welcome code arrived over the local network; it names the identity it would join.",
@@ -896,14 +927,7 @@
       }
     }
   },
-  "addDeviceSent": "Sent to the new device. Check that it shows the same check code: {check}.",
-  "@addDeviceSent": {
-    "placeholders": {
-      "check": {
-        "type": "String"
-      }
-    }
-  },
+  "addDeviceSent": "Sent to the new device. Finish on that device.",
   "addDeviceNotSent": "The new device could not be reached ({reason}). Copy this welcome code to it instead.",
   "@addDeviceNotSent": {
     "placeholders": {
@@ -1036,6 +1060,7 @@
       }
     }
   },
+  "deviceRemovedHere": "This device was removed from your identity. To use it again, add it from the device that has your identity's key.",
   "deviceExpired": "This device is no longer part of your identity: it was not renewed in time. Add it again from your main device.",
   "attachmentOpen": "Open",
   "attachmentSave": "Save",
@@ -1045,6 +1070,8 @@
   "@voiceMessage": {
     "description": "A message that is a recording of someone speaking, sent instead of typed."
   },
+  "voicePlayAtEar": "Play at your ear",
+  "voicePlayOnSpeaker": "Play on the speaker",
   "voicemail": "Voicemail",
   "@voicemail": {
     "description": "A recording a caller left after a call that was not answered."

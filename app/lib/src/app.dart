@@ -79,7 +79,12 @@ class StartFailed extends StatelessWidget {
                       children: [
                         Text(s.startFailedTitle, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        SelectableText(controller.startError ?? '', key: const Key('start-error'), textAlign: TextAlign.center),
+                        SelectableText(
+                          // the relay's word for a device its identity removed
+                          (controller.startError ?? '').contains('delegation-revoked') ? Strings.of(context).deviceRemovedHere : controller.startError ?? '',
+                          key: const Key('start-error'),
+                          textAlign: TextAlign.center,
+                        ),
                         const SizedBox(height: 24),
                         FilledButton(key: const Key('start-retry'), onPressed: controller.retryStart, child: Text(s.startFailedRetry)),
                       ],
@@ -109,7 +114,11 @@ class _HomeState extends State<Home> {
 
   /// Whether the app is in front, for alerts: from the system while it is not, in the app while it is.
   late final AppLifecycleListener _life = AppLifecycleListener(
-    onStateChange: (state) => widget.controller.foreground = state == AppLifecycleState.resumed,
+    onStateChange: (state) {
+      widget.controller.foreground = state == AppLifecycleState.resumed;
+      // back at a conversation where messages came meanwhile
+      widget.controller.readShown();
+    },
   );
 
   @override
@@ -204,12 +213,14 @@ class _HomeState extends State<Home> {
       );
     }
     final state = widget.state;
+    // what waits on Messages: requests to answer, and conversations with something unread
+    final waiting = state.messaging.requests.length + state.messaging.conversations.where((c) => c.unread > 0).length;
     final destinations = <(Widget, String)>[
       (const Icon(Icons.call_outlined), s.navCalls),
       (
         Badge(
-          isLabelVisible: state.messaging.requests.isNotEmpty,
-          label: Text('${state.messaging.requests.length}'),
+          isLabelVisible: waiting > 0,
+          label: Text('$waiting'),
           child: const Icon(Icons.chat_bubble_outline),
         ),
         s.navMessages,

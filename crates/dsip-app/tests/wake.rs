@@ -179,6 +179,7 @@ async fn with_a_mailbox_that_wakes_both_are_registered_with() {
         ca: Some(dir.join("cert.pem")),
         state_dir: dir.join("bob-messaging"),
         fetch_did_web: false,
+        read_receipts: false,
     });
     let bob = App::start(cfg).await.unwrap();
     bob.command(push_token("fcm-token-bob")).await;
@@ -256,6 +257,7 @@ async fn an_iphone_enrols_its_two_tokens_apart_calls_at_the_relay_and_messages_a
         ca: Some(dir.join("mailbox-cert.pem")),
         state_dir: dir.join("bob-messaging"),
         fetch_did_web: false,
+        read_receipts: false,
     });
     let bob = App::start(cfg).await.unwrap();
     let bob_did = bob.state().me.identity;

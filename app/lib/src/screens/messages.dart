@@ -141,9 +141,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
     }
     // no alert for a message in the conversation being read
     c.visibleConversation = open?.group;
+    if ((open?.unread ?? 0) > 0) WidgetsBinding.instance.addPostFrameCallback((_) => c.readShown());
     final list = ListView(
             children: [
-              if (m.admission case final why?)
+              if (m.deviceRemoved)
+                MaterialBanner(
+                  key: const Key('device-removed'),
+                  leading: const Icon(Icons.block),
+                  content: Text(s.deviceRemovedHere),
+                  actions: const [SizedBox.shrink()],
+                )
+              else if (m.admission case final why?)
                 AdmissionBanner(why: why, controller: c)
               else if (!m.connected)
                 MaterialBanner(content: Text(s.messagingOffline), actions: const [SizedBox.shrink()]),
@@ -232,15 +240,30 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ),
                     null => Icon(x.kind == 'group' ? Icons.group_outlined : Icons.person_outline),
                   },
-                  title: Text(_title(s, x, widget.state)),
+                  title: Text(
+                    _title(s, x, widget.state),
+                    style: x.unread > 0 ? const TextStyle(fontWeight: FontWeight.bold) : null,
+                  ),
                   // waiting here to be sent: the mailbox is out of reach
                   subtitle: x.pending > 0 ? Signal(icon: Icons.schedule_outlined, label: s.conversationPending(x.pending)) : null,
                   onTap: () => _select(x.group),
                   onLongPress: () => _deleteConversation(x),
-                  trailing: PopupMenuButton<String>(
-                    key: Key('conversation-menu-${x.group}'),
-                    onSelected: (_) => _deleteConversation(x),
-                    itemBuilder: (_) => [PopupMenuItem(value: 'delete', child: Text(s.conversationDelete))],
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (x.unread > 0)
+                        Semantics(
+                          key: Key('unread-${x.group}'),
+                          label: s.unreadMessages(x.unread),
+                          excludeSemantics: true,
+                          child: Badge.count(count: x.unread),
+                        ),
+                      PopupMenuButton<String>(
+                        key: Key('conversation-menu-${x.group}'),
+                        onSelected: (_) => _deleteConversation(x),
+                        itemBuilder: (_) => [PopupMenuItem(value: 'delete', child: Text(s.conversationDelete))],
+                      ),
+                    ],
                   ),
                 ),
               if (m.introduced.isNotEmpty) ...[

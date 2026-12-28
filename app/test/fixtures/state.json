@@ -3,7 +3,8 @@
     "me": {
       "identity": "did:key:z6MkAlice",
       "device": "did:key:z6MkAliceLaptop",
-      "display_name": "Alice"
+      "display_name": "Alice",
+      "holds_key": true
     },
     "relay": "wss://relay.example.com:8443/dsip",
     "calls": [
@@ -94,7 +95,8 @@
             "did:key:z6MkAlice",
             "did:key:z6MkBob"
           ],
-          "pending": 1
+          "pending": 1,
+          "unread": 0
         }
       ],
       "requests": [
@@ -137,6 +139,14 @@
     "names": {
       "did:key:z6MkCarol": "Carol Jones"
     },
+    "devices": [
+      {
+        "device": "did:key:z6MkAlicePhone",
+        "name": "Alice's phone",
+        "check": "z6mk-alic-epho",
+        "added_at": 1790000000
+      }
+    ],
     "history": [
       {
         "session": "01M6BTTMQ9QMKY9SYTY8415VZ0",
