@@ -166,6 +166,50 @@ pub struct Config {
     pub first_contact: bool,
     /// How long the grants this app issues last, and when it renews them ([`GrantPolicy`]).
     pub grants: GrantPolicy,
+    /// The sound and camera shared with the other identities of this process; `None`: its own, by [`Config::audio`],
+    /// [`Config::video`] and [`Config::audio_devices`], which are otherwise not read, but that `audio` without a host
+    /// still means calls without sound.
+    pub devices: Option<Devices>,
+}
+
+/// What the identities running in one process share: the microphone, speaker and camera, the numbers their calls go by,
+/// and the one call they may be on together. Cheap to clone; clones are the same devices.
+#[derive(Clone)]
+pub struct Devices {
+    audio: Option<Arc<audio::Audio>>,
+    video: Option<Arc<video::Video>>,
+    ids: Arc<AtomicU64>,
+    apps: Arc<std::sync::Mutex<Vec<std::sync::Weak<Inner>>>>,
+}
+
+impl Devices {
+    /// The devices of these hosts, `chosen` the microphone and speaker to use ([`Config::audio_devices`]).
+    pub fn open(audio: Option<HostKind>, video: Option<HostKind>, chosen: &(Option<String>, Option<String>)) -> Result<Devices, Error> {
+        let audio = audio.map(audio::Audio::new).transpose().map_err(Error::Audio)?;
+        if let (Some(a), (input, output)) = (&audio, chosen) {
+            if input.is_some() || output.is_some() {
+                // Impl: a device chosen before and gone now (unplugged) is no reason not to start: the default serves
+                if let Err(e) = a.choose(input.as_deref(), output.as_deref()) {
+                    tracing::warn!("audio devices {input:?}, {output:?}: {e}; the system's defaults instead");
+                }
+            }
+        }
+        // video only with sound: it rides the call's media leg next to the audio
+        let video = audio.as_ref().and(video).and_then(video::Video::new);
+        Ok(Devices { audio: audio.map(Arc::new), video: video.map(Arc::new), ids: Arc::new(AtomicU64::new(1)), apps: Default::default() })
+    }
+
+    /// The apps running on these devices.
+    fn apps(&self) -> Vec<App> {
+        let mut apps = self.apps.lock().unwrap_or_else(|e| e.into_inner());
+        apps.retain(|a| a.strong_count() > 0);
+        apps.iter().filter_map(std::sync::Weak::upgrade).map(|inner| App { inner }).collect()
+    }
+
+    /// The calls any of them is on, each with its app.
+    fn on_calls(&self) -> Vec<(App, u64)> {
+        self.apps().into_iter().flat_map(|a| a.on_calls().into_iter().map(move |id| (a.clone(), id))).collect()
+    }
 }
 
 /// The lifetime of the grants the app issues when its user accepts a request, and their renewal.
@@ -212,6 +256,7 @@ impl Config {
             ring: cfg!(not(any(target_os = "android", target_os = "ios"))),
             first_contact: false,
             grants: GrantPolicy::default(),
+            devices: None,
         }
     }
 }
@@ -280,14 +325,15 @@ pub(crate) struct Inner {
     pub(crate) state: std::sync::Mutex<State>,
     changes: broadcast::Sender<Change>,
     calls: std::sync::Mutex<HashMap<u64, CallCtl>>,
-    next_id: AtomicU64,
+    /// The sound, camera and call numbers, shared with the other apps of this process ([`Config::devices`]).
+    devices: Devices,
     /// The calls placed here asking for video, for the history (a call not answered never carried any).
     placed_video: std::sync::Mutex<std::collections::HashSet<u64>>,
-    audio: Option<audio::Audio>,
+    audio: Option<Arc<audio::Audio>>,
     /// Whether a call ringing here rings on the speaker ([`Config::ring`], then [`Command::Ring`]).
     ring: AtomicBool,
     /// The calls' video, where there is one ([`Config::video`]).
-    video: Option<video::Video>,
+    video: Option<Arc<video::Video>>,
     messaging: std::sync::OnceLock<mpsc::UnboundedSender<messaging::Req>>,
     /// Whether the app was started with a mailbox ([`Config::messaging`]): [`Inner::messaging`] is set once it is up.
     messaging_wanted: bool,
@@ -318,18 +364,11 @@ pub struct App {
 impl App {
     /// Bind `cfg.identity` to its relay and start: incoming calls ring, commands are taken.
     pub async fn start(cfg: Config) -> Result<App, Error> {
-        let audio = match cfg.audio {
-            Some(kind) => Some(audio::Audio::new(kind).map_err(Error::Audio)?),
-            None => None,
+        let devices = match cfg.devices {
+            Some(d) => d,
+            None => Devices::open(cfg.audio, cfg.video, &cfg.audio_devices)?,
         };
-        if let (Some(a), (input, output)) = (&audio, &cfg.audio_devices) {
-            if input.is_some() || output.is_some() {
-                // Impl: a device chosen before and gone now (unplugged) is no reason not to start: the default serves
-                if let Err(e) = a.choose(input.as_deref(), output.as_deref()) {
-                    tracing::warn!("audio devices {input:?}, {output:?}: {e}; the system's defaults instead");
-                }
-            }
-        }
+        let audio = devices.audio.clone().filter(|_| cfg.audio.is_some());
         let me = Me {
             identity: cfg.identity.meta.identity.clone(),
             device: cfg.identity.meta.device.clone(),
@@ -357,11 +396,10 @@ impl App {
         if let Some(d) = cfg.dialer {
             b = b.dialer(d);
         }
-        // video only with sound: it rides the call's media leg next to the audio
-        let video = audio.as_ref().and(cfg.video).and_then(video::Video::new);
+        let video = devices.video.clone().filter(|_| audio.is_some() && cfg.video.is_some());
         if let Some(a) = &audio {
             let mut media = a.media(cfg.stun);
-            media.video = video.as_ref().map(video::Video::media);
+            media.video = video.as_ref().map(|v| v.media());
             // B§7.1: with a peer that does the same, a call's media keys also take a secret each side sealed to the
             // other (X-Wing), so a recorded call does not open once the DTLS key exchange falls; with any other peer
             // the call is keyed by DTLS alone, as before
@@ -416,7 +454,7 @@ impl App {
                 state: std::sync::Mutex::new(state),
                 changes,
                 calls: Default::default(),
-                next_id: AtomicU64::new(1),
+                devices,
                 placed_video: Default::default(),
                 audio,
                 ring: AtomicBool::new(cfg.ring),
@@ -434,6 +472,7 @@ impl App {
                 auto_busy: AtomicBool::new(false),
             }),
         };
+        app.inner.devices.apps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&app.inner));
         if app.state().me.holds_key {
             app.devices_changed();
         }
@@ -616,19 +655,19 @@ impl App {
     /// The tiles calls' pictures are drawn on, for the app's textures (Android and Windows).
     #[cfg(any(target_os = "android", windows))]
     pub fn video_tiles(&self) -> Option<anvil_video::Tiles> {
-        self.inner.video.as_ref().and_then(video::Video::tiles)
+        self.inner.video.as_ref().and_then(|v| v.tiles())
     }
 
     /// The video frames the call holding the video has sent and received, where the app has video.
     pub fn video_frames(&self) -> Option<(u64, u64)> {
-        self.inner.video.as_ref().map(video::Video::frames)
+        self.inner.video.as_ref().map(|v| v.frames())
     }
 
     /// Carry out `cmd`.
     pub async fn command(&self, cmd: Command) -> Response {
         match cmd {
             Command::State => Response::State { state: Box::new(self.state()) },
-            Command::Call { .. } | Command::CallInClear { .. } if !self.on_calls().is_empty() => {
+            Command::Call { .. } | Command::CallInClear { .. } if !self.inner.devices.on_calls().is_empty() => {
                 Response::error("a call is up: end it first")
             }
             Command::Call { to, video } => {
@@ -891,7 +930,10 @@ impl App {
                 self.inner.ring.store(on, Ordering::Relaxed);
                 // a call ringing now goes quiet with it; turned on, the next call rings
                 if let (false, Some(a)) = (on, &self.inner.audio) {
-                    a.stop_rings();
+                    // this identity's calls: another's may go on ringing
+                    for id in self.state().calls.keys() {
+                        a.stop_ring(*id);
+                    }
                 }
                 Response::Ok
             }
@@ -1118,7 +1160,7 @@ impl App {
             let _ = std::fs::remove_file(old);
         }
         let now = dsip_transport::now_s();
-        let path = dir.join(format!("{now}-{}.ogg", self.inner.next_id.fetch_add(1, Ordering::Relaxed)));
+        let path = dir.join(format!("{now}-{}.ogg", self.inner.devices.ids.fetch_add(1, Ordering::Relaxed)));
         let max_ms = max_s.map(|s| u64::from(s) * 1000);
         let app = self.clone();
         // stopped by itself (its limit, a call): shown as waiting to be sent or dropped
@@ -1202,7 +1244,7 @@ impl App {
         let _ = self.inner.changes.send(Change::Messaging { mailbox, connected, admission, device_expires, device_removed });
     }
 
-    /// Answer the call ringing here, and end any other this side is on.
+    /// Answer the call ringing here, and end any other this side is on, whichever of its identities is on it.
     ///
     /// Impl: one call at a time. The calls share the microphone's one stream, and the first to have it keeps it: with
     /// two up, the first caller would go on hearing what is said to the second, who would hear nothing. The app has no
@@ -1212,9 +1254,9 @@ impl App {
         if !self.inner.calls.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
             return Response::error(format!("no call {id}"));
         }
-        for other in self.on_calls().into_iter().filter(|o| *o != id) {
+        for (app, other) in self.inner.devices.on_calls().into_iter().filter(|(_, o)| *o != id) {
             tracing::info!("call {other} ends: call {id} is answered");
-            self.act(Some(other), Pick::Latest, Action::HangUp);
+            app.act(Some(other), Pick::Latest, Action::HangUp);
         }
         self.act(Some(id), Pick::Ringing, Action::Accept { video })
     }
@@ -1277,7 +1319,7 @@ impl App {
 
     /// Follow `call`: add it to the state, then publish its every change until it ends. Returns its id.
     fn track(&self, mut call: Held, direction: Direction, peer: String, peer_name: Option<String>) -> u64 {
-        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.inner.devices.ids.fetch_add(1, Ordering::Relaxed);
         let (actions, mut rx) = mpsc::unbounded_channel();
         let muted = Arc::new(AtomicBool::new(false));
         self.inner.calls.lock().unwrap_or_else(|e| e.into_inner()).insert(id, CallCtl { actions, muted: muted.clone() });

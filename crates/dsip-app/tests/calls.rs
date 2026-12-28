@@ -433,3 +433,42 @@ async fn answering_a_second_call_ends_the_first() {
     }
     eprintln!("free to call {} ms after hanging up", began.elapsed().as_millis());
 }
+
+/// Two identities in one process share the sound, the call numbers and the one call they may be on.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_identities_in_one_process_are_on_one_call_between_them() {
+    let net = Network::new();
+    let devices = dsip_app::Devices::open(Some(HostKind::Tone), None, &(None, None)).expect("the tone host");
+    let with = |name: &str| {
+        let mut cfg = Config::new(net.identity(name), net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = Some(HostKind::Tone);
+        cfg.devices = Some(devices.clone());
+        App::start(cfg)
+    };
+    let (home, work) = (with("Home").await.expect("home starts"), with("Work").await.expect("work starts"));
+    let (alice, carol) = (app(&net, "Alice").await, app(&net, "Carol").await);
+    for a in [&alice, &carol, &work] {
+        a.hold_key_records(net.key_records());
+    }
+    let first = call_of(alice.command(Command::Call { to: home.state().me.identity, video: false }).await);
+    until(&home, "home rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    assert!(work.state().calls.is_empty(), "a call to one identity showed at the other");
+    let at_home = call_of(home.command(Command::Answer { call: None }).await);
+    until(&alice, "home's call is up", |s| s.calls[&first].media).await;
+    let refused = work.command(Command::Call { to: carol.state().me.identity, video: false }).await;
+    assert!(matches!(refused, Response::Error { .. }), "work called while home is on a call: {refused:?}");
+
+    let second = call_of(carol.command(Command::Call { to: work.state().me.identity, video: false }).await);
+    until(&work, "work rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    let at_work = call_of(work.command(Command::Answer { call: None }).await);
+    assert_ne!(at_home, at_work, "two calls of one process have one number");
+    until(&carol, "work's call is up", |s| s.calls[&second].media).await;
+    until(&alice, "home's call is over", |s| s.calls.get(&first).is_none_or(|c| c.state.ended())).await;
+
+    // one identity stopped, the other goes on with its call and its sound
+    home.stop().await;
+    let heard = carol.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(carol.tone_heard().unwrap().0 > heard + 20, "work's call lost its sound when home stopped");
+}
