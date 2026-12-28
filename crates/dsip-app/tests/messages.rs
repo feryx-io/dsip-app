@@ -243,6 +243,7 @@ async fn somebody_whose_name_is_a_domain_is_messaged_by_the_mailbox_in_its_docum
     let docs = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     let port = serve_documents(&tls, docs.clone()).await;
     let (box_a, box_b) = (mailbox_reading_documents(&dir, "mailbox-a", &tls, &hints).await, mailbox_reading_documents(&dir, "mailbox-b", &tls, &hints).await);
+    let box_c = mailbox_reading_documents(&dir, "mailbox-c", &tls, &hints).await;
 
     let bob_did = format!("did:web:localhost%3A{port}:users:bob");
     let bobs = net.identity("Bob").dir;
@@ -284,7 +285,27 @@ async fn somebody_whose_name_is_a_domain_is_messaged_by_the_mailbox_in_its_docum
     assert_eq!(next(&mut b_changes, "Bob gets the message", text).await, (alice_did.clone(), "found you".into()));
     let r = bob.command(Command::Message { to: alice_did, text: "hi Alice".into() }).await;
     assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
-    assert_eq!(next(&mut a_changes, "Alice gets the answer", text).await, (bob_did, "hi Alice".into()));
+    assert_eq!(next(&mut a_changes, "Alice gets the answer", text).await, (bob_did.clone(), "hi Alice".into()));
+
+    // Carol has never heard of Bob: Alice's group brings them together, and Carol's app reads his document by itself
+    let carol = start(net.identity("Carol"), box_c, vec![hints.clone()], "Carol").await.expect("Carol's app starts");
+    let carol_did = carol.state().me.identity;
+    until(&carol, "Carol bound to the mailbox", |s| s.messaging.connected).await;
+    hints_verified(&hints, &[&carol], &known).await;
+    let mut c_changes = carol.subscribe();
+    assert_eq!(alice.command(Command::Introduce { to: carol_did.clone(), purpose: "hello".into(), name: Some("Carol".into()) }).await, Response::Ok);
+    until(&carol, "Carol sees the request", |s| !s.messaging.requests.is_empty()).await;
+    let id = carol.state().messaging.requests[0].id.clone();
+    assert_eq!(carol.command(Command::AcceptRequest { id }).await, Response::Ok);
+    next(&mut a_changes, "Carol's grant", |c| matches!(c, Change::Granted { by } if *by == carol_did).then_some(())).await;
+    let r = alice.command(Command::CreateGroup { members: vec![bob_did.clone(), carol_did.clone()] }).await;
+    let Response::Conversation { conversation } = r else { panic!("{r:?}") };
+    for (who, a) in [("Bob", &bob), ("Carol", &carol)] {
+        until(a, &format!("{who} is in the group"), |s| s.messaging.conversations.iter().any(|c| c.group == conversation)).await;
+    }
+    let r = bob.command(Command::Message { to: conversation, text: "hi all".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. } | Response::Ok), "{r:?}");
+    assert_eq!(next(&mut c_changes, "Carol reads Bob", text).await, (bob_did, "hi all".into()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
