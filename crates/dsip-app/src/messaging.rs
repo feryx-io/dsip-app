@@ -853,17 +853,18 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::Forget { conversation, id: Some(id), reply } => {
-            let r = if mx.engine_mut().forget_message(&conversation, &id) {
-                Response::Ok
-            } else {
-                Response::error(format!("no message {id} in {conversation}"))
+            // with its attachment's file: a message deleted is not to be found in the media folder
+            let r = match mx.forget_message(host, &conversation, &id) {
+                Ok(true) => Response::Ok,
+                Ok(false) => Response::error(format!("no message {id} in {conversation}")),
+                Err(e) => Response::error(e.to_string()),
             };
             let _ = reply.send(r);
         }
         Req::Forget { conversation, id: None, reply } => {
             let now = dsip_transport::now_s() as f64;
             let kind = mx.engine().conversations(now).into_iter().find(|c| c.group == conversation).map(|c| c.kind);
-            let r = match kind.as_deref() {
+            let mut r = match kind.as_deref() {
                 None => Err(format!("no conversation {conversation}")),
                 Some("group") => match mx.engine_mut().leave(&conversation, now) {
                     Ok(out) => mx.handle(host, out).await.map_err(|e| e.to_string()),
@@ -875,7 +876,7 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 }
             };
             if r.is_ok() {
-                mx.engine_mut().forget_thread(&conversation);
+                r = mx.forget_thread(host, &conversation).map(|_| ()).map_err(|e| e.to_string());
             }
             refresh(&host.app, mx.engine());
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
