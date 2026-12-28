@@ -628,6 +628,9 @@ impl App {
     pub async fn command(&self, cmd: Command) -> Response {
         match cmd {
             Command::State => Response::State { state: Box::new(self.state()) },
+            Command::Call { .. } | Command::CallInClear { .. } if !self.on_calls().is_empty() => {
+                Response::error("a call is up: end it first")
+            }
             Command::Call { to, video } => {
                 let video = video && self.inner.video.is_some();
                 let placed = if video { self.inner.phone.video_call(&to).await } else { self.inner.phone.call(&to).await };
@@ -640,10 +643,10 @@ impl App {
             }
             Command::Camera { call, on } => self.camera(call, on),
             Command::AddVideo { call } => self.add_video(call),
-            Command::Answer { call } => self.act(call, Pick::Ringing, Action::Accept { video: false }),
+            Command::Answer { call } => self.answer(call, false),
             Command::AnswerVideo { call } => {
                 let video = self.inner.video.is_some();
-                self.act(call, Pick::Ringing, Action::Accept { video })
+                self.answer(call, video)
             }
             Command::Decline { call } => self.act(call, Pick::Ringing, Action::Decline),
             Command::Hangup { call } => self.act(call, Pick::Latest, Action::HangUp),
@@ -1197,6 +1200,30 @@ impl App {
             (s.messaging.mailbox.clone(), s.messaging.connected, s.messaging.admission.clone(), s.messaging.device_expires, s.messaging.device_removed)
         };
         let _ = self.inner.changes.send(Change::Messaging { mailbox, connected, admission, device_expires, device_removed });
+    }
+
+    /// Answer the call ringing here, and end any other this side is on.
+    ///
+    /// Impl: one call at a time. The calls share the microphone's one stream, and the first to have it keeps it: with
+    /// two up, the first caller would go on hearing what is said to the second, who would hear nothing. The app has no
+    /// hold, so the call left is ended.
+    fn answer(&self, call: Option<u64>, video: bool) -> Response {
+        let Some(id) = call.or_else(|| self.pick(Pick::Ringing)) else { return Response::error("no call is ringing here") };
+        if !self.inner.calls.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
+            return Response::error(format!("no call {id}"));
+        }
+        for other in self.on_calls().into_iter().filter(|o| *o != id) {
+            tracing::info!("call {other} ends: call {id} is answered");
+            self.act(Some(other), Pick::Latest, Action::HangUp);
+        }
+        self.act(Some(id), Pick::Ringing, Action::Accept { video })
+    }
+
+    /// The calls this side is on: placed here or answered here, and not over.
+    fn on_calls(&self) -> Vec<u64> {
+        let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let on = |c: &&CallView| !c.state.ended() && !(c.direction == Direction::Incoming && c.state == CallState::Ringing);
+        state.calls.values().filter(on).map(|c| c.id).collect()
     }
 
     fn act(&self, call: Option<u64>, pick: Pick, action: Action) -> Response {
