@@ -22,6 +22,7 @@
 
 #![deny(missing_docs)]
 
+pub mod accounts;
 pub mod audio;
 pub mod backup;
 mod command;

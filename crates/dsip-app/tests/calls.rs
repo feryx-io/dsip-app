@@ -472,3 +472,27 @@ async fn two_identities_in_one_process_are_on_one_call_between_them() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(carol.tone_heard().unwrap().0 > heard + 20, "work's call lost its sound when home stopped");
 }
+
+/// An account that cannot start stops no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_account_that_does_not_start_leaves_the_others_running() {
+    let net = Network::new();
+    let devices = dsip_app::Devices::open(Some(HostKind::Tone), None, &(None, None)).expect("the tone host");
+    let cfg = |name: &str| {
+        let mut cfg = Config::new(net.identity(name), net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = Some(HostKind::Tone);
+        cfg
+    };
+    let label = |id: &str| dsip_app::accounts::Label { id: id.into(), ..Default::default() };
+    let all = dsip_app::accounts::Accounts::start(devices, vec![
+        (label("a"), Ok(cfg("Home"))),
+        (label("b"), Err(dsip_app::Error::Keys("gone".into()))),
+        (label("c"), Ok(cfg("Work"))),
+    ])
+    .await;
+    assert_eq!(all.running().iter().map(|(l, _)| l.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    assert_eq!(all.failed().iter().map(|(l, _)| l.id.as_str()).collect::<Vec<_>>(), ["b"]);
+    assert_ne!(all.get("a").unwrap().state().me.identity, all.get("c").unwrap().state().me.identity);
+    all.stop().await;
+}
