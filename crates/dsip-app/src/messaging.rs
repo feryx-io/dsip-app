@@ -218,6 +218,9 @@ impl Host<SqliteProvider> for AppHost {
                 self.app.hide(&message.conversation, false);
                 self.app.publish(Change::Message { message });
             }
+            Output::Event(Event::Ui(Ui::Dropped { why })) => tracing::warn!("messaging: dropped: {why}"),
+            // nothing to show for it, and it does not come again: the log is where it can be found
+            Output::Event(Event::Ui(Ui::Unprocessable { class, why, .. })) => tracing::warn!("messaging: a {class} could not be used: {why}"),
             Output::Event(Event::Ui(Ui::Granted { by, profile, .. })) => {
                 // §19.4: anyone may sign a grant and leave it here. It says what they allow us, not that we know them:
                 // only one from an identity we asked, granted, or have as a contact becomes a contact's

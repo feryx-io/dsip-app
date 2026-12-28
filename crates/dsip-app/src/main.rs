@@ -166,9 +166,9 @@ enum Cmd {
         /// Where the messaging state lives. Default: `<identity>/messaging`.
         #[arg(long)]
         messaging_state: Option<PathBuf>,
-        /// Fetch `did:web` documents to find those identities' mailboxes.
+        /// Do not fetch `did:web` documents to find those identities' mailboxes.
         #[arg(long)]
-        fetch_did_web: bool,
+        no_fetch_did_web: bool,
         /// The publisher's push gateway (a `did:web`), to be woken while asleep once `push` gives a token.
         #[arg(long)]
         push_gateway: Option<String>,
@@ -551,7 +551,7 @@ async fn main() -> Result<ExitCode> {
             mailbox_did,
             hints_nodes,
             messaging_state,
-            fetch_did_web,
+            no_fetch_did_web,
             push_gateway,
         } => {
             // an identity made before its keys were kept in the store: moved in now
@@ -571,7 +571,7 @@ async fn main() -> Result<ExitCode> {
                 mailbox: mailbox.zip(mailbox_did).map(|(uri, did)| Mailbox { uri, did }),
                 hints_nodes,
                 messaging_state,
-                fetch_did_web,
+                no_fetch_did_web,
                 push_gateway,
                 server: None,
             };

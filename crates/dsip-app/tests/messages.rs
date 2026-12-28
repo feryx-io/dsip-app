@@ -19,6 +19,51 @@ async fn mailbox(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints:
     (did, url)
 }
 
+/// [`mailbox`], reading the documents of `did:web` identities that bind there or are written to.
+async fn mailbox_reading_documents(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> (String, String) {
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let mut cfg = MailboxConfig::new(dir.join(name), format!("https://127.0.0.1:{port}/blobs"));
+    cfg.serve_any = Some(4);
+    cfg.hints_nodes = vec![hints.to_string()];
+    cfg.ca = Some(dir.join("cert.pem"));
+    cfg.did_web = documents(dir);
+    let server = MailboxServer::open(cfg).unwrap();
+    server.spawn_tasks();
+    let (did, acceptor) = (server.did().to_string(), tls.clone());
+    tokio::spawn(async move { server.serve_tls(tcp, acceptor).await });
+    (did, format!("wss://127.0.0.1:{port}/dsip"))
+}
+
+/// `did:web` documents, from hosts on this machine under the test certificate.
+fn documents(dir: &Path) -> Option<std::sync::Arc<dsip_transport::resolver::WebDocuments>> {
+    dsip_transport::resolver::web_documents(true, 60, Some(&dir.join("cert.pem")), dsip_transport::outbound::Addresses::Any).unwrap()
+}
+
+/// An HTTPS server on localhost that serves each document at its path. Its port.
+async fn serve_documents(tls: &tokio_rustls::TlsAcceptor, docs: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Value>>>) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let tls = tls.clone();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = tcp.accept().await {
+            let (tls, docs) = (tls.clone(), docs.clone());
+            tokio::spawn(async move {
+                let Ok(mut s) = tls.accept(sock).await else { return };
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let path = String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or("").to_string();
+                let doc = docs.lock().unwrap().get(&path).cloned();
+                let (status, body) = doc.map_or(("404 Not Found", String::new()), |d| ("200 OK", d.to_string()));
+                let _ = s.write_all(format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+    port
+}
+
 /// [`mailbox`], enrolling only by admission code when `admission` (M§4.1, spec-gap 185); the server issues them.
 async fn mailbox_with(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str, admission: bool) -> (String, String, MailboxServer) {
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -97,13 +142,18 @@ async fn next<T>(rx: &mut tokio::sync::broadcast::Receiver<Change>, what: &str, 
 /// Each of `apps` once its hint (with its mailbox) is on the hints node and verifies there: an introduction finds the
 /// other's mailbox through it. A fixed wait raced the publishing (seen in CI).
 async fn hints_published(hints: &str, apps: &[&App]) {
+    hints_verified(hints, apps, &dsip_core::did::StaticResolver::default()).await;
+}
+
+/// [`hints_published`], the hints of identities with a document verified by `docs`.
+async fn hints_verified(hints: &str, apps: &[&App], docs: &dsip_core::did::StaticResolver) {
     let client = dsip_transport::hints::HintsClient::new(vec![hints.to_string()], None).expect("a hints client");
     for app in apps {
         let did = app.state().me.identity;
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let now = dsip_transport::now_s();
-                if client.lookup(&did, &dsip_core::did::StaticResolver::default(), now).await.is_some() {
+                if client.lookup(&did, docs, now).await.is_some() {
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -177,6 +227,64 @@ async fn an_app_stopped_starts_again_at_once() {
         alice = start().await.unwrap_or_else(|e| panic!("start {round} after a stop: {e}"));
     }
     until(&alice, "Alice bound to the mailbox", |s| s.messaging.connected).await;
+}
+
+/// §7.2, M§4.2: Bob's name is a domain's (`did:web`). Alice finds his mailbox in the document
+/// his domain serves, introduces herself, and they message each other. She is a `did:dsip`, found by her hint.
+#[tokio::test(flavor = "multi_thread")]
+async fn somebody_whose_name_is_a_domain_is_messaged_by_the_mailbox_in_its_document() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-messages-web-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::with(dsip_relay::RelayConfig { did_web: documents(&dir), ..Default::default() });
+    let docs = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let port = serve_documents(&tls, docs.clone()).await;
+    let (box_a, box_b) = (mailbox_reading_documents(&dir, "mailbox-a", &tls, &hints).await, mailbox_reading_documents(&dir, "mailbox-b", &tls, &hints).await);
+
+    let bob_did = format!("did:web:localhost%3A{port}:users:bob");
+    let bobs = net.identity("Bob").dir;
+    let plan = dsip_app::web::prepare(&bobs, &bob_did, net.url(), Some((&box_b.0, &box_b.1))).unwrap();
+    docs.lock().unwrap().insert("/users/bob/did.json".into(), plan.document.clone());
+    dsip_app::web::move_to(&bobs, &plan).unwrap();
+    let start = |id: dsip_phone::Identity, mailbox: (String, String), hints_nodes: Vec<String>, name: &str| {
+        let mut cfg = Config::new(id, net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = None;
+        cfg.messaging = Some(MessagingConfig { mailbox, hints_nodes, ca: Some(dir.join("cert.pem")), state_dir: dir.join(format!("{name}-messaging")),
+                                               fetch_did_web: true, read_receipts: false });
+        App::start(cfg)
+    };
+    let alice = start(net.identity("Alice"), box_a, vec![hints.clone()], "Alice").await.expect("Alice's app starts");
+    let bob = start(dsip_phone::Identity::load(&bobs).unwrap(), box_b, vec![hints.clone()], "Bob").await.expect("Bob's app starts");
+    let alice_did = alice.state().me.identity;
+    assert_eq!(bob.state().me.identity, bob_did);
+    for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
+        until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
+    }
+    // his comes once his mailbox has him: before that it takes an introduction and holds it for nobody
+    let mut known = dsip_core::did::StaticResolver::default();
+    known.insert(serde_json::from_value(plan.document.clone()).unwrap());
+    hints_verified(&hints, &[&alice, &bob], &known).await;
+    let (mut a_changes, mut b_changes) = (alice.subscribe(), bob.subscribe());
+
+    assert_eq!(alice.command(Command::Introduce { to: bob_did.clone(), purpose: "hello".into(), name: Some("Bob".into()) }).await, Response::Ok);
+    until(&bob, "Bob sees the request", |s| s.messaging.requests.iter().any(|q| q.from == alice_did)).await;
+    let id = bob.state().messaging.requests[0].id.clone();
+    assert_eq!(bob.command(Command::AcceptRequest { id }).await, Response::Ok);
+    next(&mut a_changes, "Bob's grant", |c| matches!(c, Change::Granted { by } if *by == bob_did).then_some(())).await;
+    let r = alice.command(Command::Message { to: bob_did.clone(), text: "found you".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    let text = |c: &Change| match c {
+        Change::Message { message } if !message.mine => message.text.clone().map(|t| (message.from.clone(), t)),
+        _ => None,
+    };
+    assert_eq!(next(&mut b_changes, "Bob gets the message", text).await, (alice_did.clone(), "found you".into()));
+    let r = bob.command(Command::Message { to: alice_did, text: "hi Alice".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    assert_eq!(next(&mut a_changes, "Alice gets the answer", text).await, (bob_did, "hi Alice".into()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

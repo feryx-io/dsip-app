@@ -55,9 +55,10 @@ pub struct Settings {
     /// Where the messaging state lives. Default: `<identity>/messaging`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub messaging_state: Option<PathBuf>,
-    /// Fetch `did:web` documents to find those identities' mailboxes.
+    /// Do not fetch `did:web` documents to find those identities' mailboxes. They are fetched otherwise, as a call does
+    /// to find their relay: without that, nobody whose name is a domain can be messaged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub fetch_did_web: bool,
+    pub no_fetch_did_web: bool,
     /// The publisher's push gateway (a `did:web`, W§2), for waking this device while it sleeps (A5d): a phone's app
     /// sets it; without it, never woken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,7 +121,7 @@ impl Settings {
                 hints_nodes: self.hints_nodes.clone(),
                 ca: self.ca.clone(),
                 state_dir: self.messaging_state.clone().unwrap_or_else(|| self.identity.join("messaging")),
-                fetch_did_web: self.fetch_did_web,
+                fetch_did_web: !self.no_fetch_did_web,
                 read_receipts: self.read_receipts,
             });
         }
