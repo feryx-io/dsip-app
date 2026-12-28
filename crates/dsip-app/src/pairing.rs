@@ -34,7 +34,7 @@
 //!
 //! **The secret** stands for having seen the other device's screen, and is never sent. On a connection the listening
 //! device first sends a nonce; every line after it is sealed (XChaCha20-Poly1305) under a key derived from the secret
-//! and that nonce, and says what it is ([`Channel`]). So a device that did not see the QR code can neither ask for
+//! and that nonce, and says what it is (`Channel`). So a device that did not see the QR code can neither ask for
 //! anything, nor hand anything over, nor read what passes. The listener takes one welcome code.
 //!
 //! App versions before 0.12.1 had `DSIPJ2-` and `DSIPH1-` codes; the two do not pair, and say so.

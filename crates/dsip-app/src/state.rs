@@ -430,7 +430,7 @@ pub struct Me {
     pub holds_key: bool,
 }
 
-/// Another device of this identity, on a device that holds the identity key ([`crate::devices`]).
+/// Another device of this identity, on a device that holds the identity key (`devices`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceView {
     /// Its DID.
