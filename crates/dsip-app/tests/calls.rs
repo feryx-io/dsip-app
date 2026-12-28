@@ -424,6 +424,11 @@ async fn answering_a_second_call_ends_the_first() {
     let second = call_of(carol.command(Command::Call { to: bobs, video: false }).await);
     until(&bob, "the second rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
     assert!(!alice.state().calls[&first].state.ended(), "a call only ringing ends nothing");
+    // it beeps in Bob's ear, beside the call he is on: a second stream to his speaker, as many frames again
+    let frames = bob.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let played = bob.tone_heard().unwrap().0 - frames;
+    assert!((80..=125).contains(&played), "{played} frames in a second: 50 are the call's, 50 the beep's");
     call_of(bob.command(Command::Answer { call: None }).await);
     until(&carol, "the second is up", |s| s.calls.get(&second).is_some_and(|c| c.media)).await;
     let heard = |a: &App, id: u64| a.state().calls.get(&id).and_then(|c| c.sound.as_ref().map(|n| n.heard)).unwrap_or(0);

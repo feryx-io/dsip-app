@@ -426,6 +426,18 @@ abstract class Strings {
   /// **'Answer'**
   String get callAnswer;
 
+  /// Button for a call ringing in while the user is on another: that one ends, and this one is answered.
+  ///
+  /// In en, this message translates to:
+  /// **'End call & answer'**
+  String get callEndAndAnswer;
+
+  /// Under the name of someone who calls while the user is on another call.
+  ///
+  /// In en, this message translates to:
+  /// **'Answering ends the call you are on.'**
+  String get callSecond;
+
   /// No description provided for @callAnswerVideo.
   ///
   /// In en, this message translates to:

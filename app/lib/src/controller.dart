@@ -695,7 +695,7 @@ class Controller extends ChangeNotifier {
         if (!c.ringingHere) return;
         _ringingAlert = c.id;
         final who = s.alertIncoming(now.nameOf(c.peer, offered: c.peerName));
-        final buttons = [AlertAction('answer:${c.id}', s.callAnswer), AlertAction('decline:${c.id}', s.callDecline)];
+        final buttons = [AlertAction('answer:${c.id}', now.onAnother(c) ? s.callEndAndAnswer : s.callAnswer), AlertAction('decline:${c.id}', s.callDecline)];
         alerter?.show(_ringingId, Alert(who, shortDid(c.peer), 'calls', actions: buttons, call: true));
     }
   }

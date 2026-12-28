@@ -254,6 +254,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('conversation-$group')), 50, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const Key('conversation-$group')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('call-thread')), findsOneWidget);

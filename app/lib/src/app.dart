@@ -241,7 +241,12 @@ class _HomeState extends State<Home> {
           MaterialBanner(
             key: const Key('incoming-call'),
             leading: const Icon(Icons.ring_volume),
-            content: Text(s.alertIncoming(state.nameOf(ringing.peer, offered: ringing.peerName))),
+            content: Text(
+              [
+                s.alertIncoming(state.nameOf(ringing.peer, offered: ringing.peerName)),
+                if (state.onAnother(ringing)) s.callSecond,
+              ].join('\n'),
+            ),
             actions: [
               TextButton(
                 key: const Key('incoming-decline'),
@@ -254,7 +259,7 @@ class _HomeState extends State<Home> {
                   widget.controller.run({'command': 'answer', 'call': ringing.id});
                   select(Tabs.calls);
                 },
-                child: Text(s.callAnswer),
+                child: Text(state.onAnother(ringing) ? s.callEndAndAnswer : s.callAnswer),
               ),
             ],
           ),

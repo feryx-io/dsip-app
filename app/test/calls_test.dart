@@ -65,6 +65,36 @@ void main() {
     expect(find.byKey(const Key('in-clear-3')), findsNothing);
   });
 
+  testWidgets('a call ringing in during another says that answering ends it', (tester) async {
+    final client = await open(tester, (_) => {'response': 'ok'});
+    Future<void> show(String two) async {
+      final state = fixture()['state'] as Map<String, dynamic>;
+      final calls = (state['calls'] as List).cast<Map<String, dynamic>>();
+      client.push({
+        ...state,
+        'calls': [
+          {...calls.firstWhere((c) => c['id'] == 2), 'state': two == 'answered' ? {'state': two, 'answered_by': 'user'} : {'state': two, 'reason': 'user.hangup'}},
+          {...calls.firstWhere((c) => c['id'] == 3), 'direction': 'incoming', 'state': {'state': 'ringing'}},
+        ],
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await show('answered');
+    expect(find.byKey(const Key('waiting-3')), findsOneWidget);
+    expect(find.text('Answering ends the call you are on.'), findsOneWidget);
+    final answer = find.text('End call & answer');
+    await tester.ensureVisible(answer);
+    await tester.tap(answer);
+    await tester.pump();
+    expect(client.commands.last, {'command': 'answer', 'call': 3});
+    // the other over, it is a call like any
+    await show('ended');
+    expect(find.byKey(const Key('waiting-3')), findsNothing);
+    expect(find.text('Answer'), findsOneWidget);
+  });
+
   testWidgets('a call that reaches nobody yet says so, and rings once it does', (tester) async {
     final client = await open(tester, (_) => {'response': 'ok'});
     Future<void> show(Map<String, dynamic> call) async {

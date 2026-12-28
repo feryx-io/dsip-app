@@ -595,6 +595,9 @@ class AppState {
   /// Calls not ended, the latest first.
   List<CallView> get live => calls.where((c) => !c.state.ended).toList().reversed.toList();
 
+  /// Whether the user is on a call other than [call]: placed or answered here, which answering [call] ends.
+  bool onAnother(CallView call) => live.any((c) => c.id != call.id && !c.ringingHere);
+
   factory AppState.fromJson(Map<String, dynamic> j) => AppState(
     me: Me.fromJson(j['me'] as Map<String, dynamic>),
     relay: j['relay'] as String,

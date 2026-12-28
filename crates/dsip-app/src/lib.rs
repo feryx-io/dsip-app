@@ -1375,9 +1375,11 @@ impl App {
             let mut camera_begun = false;
             // a call ringing here rings on the speaker, where the system does not ring for it, until it is answered,
             // declined or gone
-            let rings = |state: &CallState| app.inner.ring.load(Ordering::Relaxed) && direction == Direction::Incoming && *state == CallState::Ringing;
+            // while another call is up, a beep in its ear says that this one waits, on a phone too
+            let rings = |state: &CallState| direction == Direction::Incoming && *state == CallState::Ringing;
+            let aloud = || app.inner.ring.load(Ordering::Relaxed);
             if let Some(a) = app.inner.audio.as_ref().filter(|_| rings(&view_state(call.state()))) {
-                if let Err(e) = a.ring(id) {
+                if let Err(e) = a.ring(id, aloud()) {
                     tracing::warn!("call {id}: no ring: {e}");
                 }
             }
@@ -1410,7 +1412,7 @@ impl App {
                                 a.stop_ringback(id);
                             }
                             if ringing_here && !a.ringing(id) {
-                                if let Err(e) = a.ring(id) {
+                                if let Err(e) = a.ring(id, aloud()) {
                                     tracing::warn!("call {id}: no ring: {e}");
                                 }
                             } else if !ringing_here {

@@ -322,6 +322,8 @@ class _LiveCall extends StatelessWidget {
                   Signal(key: Key('call-via-${call.id}'), icon: Icons.hub_outlined, label: s.signalRelay, tooltip: s.callVia(via)),
               ],
             ),
+            if (call.ringingHere && state.onAnother(call))
+              Text(s.callSecond, key: Key('waiting-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
             if (call.inClear) ...[
               const SizedBox(height: 8),
               Row(
@@ -381,7 +383,7 @@ class _LiveCall extends StatelessWidget {
               runSpacing: 8,
               children: call.ringingHere
                   ? [
-                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(s.callAnswer))),
+                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(state.onAnother(call) ? s.callEndAndAnswer : s.callAnswer))),
                       // a video call: the camera goes on only when the user says so
                       if (state.video && call.videoOffered)
                         FilledButton.tonalIcon(

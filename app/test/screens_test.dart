@@ -439,7 +439,7 @@ void main() {
     // the call ringing here is answered or declined; the answered one hangs up or mutes
     final ringing = find.byKey(const Key('call-3'));
     expect(find.descendant(of: ringing, matching: find.text('Incoming video call')), findsOneWidget);
-    await tester.tap(find.descendant(of: ringing, matching: find.text('Answer')));
+    await tester.tap(find.descendant(of: ringing, matching: find.text('End call & answer')));
     final answered = find.byKey(const Key('call-2'));
     expect(find.descendant(of: answered, matching: find.text('In call')), findsOneWidget);
     // its sound counted stage by stage, and where it stopped

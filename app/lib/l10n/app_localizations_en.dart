@@ -195,6 +195,12 @@ class StringsEn extends Strings {
   String get callAnswer => 'Answer';
 
   @override
+  String get callEndAndAnswer => 'End call & answer';
+
+  @override
+  String get callSecond => 'Answering ends the call you are on.';
+
+  @override
   String get callAnswerVideo => 'Answer with video';
 
   @override
@@ -1786,6 +1792,12 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get callAnswer => '[Àñšŵéŕ o]';
+
+  @override
+  String get callEndAndAnswer => '[Éñđ çàĺĺ & àñšŵéŕ one]';
+
+  @override
+  String get callSecond => '[Àñšŵéŕíñĝ éñđš ţĥé çàĺĺ ýóú àŕé óñ. one two ]';
 
   @override
   String get callAnswerVideo => '[Àñšŵéŕ ŵíţĥ ṽíđéó one ]';
