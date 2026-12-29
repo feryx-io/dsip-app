@@ -802,3 +802,75 @@ async fn the_hints_of_the_coming_week_are_left_with_a_mailbox_that_keeps_them() 
     drop(alice);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two accounts of one install, each at its own mailbox, write to each other and to somebody else: each has its own
+/// requests, contacts and conversations, and stopping one leaves the other receiving.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_of_one_install_message_apart() {
+    use dsip_app::accounts::{Accounts, Label};
+    let dir = std::env::temp_dir().join(format!("dsip-app-messages-accounts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    let cfg = |name: &str, mailbox: (String, String)| {
+        let mut cfg = Config::new(net.identity(name), net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = None;
+        cfg.messaging = Some(MessagingConfig { mailbox, hints_nodes: vec![hints.clone()], ca: Some(dir.join("cert.pem")),
+                                               state_dir: dir.join(format!("{name}-messaging")), fetch_did_web: false, read_receipts: false });
+        cfg
+    };
+    let (home, work) = (cfg("Home", mailbox(&dir, "mailbox-h", &tls, &hints).await), cfg("Work", mailbox(&dir, "mailbox-w", &tls, &hints).await));
+    let devices = dsip_app::Devices::open(None, None, &(None, None)).expect("no devices are needed");
+    let label = |id: &str| Label { id: id.into(), ..Default::default() };
+    let all = Accounts::start(devices, vec![(label("home"), Ok(home)), (label("work"), Ok(work))]).await;
+    assert!(all.failed().is_empty(), "{:?}", all.failed());
+    let (home, work) = (all.get("home").unwrap().clone(), all.get("work").unwrap().clone());
+    let carol = App::start(cfg("Carol", mailbox(&dir, "mailbox-c", &tls, &hints).await)).await.expect("Carol's app starts");
+    for a in [&home, &work, &carol] {
+        until(a, "bound to the mailbox", |s| s.messaging.connected).await;
+    }
+    hints_published(&hints, &[&home, &work, &carol]).await;
+    let did = |a: &App| a.state().me.identity;
+    let text = |c: &Change| match c {
+        Change::Message { message } if !message.mine => message.text.clone().map(|t| (message.from.clone(), t)),
+        _ => None,
+    };
+
+    // each of the two others asks one account only, and only that one is asked
+    for (from, to) in [(&home, &work), (&carol, &work)] {
+        let mut granted = from.subscribe();
+        assert_eq!(from.command(Command::Introduce { to: did(to), purpose: "hello".into(), name: None }).await, Response::Ok);
+        let who = did(from);
+        until(to, "the request", |s| s.messaging.requests.iter().any(|q| q.from == who)).await;
+        // (work, having accepted home, introduces itself back)
+        let (at_home, theirs) = (home.state().messaging.requests, did(&carol));
+        assert!(!at_home.iter().any(|q| q.from == theirs), "a request to work showed at home: {at_home:#?}");
+        let id = to.state().messaging.requests.iter().find(|q| q.from == who).unwrap().id.clone();
+        assert_eq!(to.command(Command::AcceptRequest { id }).await, Response::Ok);
+        let by_whom = did(to);
+        next(&mut granted, "the grant", |c| matches!(c, Change::Granted { by } if *by == by_whom).then_some(())).await;
+    }
+
+    until(&home, "work's introduction back is answered, not left as a request", |s| s.messaging.requests.is_empty()).await;
+    let (mut h, mut w) = (home.subscribe(), work.subscribe());
+    let r = home.command(Command::Message { to: did(&work), text: "from home".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    assert_eq!(next(&mut w, "work gets it", text).await, (did(&home), "from home".into()));
+    let r = work.command(Command::Message { to: did(&home), text: "from work".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    assert_eq!(next(&mut h, "home gets the answer", text).await, (did(&work), "from work".into()));
+
+    // home stopped: work still receives, and what Carol writes to work is work's alone
+    home.stop().await;
+    let r = carol.command(Command::Message { to: did(&work), text: "for work".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    assert_eq!(next(&mut w, "work gets Carol's", text).await, (did(&carol), "for work".into()));
+    assert_eq!((home.state().messaging.conversations.len(), work.state().messaging.conversations.len()), (1, 2));
+    all.stop().await;
+    carol.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
