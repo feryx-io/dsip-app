@@ -103,20 +103,36 @@ impl Install {
         });
         std::iter::once(first).chain(others).collect()
     }
+
+    /// Every account's label and the configuration it starts with, or why it has none.
+    pub fn configs(&self) -> Vec<(Label, Result<Config, Error>)> {
+        self.each().into_iter().map(|a| (a.label, a.settings.config())).collect()
+    }
 }
 
 /// The accounts running, by id, in the order of the settings file.
 #[derive(Clone)]
 pub struct Accounts {
     devices: Devices,
+    first: String,
     apps: Vec<(Label, App)>,
     failed: Vec<(Label, String)>,
 }
 
 impl Accounts {
+    /// [`Accounts::start`] on the sound and camera the first of them that can start names.
+    pub async fn open(accounts: Vec<(Label, Result<Config, Error>)>) -> Result<Accounts, Error> {
+        let devices = match accounts.iter().find_map(|(_, c)| c.as_ref().ok()) {
+            Some(c) => Devices::open(c.audio, c.video, &c.audio_devices)?,
+            None => Devices::open(None, None, &(None, None))?,
+        };
+        Ok(Accounts::start(devices, accounts).await)
+    }
+
     /// Start each of `accounts` on `devices`, all at once. One that does not start is in [`Accounts::failed`] and stops
     /// no other.
     pub async fn start(devices: Devices, accounts: Vec<(Label, Result<Config, Error>)>) -> Accounts {
+        let first = accounts.first().map(|(l, _)| l.id.clone()).unwrap_or_default();
         let starts: Vec<_> = accounts
             .into_iter()
             .map(|(label, cfg)| {
@@ -129,7 +145,7 @@ impl Accounts {
                 (label, task)
             })
             .collect();
-        let mut all = Accounts { devices, apps: vec![], failed: vec![] };
+        let mut all = Accounts { devices, first, apps: vec![], failed: vec![] };
         for (label, task) in starts {
             match task.await.map_err(|e| e.to_string()).and_then(|r| r.map_err(|e| e.to_string())) {
                 Ok(app) => all.apps.push((label, app)),
@@ -145,6 +161,27 @@ impl Accounts {
     /// The app of account `id`.
     pub fn get(&self, id: &str) -> Option<&App> {
         self.apps.iter().find(|(l, _)| l.id == id).map(|(_, a)| a)
+    }
+
+    /// The app of the settings' first account, if it runs.
+    pub fn first(&self) -> Option<&App> {
+        self.get(&self.first)
+    }
+
+    /// The app call `call` is of: the accounts share one set of call ids.
+    pub fn of_call(&self, call: u64) -> Option<&App> {
+        self.apps.iter().map(|(_, a)| a).find(|a| a.state().calls.contains_key(&call))
+    }
+
+    /// `conversation` as one name for the whole install: two accounts in one group have one group id. The first
+    /// account's is the group id alone, as before accounts.
+    pub fn conversation_name(&self, account: &str, conversation: &str) -> String {
+        if account == self.first { conversation.into() } else { format!("{account}/{conversation}") }
+    }
+
+    /// The account and group id a [`Accounts::conversation_name`] is of. A group id is base64url: it has no `/`.
+    pub fn conversation_of<'a>(&'a self, name: &'a str) -> (&'a str, &'a str) {
+        name.split_once('/').unwrap_or((&self.first, name))
     }
 
     /// Every one running, with its label.
@@ -213,5 +250,17 @@ mod tests {
         let five: Vec<_> = (0..5).map(|n| one(&format!("x{n}"), &format!("/x{n}"))).collect();
         assert!(with(&five[..4].join(",")).is_ok());
         assert!(with(&five.join(",")).is_err(), "six accounts");
+    }
+
+    #[tokio::test]
+    async fn a_conversation_is_named_with_its_account() {
+        let all = Accounts::open(vec![(Label { id: FIRST.into(), ..Default::default() }, Err(Error::Keys("gone".into())))]).await.unwrap();
+        assert!(all.first().is_none() && all.of_call(1).is_none() && all.failed().len() == 1);
+        // the first account's as it was: a notification an older app showed still opens
+        assert_eq!(all.conversation_name(FIRST, "MDFL"), "MDFL");
+        assert_eq!(all.conversation_of("MDFL"), (FIRST, "MDFL"));
+        let other = all.conversation_name("b2", "MDFL");
+        assert_ne!(other, "MDFL");
+        assert_eq!(all.conversation_of(&other), ("b2", "MDFL"));
     }
 }

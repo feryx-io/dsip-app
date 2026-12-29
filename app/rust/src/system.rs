@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 
-use dsip_app::{App, CallState, CallView, Change, Command, Direction, Settings, State};
+use dsip_app::accounts::{self, Accounts};
+use dsip_app::{App, CallState, CallView, Change, Command, Direction, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::app::{current, running, runtime};
@@ -113,13 +114,13 @@ pub(crate) fn save_push(dir: &Path, token: Option<&PushToken>) -> anyhow::Result
     Ok(())
 }
 
-/// The system's call screen following the running app (Android, iOS).
-static FOLLOWER: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
+/// The system's call screen following the running accounts (Android, iOS), a task each.
+static FOLLOWERS: Mutex<Vec<tokio::task::JoinHandle<()>>> = Mutex::new(Vec::new());
 
-/// Start the app from `settings`, or leave the one running (a push may have started it before the screen did, or the
+/// Start the accounts of `settings`, or leave those running (a push may have started them before the screen did, or the
 /// other way round): the build's push gateway when the settings name none, the push token saved, and on a phone the
-/// system's call screen following its calls.
-pub(crate) async fn start(mut settings: Settings) -> anyhow::Result<()> {
+/// system's call screen following their calls. An error when none starts.
+pub(crate) async fn start(mut settings: accounts::Install) -> anyhow::Result<()> {
     // One start at a time: a push and the screen may both ask.
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = STARTING.lock().await;
@@ -128,52 +129,78 @@ pub(crate) async fn start(mut settings: Settings) -> anyhow::Result<()> {
     }
     // The keys in the system's store (A6a): an identity made before they were is moved in now.
     dsip_app::keys::use_system_store();
-    let identity = settings.identity.clone();
-    runtime().spawn_blocking(move || dsip_app::keys::ready_identity(&identity)).await?;
+    let folders: Vec<_> = settings.each().into_iter().map(|a| a.settings.identity).collect();
+    runtime().spawn_blocking(move || folders.iter().for_each(|f| dsip_app::keys::ready_identity(f))).await?;
     let install = INSTALL.get();
-    if settings.push_gateway.is_none() {
-        settings.push_gateway = install.and_then(|i| i.gateway.clone());
+    if settings.first.push_gateway.is_none() {
+        settings.first.push_gateway = install.and_then(|i| i.gateway.clone());
     }
     let push = install.and_then(|i| load_push(&i.dir));
-    let cfg = settings.config()?;
-    let app = runtime().spawn(App::start(cfg)).await??;
+    let all = runtime().spawn(Accounts::open(settings.configs())).await??;
+    if all.running().is_empty() {
+        // with one account, why is all there is to say
+        let why: Vec<_> = all.failed().iter().map(|(_, why)| why.as_str()).collect();
+        anyhow::bail!(why.join("; "));
+    }
     if cfg!(any(target_os = "android", target_os = "ios")) {
         let _guard = runtime().enter();
-        *FOLLOWER.lock().unwrap_or_else(|e| e.into_inner()) = Some(follow(app.clone()));
+        let tasks = all.running().iter().map(|(l, _)| follow(all.clone(), l.id.clone())).collect();
+        *FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()) = tasks;
     }
-    if let (Some(push), true) = (push, settings.push_gateway.is_some()) {
-        let app = app.clone();
-        runtime().spawn(async move {
-            if let dsip_app::Response::Error { message } = app.command(push.command()).await {
-                tracing::warn!(%message, "the push token was not taken");
-            }
-        });
+    if let (Some(push), true) = (push, settings.first.push_gateway.is_some()) {
+        // each account has a wake key and handle of its own at the gateway, all for the one token
+        for (label, app) in all.running() {
+            let (id, app, command) = (label.id.clone(), app.clone(), push.command());
+            runtime().spawn(async move {
+                if let dsip_app::Response::Error { message } = app.command(command).await {
+                    tracing::warn!(%message, "account {id}: the push token was not taken");
+                }
+            });
+        }
     }
-    *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(app);
+    *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(all);
     Ok(())
 }
 
-/// The app stopped: the system's call screen ends every call it was showing.
+/// The accounts stopped: the system's call screen ends every call it was showing.
 pub(crate) fn stopped() {
-    if let Some(follower) = FOLLOWER.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        follower.abort();
+    let followers = std::mem::take(&mut *FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()));
+    if !followers.is_empty() {
+        followers.iter().for_each(|f| f.abort());
         say(vec![SystemEvent::Reset]);
     }
 }
 
-/// Native code's way to the app, woken by a push: start it from the settings saved, unless it runs. One that runs
-/// may have lost its connections while the system kept the network from it, and be waiting out a backoff: it dials
-/// now (its binding then comes back by itself, W§5.4).
+/// `command` done by every account running, at once: what went wrong at each that did not.
+async fn tell_all(all: &Accounts, command: impl Fn() -> Command) -> Vec<String> {
+    let asked: Vec<_> = all.running().iter().map(|(_, app)| (app.clone(), command())).collect();
+    let asked: Vec<_> = asked.into_iter().map(|(app, c)| runtime().spawn(async move { app.command(c).await })).collect();
+    let mut wrong = vec![];
+    for a in asked {
+        match a.await {
+            Ok(dsip_app::Response::Error { message }) => wrong.push(message),
+            Ok(_) => {}
+            Err(e) => wrong.push(e.to_string()),
+        }
+    }
+    wrong
+}
+
+/// Native code's way to the app, woken by a push: start the accounts from the settings saved, unless they run. Those
+/// that run may have lost their connections while the system kept the network from them, and be waiting out a backoff:
+/// they dial now (their bindings then come back by themselves, W§5.4).
+///
+/// Impl: a push says which session or message it is for and not which account, so every account wakes.
 pub(crate) async fn wake() -> anyhow::Result<()> {
-    if let Some(app) = current() {
+    if let Some(all) = current() {
         tracing::info!("woken while running: connections that were lost are dialled now");
-        let _ = runtime().spawn(async move { app.command(Command::Reconnect).await }).await;
+        let _ = tell_all(&all, || Command::Reconnect).await;
         return Ok(());
     }
     let install = INSTALL.get().ok_or_else(|| anyhow::anyhow!("not installed"))?;
     let text = std::fs::read_to_string(install.dir.join("settings.json"))
         .map_err(|e| anyhow::anyhow!("no settings to start from: {e}"))?;
-    start(serde_json::from_str(&text)?).await
+    start(accounts::Install::parse(&text)?).await
 }
 
 /// Which of an install's tokens native code gives.
@@ -206,18 +233,11 @@ pub(crate) async fn set_push(which: Tokens, provider: &str, app: &str, token: &s
     let install = INSTALL.get().ok_or_else(|| anyhow::anyhow!("not installed"))?;
     let token = with_token(load_push(&install.dir), which, provider, app, token, environment);
     save_push(&install.dir, token.as_ref())?;
-    if let Some(running) = current() {
-        let command = token.as_ref().map(PushToken::command).unwrap_or(Command::Push {
-            provider: None,
-            app: None,
-            token: None,
-            environment: None,
-            message_app: None,
-            message_token: None,
-        });
-        if let dsip_app::Response::Error { message } = runtime().spawn(async move { running.command(command).await }).await? {
-            anyhow::bail!(message);
-        }
+    if let Some(all) = current() {
+        let none = Command::Push { provider: None, app: None, token: None, environment: None, message_app: None, message_token: None };
+        let command = token.as_ref().map(PushToken::command).unwrap_or(none);
+        let wrong = tell_all(&all, || command.clone()).await;
+        anyhow::ensure!(wrong.is_empty(), wrong.join("; "));
     }
     Ok(())
 }
@@ -266,7 +286,7 @@ pub(crate) enum SystemEvent {
     /// A message from someone else arrived: for the system to tell of while no screen of the app is there to (a
     /// phone woken by a push runs the core alone; found on a real device: the message synced and nothing said so).
     Message {
-        /// The conversation's group id.
+        /// The conversation, as [`Accounts::conversation_name`] names it: opaque to the system.
         conversation: String,
         /// The message's id.
         message: String,
@@ -384,9 +404,10 @@ pub(crate) fn next_event(within: Duration) -> Option<String> {
     queue().1.lock().unwrap_or_else(|e| e.into_inner()).recv_timeout(within).ok()
 }
 
-/// Follow `app`'s calls for the system's call screen until aborted.
-fn follow(app: App) -> tokio::task::JoinHandle<()> {
+/// Follow the calls and messages of account `id` for the system until aborted.
+fn follow(all: Accounts, id: String) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        let Some(app) = all.get(&id) else { return };
         let mut changes = app.subscribe();
         let mut calls = SystemCalls::default();
         say(calls.sync(&app.state()));
@@ -394,7 +415,10 @@ fn follow(app: App) -> tokio::task::JoinHandle<()> {
             match changes.recv().await {
                 Ok(Change::Stopped) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 Ok(Change::CallRefused { session }) => say(vec![SystemEvent::Refused { session }]),
-                Ok(Change::Message { message }) => say(message_event(&message, &app.state()).into_iter().collect()),
+                Ok(Change::Message { mut message }) => {
+                    message.conversation = all.conversation_name(&id, &message.conversation);
+                    say(message_event(&message, &app.state()).into_iter().collect());
+                }
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => say(calls.sync(&app.state())),
             }
         }
@@ -443,6 +467,23 @@ pub(crate) enum MessageAction {
 }
 
 impl MessageAction {
+    fn conversation(&self) -> &str {
+        match self {
+            MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => conversation,
+        }
+    }
+
+    /// The account it is for, and it with the group id that account knows its conversation by.
+    fn of(mut self, all: &Accounts) -> anyhow::Result<(App, MessageAction)> {
+        let (account, group) = all.conversation_of(self.conversation());
+        let app = all.get(account).cloned().ok_or_else(|| anyhow::anyhow!("this account is not running"))?;
+        let group = group.to_string();
+        match &mut self {
+            MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => *conversation = group,
+        }
+        Ok((app, self))
+    }
+
     /// The commands it is, in order.
     pub(crate) fn commands(self) -> Vec<Command> {
         let read = |conversation, message| Command::Read { conversation, through: Some(message) };
@@ -466,12 +507,10 @@ pub(crate) async fn act_on_message(json: &str) -> anyhow::Result<()> {
     if current().is_none() {
         wake().await?;
     }
-    let app = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    let (app, action) = action.of(&current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?)?;
     runtime()
         .spawn(async move {
-            let conversation = match &action {
-                MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => conversation.clone(),
-            };
+            let conversation = action.conversation().to_string();
             for command in action.commands() {
                 if let dsip_app::Response::Error { message } = app.command(command).await {
                     anyhow::bail!(message);
@@ -490,7 +529,9 @@ pub(crate) async fn act_on_message(json: &str) -> anyhow::Result<()> {
 /// Carry out what the user did at the system's call screen (`json` an [`Action`]).
 pub(crate) async fn act(json: &str) -> anyhow::Result<()> {
     let action: Action = serde_json::from_str(json)?;
-    let app = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    let all = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    // a call that is gone: nothing to do, as when it has ended
+    let Some(app) = all.of_call(action.id).cloned() else { return Ok(()) };
     if let Some(command) = command_for(&action, &app.state()) {
         if let dsip_app::Response::Error { message } = runtime().spawn(async move { app.command(command).await }).await? {
             anyhow::bail!(message);
