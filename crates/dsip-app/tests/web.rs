@@ -49,6 +49,10 @@ async fn an_identity_moves_to_its_own_domain_once_the_domain_serves_its_document
     let plan = web::prepare(&dir, &did, "wss://relay.example.com/dsip", Some(("did:web:mbx.example.com", "wss://mbx.example.com/dsip"))).unwrap();
     assert_eq!(plan.url, format!("https://localhost:{port}/.well-known/did.json"));
     assert_eq!(dsip_app::keys::load_identity(&dir).unwrap().meta.identity, old, "nothing changed yet");
+    // callers read in it what a hint says of a `did:dsip`: that voicemail is taken, and profile cards
+    let mailbox = plan.document["service"].as_array().unwrap().iter().find(|s| s["type"] == "DSIPMailbox").unwrap();
+    assert!(mailbox["serviceEndpoint"]["voicemail"]["max_duration_s"].as_u64().is_some_and(|s| s > 0), "{mailbox}");
+    assert_eq!(plan.document["dsipExtensions"], serde_json::json!(["profile-card/1.0"]));
 
     // the domain serves the document of another identity under that DID: each difference said
     let other = base.join("other");
@@ -62,6 +66,13 @@ async fn an_identity_moves_to_its_own_domain_once_the_domain_serves_its_document
 
     // then the one prepared: nothing differs, and the identity moves
     *served.lock().unwrap() = plan.document.clone();
+    assert_eq!(web::check(&plan, Some(&ca)).await.unwrap(), Vec::<String>::new());
+    // one published before the document named voicemail is still this identity's
+    let mut earlier = plan.document.clone();
+    for s in earlier["service"].as_array_mut().unwrap() {
+        s["serviceEndpoint"].as_object_mut().unwrap().remove("voicemail");
+    }
+    *served.lock().unwrap() = earlier;
     assert_eq!(web::check(&plan, Some(&ca)).await.unwrap(), Vec::<String>::new());
     let ka_before = dsip_app::keys::load_identity(&dir).unwrap().key_agreement.unwrap();
     assert_eq!(web::move_to(&dir, &plan).unwrap(), did);

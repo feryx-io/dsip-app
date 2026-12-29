@@ -386,7 +386,7 @@ impl App {
         owners_alone(&identity_dir);
         // the relay-only hint, when no messaging thread publishes one with the mailbox
         let relay_hint = match (&cfg.hints, cfg.messaging.is_none()) {
-            (Some(h), true) => Some((h.clone(), cfg.identity.device.clone())),
+            (Some(h), true) if cfg.identity.meta.identity.starts_with(dsip_core::did::DID_DSIP) => Some((h.clone(), cfg.identity.device.clone())),
             _ => None,
         };
         let mut b = dsip_phone::Phone::builder().identity(cfg.identity).relay(&cfg.relay).answer(dsip_phone::AnswerPolicy::Ring)

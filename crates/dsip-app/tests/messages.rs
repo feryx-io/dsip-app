@@ -20,7 +20,7 @@ async fn mailbox(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints:
 }
 
 /// [`mailbox`], reading the documents of `did:web` identities that bind there or are written to.
-async fn mailbox_reading_documents(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> (String, String) {
+async fn mailbox_reading_documents(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> (String, String, MailboxServer) {
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = tcp.local_addr().unwrap().port();
     let mut cfg = MailboxConfig::new(dir.join(name), format!("https://127.0.0.1:{port}/blobs"));
@@ -30,9 +30,9 @@ async fn mailbox_reading_documents(dir: &Path, name: &str, tls: &tokio_rustls::T
     cfg.did_web = documents(dir);
     let server = MailboxServer::open(cfg).unwrap();
     server.spawn_tasks();
-    let (did, acceptor) = (server.did().to_string(), tls.clone());
-    tokio::spawn(async move { server.serve_tls(tcp, acceptor).await });
-    (did, format!("wss://127.0.0.1:{port}/dsip"))
+    let (did, acceptor, serving) = (server.did().to_string(), tls.clone(), server.clone());
+    tokio::spawn(async move { serving.serve_tls(tcp, acceptor).await });
+    (did, format!("wss://127.0.0.1:{port}/dsip"), server)
 }
 
 /// `did:web` documents, from hosts on this machine under the test certificate.
@@ -139,14 +139,21 @@ async fn next<T>(rx: &mut tokio::sync::broadcast::Receiver<Change>, what: &str, 
     .unwrap_or_else(|_| panic!("{what} never came"))
 }
 
+/// `mailbox` serves `did`: what is left for it is held from then on.
+async fn served(mailbox: &MailboxServer, did: &str) {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !mailbox.admin("enrolments", &[], false).await.to_string().contains(&format!("\"{did}\"")) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the mailbox never served {did}"));
+}
+
 /// Each of `apps` once its hint (with its mailbox) is on the hints node and verifies there: an introduction finds the
 /// other's mailbox through it. A fixed wait raced the publishing (seen in CI).
 async fn hints_published(hints: &str, apps: &[&App]) {
-    hints_verified(hints, apps, &dsip_core::did::StaticResolver::default()).await;
-}
-
-/// [`hints_published`], the hints of identities with a document verified by `docs`.
-async fn hints_verified(hints: &str, apps: &[&App], docs: &dsip_core::did::StaticResolver) {
+    let docs = &dsip_core::did::StaticResolver::default();
     let client = dsip_transport::hints::HintsClient::new(vec![hints.to_string()], None).expect("a hints client");
     for app in apps {
         let did = app.state().me.identity;
@@ -243,7 +250,9 @@ async fn somebody_whose_name_is_a_domain_is_messaged_by_the_mailbox_in_its_docum
     let docs = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     let port = serve_documents(&tls, docs.clone()).await;
     let (box_a, box_b) = (mailbox_reading_documents(&dir, "mailbox-a", &tls, &hints).await, mailbox_reading_documents(&dir, "mailbox-b", &tls, &hints).await);
-    let box_c = mailbox_reading_documents(&dir, "mailbox-c", &tls, &hints).await;
+    let (box_a, box_b, bobs_mailbox) = ((box_a.0, box_a.1), (box_b.0, box_b.1), box_b.2);
+    let (did_c, url_c, _) = mailbox_reading_documents(&dir, "mailbox-c", &tls, &hints).await;
+    let box_c = (did_c, url_c);
 
     let bob_did = format!("did:web:localhost%3A{port}:users:bob");
     let bobs = net.identity("Bob").dir;
@@ -265,10 +274,11 @@ async fn somebody_whose_name_is_a_domain_is_messaged_by_the_mailbox_in_its_docum
     for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
         until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
     }
-    // his comes once his mailbox has him: before that it takes an introduction and holds it for nobody
+    // before his mailbox has him it takes an introduction and holds it for nobody
+    served(&bobs_mailbox, &bob_did).await;
     let mut known = dsip_core::did::StaticResolver::default();
     known.insert(serde_json::from_value(plan.document.clone()).unwrap());
-    hints_verified(&hints, &[&alice, &bob], &known).await;
+    hints_published(&hints, &[&alice]).await;
     let (mut a_changes, mut b_changes) = (alice.subscribe(), bob.subscribe());
 
     assert_eq!(alice.command(Command::Introduce { to: bob_did.clone(), purpose: "hello".into(), name: Some("Bob".into()) }).await, Response::Ok);
@@ -287,11 +297,17 @@ async fn somebody_whose_name_is_a_domain_is_messaged_by_the_mailbox_in_its_docum
     assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
     assert_eq!(next(&mut a_changes, "Alice gets the answer", text).await, (bob_did.clone(), "hi Alice".into()));
 
+    // M§13.2: that he takes voicemail is said in his document, and he leaves no hint: his document says it all (§8.1)
+    let r = alice.command(Command::VoicemailOffer { to: bob_did.clone(), reason: "user.declined".into() }).await;
+    assert_eq!(r, Response::Voicemail { offer: true, max_duration_s: Some(180) });
+    let nodes = dsip_transport::hints::HintsClient::new(vec![hints.clone()], None).unwrap();
+    assert!(nodes.lookup(&bob_did, &known, dsip_transport::now_s()).await.is_none(), "a hint for an identity with a document");
+
     // Carol has never heard of Bob: Alice's group brings them together, and Carol's app reads his document by itself
     let carol = start(net.identity("Carol"), box_c, vec![hints.clone()], "Carol").await.expect("Carol's app starts");
     let carol_did = carol.state().me.identity;
     until(&carol, "Carol bound to the mailbox", |s| s.messaging.connected).await;
-    hints_verified(&hints, &[&carol], &known).await;
+    hints_published(&hints, &[&carol]).await;
     let mut c_changes = carol.subscribe();
     assert_eq!(alice.command(Command::Introduce { to: carol_did.clone(), purpose: "hello".into(), name: Some("Carol".into()) }).await, Response::Ok);
     until(&carol, "Carol sees the request", |s| !s.messaging.requests.is_empty()).await;

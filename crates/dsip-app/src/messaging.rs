@@ -609,7 +609,10 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             devices_due = tokio::time::Instant::now() + Duration::from_secs(if done { DEVICES_CHECK_S } else { devices_again });
             devices_again = if done { DEVICES_AGAIN_S } else { (devices_again * 2).min(DEVICES_CHECK_S) };
         }
-        if tokio::time::Instant::now() >= hint_due && mx.connection().is_some() && !cfg.hints_nodes.is_empty() {
+        // §8.1 rule 6: a hint is for an identity without a document; a `did:web`'s names its relay and its mailbox
+        if tokio::time::Instant::now() >= hint_due && mx.connection().is_some() && !cfg.hints_nodes.is_empty()
+            && identity.starts_with(dsip_core::did::DID_DSIP)
+        {
             // §7.3, §7.4: what the hint's credential bundle says is the phone's, as it is now
             let delegation = delegations.borrow_and_update().clone();
             let ka = keys.borrow_and_update().as_ref().map(|k| k.delegation.clone());
@@ -1515,8 +1518,15 @@ async fn voicemail_offer(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost,
     let now = dsip_transport::now_s();
     let direct = mx.engine().conversations(now as f64).into_iter().any(|c| c.kind == "direct" && c.peer.as_deref() == Some(to) && c.may_send);
     let granted = host.app.state().messaging.introduced.iter().any(|i| i.to == to && i.accepted);
-    let Some(hint) = host.hints.lookup(to, &dsip_core::did::StaticResolver::default(), now).await else { return no };
-    let vm = dsip_transport::hints::mailbox_entries(&hint).into_iter().map(|e| e["voicemail"].clone()).find(|v| v.is_object());
+    // M§4.2: the mailbox entry of its document, or, without one, of its hint (§8.1)
+    let entries = if to.starts_with(dsip_core::did::DID_DSIP) {
+        let Some(hint) = host.hints.lookup(to, &dsip_core::did::StaticResolver::default(), now).await else { return no };
+        dsip_transport::hints::mailbox_entries(&hint)
+    } else {
+        let Some(document) = mx.document_of(to).await else { return no };
+        document.service.into_iter().filter(|s| s.service_type == "DSIPMailbox").map(|s| s.service_endpoint).collect()
+    };
+    let vm = entries.into_iter().map(|e| e["voicemail"].clone()).find(|v| v.is_object());
     let offer = rule(&vm.unwrap_or_default(), direct || granted);
     match offer["offer"].as_bool() {
         Some(true) => Response::Voicemail { offer: true, max_duration_s: offer["max_duration_s"].as_u64().map(|m| m as u32) },
