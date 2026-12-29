@@ -1553,6 +1553,29 @@ class StringsEn extends Strings {
   }
 
   @override
+  String voicemailOfferWhy(String reason) {
+    return '$reason.';
+  }
+
+  @override
+  String callUnanswered(String name, String reason) {
+    return '$name: $reason';
+  }
+
+  @override
+  String notAcceptedTitle(String name) {
+    return '$name hasn\'t accepted you yet';
+  }
+
+  @override
+  String get notAcceptedBody =>
+      'They only take calls from people they have accepted. Introduce yourself, and call again once they accept.';
+
+  @override
+  String get notAcceptedWaiting =>
+      'You have introduced yourself. You can call once they accept.';
+
+  @override
   String get voicemailRecord => 'Record';
 
   @override
@@ -3318,6 +3341,29 @@ class StringsEnXa extends StringsEn {
   String voicemailOfferBody(String time) {
     return '[Ĺéàṽé à ṽóíçéɱàíĺ? Úþ ţó $time. one tw]';
   }
+
+  @override
+  String voicemailOfferWhy(String reason) {
+    return '[$reason. o]';
+  }
+
+  @override
+  String callUnanswered(String name, String reason) {
+    return '[$name: $reason on]';
+  }
+
+  @override
+  String notAcceptedTitle(String name) {
+    return '[$name ĥàšñ\'ţ àççéþţéđ ýóú ýéţ one tw]';
+  }
+
+  @override
+  String get notAcceptedBody =>
+      '[Ţĥéý óñĺý ţàķé çàĺĺš ƒŕóɱ þéóþĺé ţĥéý ĥàṽé àççéþţéđ. Íñţŕóđúçé ýóúŕšéĺƒ, àñđ çàĺĺ àĝàíñ óñçé ţĥéý àççéþţ. one two three four five six]';
+
+  @override
+  String get notAcceptedWaiting =>
+      '[Ýóú ĥàṽé íñţŕóđúçéđ ýóúŕšéĺƒ. Ýóú çàñ çàĺĺ óñçé ţĥéý àççéþţ. one two three f]';
 
   @override
   String get voicemailRecord => '[Ŕéçóŕđ o]';

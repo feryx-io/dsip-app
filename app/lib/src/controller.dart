@@ -761,7 +761,7 @@ class Controller extends ChangeNotifier {
         case 'history':
           final known = {for (final c in before?.history ?? const <CallRecord>[]) c.session};
           for (final c in u.state.history.where((c) => !known.contains(c.session))) {
-            if (before != null && c.direction == Direction.outgoing && !c.answered) _offerVoicemail(id, c);
+            if (before != null && c.direction == Direction.outgoing && !c.answered) _unanswered(id, c);
           }
       }
       notifyListeners();
@@ -857,11 +857,26 @@ class Controller extends ChangeNotifier {
   /// What the recording under way is for: a conversation's group, or [VoicemailOffer.target]. Each shows it only there.
   String? recordingFor;
 
-  /// M§13.2: offer a voicemail after [call] if its outcome, its callee's mailbox and this identity's standing allow.
-  Future<void> _offerVoicemail(String account, CallRecord call) async {
+  /// A call placed here that ended without an answer, to say why: cleared once read. Its line on the calls tab says it
+  /// too, but only opened.
+  UnansweredCall? _unansweredCall;
+  UnansweredCall? takeUnansweredCall() {
+    final c = _unansweredCall;
+    _unansweredCall = null;
+    return c;
+  }
+
+  /// [call], placed by [account], ended without an answer. M§13.2: a voicemail is offered if its outcome, its callee's
+  /// mailbox and this identity's standing allow; else the user is told why it ended, unless they ended it.
+  Future<void> _unanswered(String account, CallRecord call) async {
     final r = await client.command(_as(account, {'command': 'voicemail_offer', 'to': call.peer, 'reason': call.reason}));
-    if (r['response'] != 'voicemail' || r['offer'] != true) return;
-    _voicemailOffer = VoicemailOffer(call.peer, call.session, r['max_duration_s'] as int?, account: account);
+    if (r['response'] == 'voicemail' && r['offer'] == true) {
+      _voicemailOffer = VoicemailOffer(call.peer, call.session, r['max_duration_s'] as int?, account: account, reason: call.reason);
+    } else if (!const {'user.cancelled', 'session.cancelled', 'user.hangup'}.contains(call.reason)) {
+      _unansweredCall = (account: account, call: call);
+    } else {
+      return;
+    }
     notifyListeners();
   }
 
@@ -1131,10 +1146,16 @@ class Controller extends ChangeNotifier {
   }
 }
 
+/// A call placed by [account] that ended without an answer ([Controller.takeUnansweredCall]).
+typedef UnansweredCall = ({String account, CallRecord call});
+
 /// A voicemail to offer ([Controller.takeVoicemailOffer]): to [peer], for the unanswered call [session], up to [maxS]
 /// seconds.
 class VoicemailOffer {
-  const VoicemailOffer(this.peer, this.session, this.maxS, {required this.account});
+  const VoicemailOffer(this.peer, this.session, this.maxS, {required this.account, required this.reason});
+
+  /// Why the call ended (§15).
+  final String reason;
 
   /// The account that called.
   final String account;

@@ -2689,6 +2689,36 @@ abstract class Strings {
   /// **'Leave a voicemail? Up to {time}.'**
   String voicemailOfferBody(String time);
 
+  /// Above the offer of a voicemail: why the call ended, one of the reason… texts, as a sentence.
+  ///
+  /// In en, this message translates to:
+  /// **'{reason}.'**
+  String voicemailOfferWhy(String reason);
+
+  /// Said in passing when a call the user placed ended without an answer: who, and one of the reason… texts.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: {reason}'**
+  String callUnanswered(String name, String reason);
+
+  /// No description provided for @notAcceptedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} hasn\'t accepted you yet'**
+  String notAcceptedTitle(String name);
+
+  /// No description provided for @notAcceptedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'They only take calls from people they have accepted. Introduce yourself, and call again once they accept.'**
+  String get notAcceptedBody;
+
+  /// No description provided for @notAcceptedWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'You have introduced yourself. You can call once they accept.'**
+  String get notAcceptedWaiting;
+
   /// No description provided for @voicemailRecord.
   ///
   /// In en, this message translates to:

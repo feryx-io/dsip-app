@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
 import '../mobile/platform.dart' show PlayOn;
+import 'reasons.dart';
 
 /// Voice messages and voicemail: a recording's length as `m:ss`.
 String clock(int ms) {
@@ -179,7 +180,7 @@ class _VoicemailDialogState extends State<VoicemailDialog> {
                   onSend: _sending ? () {} : _send,
                   onDrop: () => Navigator.pop(context),
                 )
-              : Text(s.voicemailOfferBody(clock((o.maxS ?? 180) * 1000))),
+              : Text('${s.voicemailOfferWhy(endedReason(s, o.reason))}\n${s.voicemailOfferBody(clock((o.maxS ?? 180) * 1000))}'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
             if (!_started)

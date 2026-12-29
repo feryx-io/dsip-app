@@ -1127,6 +1127,37 @@
       }
     }
   },
+  "voicemailOfferWhy": "{reason}.",
+  "@voicemailOfferWhy": {
+    "description": "Above the offer of a voicemail: why the call ended, one of the reason… texts, as a sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "callUnanswered": "{name}: {reason}",
+  "@callUnanswered": {
+    "description": "Said in passing when a call the user placed ended without an answer: who, and one of the reason… texts.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notAcceptedTitle": "{name} hasn't accepted you yet",
+  "@notAcceptedTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "notAcceptedBody": "They only take calls from people they have accepted. Introduce yourself, and call again once they accept.",
+  "notAcceptedWaiting": "You have introduced yourself. You can call once they accept.",
   "voicemailRecord": "Record",
   "voicemailSent": "Voicemail sent.",
   "dayYesterday": "Yesterday",

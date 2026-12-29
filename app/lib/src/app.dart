@@ -7,6 +7,7 @@ import 'client/models.dart';
 import 'controller.dart';
 import 'tray.dart';
 import 'theme.dart';
+import 'screens/unanswered.dart';
 import 'screens/update.dart';
 import 'screens/voice.dart';
 import 'screens/accounts.dart';
@@ -208,6 +209,12 @@ class _HomeState extends State<Home> {
           builder: (_) => VoicemailDialog(controller: widget.controller, offer: voicemail),
         ),
       );
+    }
+    final unanswered = widget.controller.takeUnansweredCall();
+    if (unanswered != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) tellUnanswered(context, widget.controller, unanswered);
+      });
     }
     if (popup != null) {
       WidgetsBinding.instance.addPostFrameCallback(
