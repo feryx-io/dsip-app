@@ -159,6 +159,9 @@ pub struct Config {
     /// Ring on the speaker for a call ringing here ([`audio::Audio::ring`]). On for a desktop; off for a phone, whose
     /// system rings for its calls (CallKit, Telecom).
     pub ring: bool,
+    /// A call coming in makes no sound at all, neither the ring nor the beep of a call waiting: an account its user
+    /// muted. It still shows, and can be answered.
+    pub quiet: bool,
     /// Refuse a call from an identity this device has issued no live grant to, with `policy.first-contact-required`:
     /// it does not ring, and its caller is pointed at an introduction. Off here, as `dsip-phone` has it; the app's
     /// settings turn it on unless the user lets anyone call ([`Settings::calls_from_anyone`]).
@@ -255,6 +258,7 @@ impl Config {
             audio_devices: (None, None),
             wake: None,
             ring: cfg!(not(any(target_os = "android", target_os = "ios"))),
+            quiet: false,
             first_contact: false,
             grants: GrantPolicy::default(),
             devices: None,
@@ -333,6 +337,8 @@ pub(crate) struct Inner {
     audio: Option<Arc<audio::Audio>>,
     /// Whether a call ringing here rings on the speaker ([`Config::ring`], then [`Command::Ring`]).
     ring: AtomicBool,
+    /// Whether a call coming in makes no sound ([`Config::quiet`], then [`Command::Quiet`]).
+    quiet: AtomicBool,
     /// The calls' video, where there is one ([`Config::video`]).
     video: Option<Arc<video::Video>>,
     messaging: std::sync::OnceLock<mpsc::UnboundedSender<messaging::Req>>,
@@ -459,6 +465,7 @@ impl App {
                 placed_video: Default::default(),
                 audio,
                 ring: AtomicBool::new(cfg.ring),
+                quiet: AtomicBool::new(cfg.quiet),
                 grants: cfg.grants,
                 video,
                 messaging: std::sync::OnceLock::new(),
@@ -930,11 +937,15 @@ impl App {
             Command::Ring { on } => {
                 self.inner.ring.store(on, Ordering::Relaxed);
                 // a call ringing now goes quiet with it; turned on, the next call rings
-                if let (false, Some(a)) = (on, &self.inner.audio) {
-                    // this identity's calls: another's may go on ringing
-                    for id in self.state().calls.keys() {
-                        a.stop_ring(*id);
-                    }
+                if !on {
+                    self.stop_rings();
+                }
+                Response::Ok
+            }
+            Command::Quiet { on } => {
+                self.inner.quiet.store(on, Ordering::Relaxed);
+                if on {
+                    self.stop_rings();
                 }
                 Response::Ok
             }
@@ -1089,6 +1100,15 @@ impl App {
     fn set_introduced(&self, introduced: Vec<Introduced>) {
         save_json(&self.inner.identity_dir.join(INTRODUCED_FILE), &introduced);
         self.publish(Change::Introduced { introduced });
+    }
+
+    /// This identity's calls ringing here go quiet: another's may ring on.
+    fn stop_rings(&self) {
+        if let Some(a) = &self.inner.audio {
+            for id in self.state().calls.keys() {
+                a.stop_ring(*id);
+            }
+        }
     }
 
     fn set_history(&self, history: Vec<CallRecord>) {
@@ -1378,7 +1398,8 @@ impl App {
             // while another call is up, a beep in its ear says that this one waits, on a phone too
             let rings = |state: &CallState| direction == Direction::Incoming && *state == CallState::Ringing;
             let aloud = || app.inner.ring.load(Ordering::Relaxed);
-            if let Some(a) = app.inner.audio.as_ref().filter(|_| rings(&view_state(call.state()))) {
+            let quiet = || app.inner.quiet.load(Ordering::Relaxed);
+            if let Some(a) = app.inner.audio.as_ref().filter(|_| rings(&view_state(call.state())) && !quiet()) {
                 if let Err(e) = a.ring(id, aloud()) {
                     tracing::warn!("call {id}: no ring: {e}");
                 }
@@ -1411,7 +1432,7 @@ impl App {
                             } else if !ringing_there && !calling {
                                 a.stop_ringback(id);
                             }
-                            if ringing_here && !a.ringing(id) {
+                            if ringing_here && !quiet() && !a.ringing(id) {
                                 if let Err(e) = a.ring(id, aloud()) {
                                     tracing::warn!("call {id}: no ring: {e}");
                                 }

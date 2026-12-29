@@ -136,10 +136,11 @@ impl Accounts {
         let starts: Vec<_> = accounts
             .into_iter()
             .map(|(label, cfg)| {
-                let devices = devices.clone();
+                let (devices, muted) = (devices.clone(), label.muted);
                 let task = tokio::spawn(async move {
                     let mut cfg = cfg?;
                     cfg.devices = Some(devices);
+                    cfg.quiet = muted;
                     App::start(cfg).await
                 });
                 (label, task)

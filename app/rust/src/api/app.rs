@@ -289,6 +289,20 @@ pub fn system_audio() -> anyhow::Result<String> {
     Ok(serde_json::to_string(&audio.view())?)
 }
 
+/// Delete the identity in `dir` from this device: its keys, its messages and everything else in the folder. Only once
+/// its account is stopped.
+pub fn delete_identity(dir: String) -> anyhow::Result<()> {
+    dsip_app::keys::use_system_store();
+    Ok(dsip_app::keys::delete_identity(std::path::Path::new(&dir))?)
+}
+
+/// What the user calls account `account` and whether it is muted, changed while it runs: the system's call screen and
+/// notifications say the new name, and a muted account makes no sound and shows no notification.
+pub async fn label_account(account: String, label: String, muted: bool) -> anyhow::Result<()> {
+    let all = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    crate::system::label(&all, dsip_app::accounts::Label { id: account, label, colour: 0, muted }).await
+}
+
 /// Start every account of `settings` (the settings file, [`dsip_app::accounts::Install`] as JSON): each identity bound to
 /// its relay, and to its mailbox when it has one. An error only when none starts; one that does not is said by
 /// [`updates`]. Accounts running already are left running: on a phone, a push may have started them before the screen

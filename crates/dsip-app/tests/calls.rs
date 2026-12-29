@@ -227,6 +227,13 @@ async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
     until(&alice, "ringing at Bob once more", |s| s.calls[&id].state == CallState::Ringing).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(bob.tone_heard().unwrap().0 > stopped, "it rings again once turned on");
+    // muted: no sound either, ring or beep, whatever the ring is set to; the call shows
+    assert!(matches!(bob.command(Command::Quiet { on: true }).await, Response::Ok));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let muted = bob.tone_heard().unwrap().0;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(bob.tone_heard().unwrap().0, muted, "a muted account's call makes no sound");
+    assert!(bob.state().calls.values().any(|c| c.state == CallState::Ringing), "it rings on, unheard");
     assert_eq!(serde_json::to_string(&Command::Ring { on: false }).unwrap(), r#"{"command":"ring","on":false}"#);
     // the network is back, said to an app whose connections are up: nothing to do, and it says so
     assert!(matches!(bob.command(Command::Reconnect).await, Response::Ok));

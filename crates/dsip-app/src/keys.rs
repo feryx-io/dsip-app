@@ -519,6 +519,14 @@ pub fn forget_keys(device: &str) -> Result<(), Error> {
     }
 }
 
+/// Delete the identity in `dir` from this device: its keys in the store, then the folder and all it holds. Refused for
+/// a folder that holds no identity.
+pub fn delete_identity(dir: &Path) -> Result<(), Error> {
+    let meta: IdentityMeta = serde_json::from_str(&read(dir, "identity.json")?).map_err(|e| Error::Keys(format!("identity.json: {e}")))?;
+    forget_keys(&meta.device)?;
+    std::fs::remove_dir_all(dir).map_err(|e| Error::Keys(format!("{}: {e}", dir.display())))
+}
+
 /// Tests that touch keyring's process-wide default store, or make identities while another may: one at a time.
 #[cfg(test)]
 pub(crate) static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -572,6 +580,13 @@ mod tests {
 
         forget_keys(&made.device.did()).unwrap();
         assert!(matches!(load_identity(&dir), Err(Error::Keys(m)) if m.contains("not in this device's store")));
+
+        // deleted from this device: the keys in the store too
+        put(&device, &secret).unwrap();
+        delete_identity(&dir).unwrap();
+        assert!(!dir.exists() && matches!(get(&device), Err(keyring_core::Error::NoEntry)));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(delete_identity(&dir).is_err() && dir.exists(), "a folder that holds no identity is left");
         keyring_core::unset_default_store();
         std::fs::remove_dir_all(dir).unwrap();
     }
