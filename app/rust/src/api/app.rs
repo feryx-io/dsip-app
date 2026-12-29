@@ -369,47 +369,71 @@ pub fn log_line(line: String) {
 /// itself), each account's first with no change. An account that did not start: `{"account": …, "failed": why}`.
 pub fn updates(sink: StreamSink<String>) -> anyhow::Result<()> {
     let all = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
-    // the stream ends when the last account's task lets go of it
     let sink = std::sync::Arc::new(sink);
+    // kept for an account that starts later; the stream ends when [`stop`] and the last account's task let go of it
+    *SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink.clone());
     for (label, why) in all.failed() {
         let _ = sink.add(serde_json::json!({"account": label.id, "failed": why}).to_string());
     }
     for (label, app) in all.running() {
-        let (id, app, sink) = (label.id.clone(), app.clone(), sink.clone());
-        runtime().spawn(async move {
-            let mut changes = app.subscribe();
-            let send = |change: Option<&dsip_app::Change>| {
-                let update = serde_json::json!({"account": id, "state": app.state(), "change": change});
-                sink.add(update.to_string()).is_ok()
-            };
-            if !send(None) {
-                return;
-            }
-            loop {
-                match changes.recv().await {
-                    Ok(c) => {
-                        let stopped = matches!(c, dsip_app::Change::Stopped);
-                        if !send(Some(&c)) || stopped {
-                            return;
-                        }
-                    }
-                    // too far behind: the state as it is now
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        if !send(None) {
-                            return;
-                        }
-                    }
-                    Err(_) => return,
-                }
-            }
-        });
+        send_updates(label.id.clone(), app.clone(), sink.clone());
     }
     Ok(())
+}
+
+/// Where [`updates`] go, while someone listens.
+static SINK: Mutex<Option<std::sync::Arc<StreamSink<String>>>> = Mutex::new(None);
+
+/// Send every change of account `id` until it stops.
+fn send_updates(id: String, app: App, sink: std::sync::Arc<StreamSink<String>>) {
+    runtime().spawn(async move {
+        let mut changes = app.subscribe();
+        let send = |change: Option<&dsip_app::Change>| {
+            let update = serde_json::json!({"account": id, "state": app.state(), "change": change});
+            sink.add(update.to_string()).is_ok()
+        };
+        if !send(None) {
+            return;
+        }
+        loop {
+            match changes.recv().await {
+                Ok(c) => {
+                    let stopped = matches!(c, dsip_app::Change::Stopped);
+                    if !send(Some(&c)) || stopped {
+                        return;
+                    }
+                }
+                // too far behind: the state as it is now
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if !send(None) {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            }
+        }
+    });
+}
+
+/// Account `id` of `all`, which had not started, was tried again: who listens hears how it went.
+pub(crate) fn tried_again(all: &Accounts, id: &str) {
+    let Some(sink) = SINK.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    if let Some(app) = all.get(id) {
+        send_updates(id.into(), app.clone(), sink);
+    } else if let Some((_, why)) = all.failed().iter().find(|(l, _)| l.id == id) {
+        let _ = sink.add(serde_json::json!({"account": id, "failed": why}).to_string());
+    }
+}
+
+/// Try again the accounts that did not start, leaving the others as they are; [`updates`] says how it went.
+pub async fn retry_accounts() -> anyhow::Result<()> {
+    crate::system::retry().await
 }
 
 /// Stop every account: calls still up end, their relays and mailboxes are left.
 pub async fn stop() {
     crate::system::stopped();
+    *SINK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let all = running().lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(all) = all {
         tracing::info!("stopping");

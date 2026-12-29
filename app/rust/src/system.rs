@@ -155,12 +155,68 @@ pub(crate) async fn label(all: &Accounts, new: accounts::Label) -> anyhow::Resul
 /// The system's call screen following the running accounts (Android, iOS), a task each.
 static FOLLOWERS: Mutex<Vec<tokio::task::JoinHandle<()>>> = Mutex::new(Vec::new());
 
+/// One start at a time: a push and the screen may both ask.
+static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The settings the accounts running were started from: what one that did not start is tried again with.
+static STARTED: Mutex<Option<accounts::Install>> = Mutex::new(None);
+
+/// Give account `label` the push token saved, when there is a gateway to enrol it at.
+fn enrol(label: &accounts::Label, app: &App, settings: &accounts::Install) {
+    let Some(push) = INSTALL.get().and_then(|i| load_push(&i.dir)).filter(|_| settings.first.push_gateway.is_some()) else { return };
+    let (id, app, command) = (label.id.clone(), app.clone(), push.command(label.muted));
+    runtime().spawn(async move {
+        if let dsip_app::Response::Error { message } = app.command(command).await {
+            tracing::warn!(%message, "account {id}: the push token was not taken");
+        }
+    });
+}
+
+/// Try again the accounts that did not start while others run: those that start now are followed like the others. The
+/// others are not touched.
+pub(crate) async fn retry() -> anyhow::Result<()> {
+    let _one = STARTING.lock().await;
+    let settings = STARTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (Some(before), Some(settings)) = (current(), settings) else { return Ok(()) };
+    let failed: Vec<_> = before.failed().iter().map(|(l, _)| l.id.clone()).collect();
+    for id in failed {
+        let Some((label, cfg)) = settings.configs().into_iter().find(|(l, _)| l.id == id) else { continue };
+        let Some(all) = current() else { return Ok(()) };
+        let all = runtime().spawn(async move { all.again(label, cfg).await }).await?;
+        // stopped meanwhile: what started stops too
+        let stopped = {
+            let mut now = running().lock().unwrap_or_else(|e| e.into_inner());
+            match now.is_some() {
+                true => {
+                    *now = Some(all.clone());
+                    false
+                }
+                false => true,
+            }
+        };
+        let app = all.running().iter().find(|(l, _)| l.id == id).cloned();
+        if stopped {
+            if let Some((_, app)) = app {
+                runtime().spawn(async move { app.stop().await }).await?;
+            }
+            return Ok(());
+        }
+        if let Some((label, app)) = &app {
+            enrol(label, app, &settings);
+            if cfg!(any(target_os = "android", target_os = "ios")) {
+                let _guard = runtime().enter();
+                FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()).push(follow(all.clone(), id.clone()));
+            }
+        }
+        crate::api::app::tried_again(&all, &id);
+    }
+    Ok(())
+}
+
 /// Start the accounts of `settings`, or leave those running (a push may have started them before the screen did, or the
 /// other way round): the build's push gateway when the settings name none, the push token saved, and on a phone the
 /// system's call screen following their calls. An error when none starts.
 pub(crate) async fn start(mut settings: accounts::Install) -> anyhow::Result<()> {
-    // One start at a time: a push and the screen may both ask.
-    static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = STARTING.lock().await;
     if current().is_some() {
         return Ok(());
@@ -173,7 +229,6 @@ pub(crate) async fn start(mut settings: accounts::Install) -> anyhow::Result<()>
     if settings.first.push_gateway.is_none() {
         settings.first.push_gateway = install.and_then(|i| i.gateway.clone());
     }
-    let push = install.and_then(|i| load_push(&i.dir));
     let all = runtime().spawn(Accounts::open(settings.configs())).await??;
     if all.running().is_empty() {
         // with one account, why is all there is to say
@@ -186,17 +241,11 @@ pub(crate) async fn start(mut settings: accounts::Install) -> anyhow::Result<()>
         let tasks = all.running().iter().map(|(l, _)| follow(all.clone(), l.id.clone())).collect();
         *FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()) = tasks;
     }
-    if let (Some(push), true) = (push, settings.first.push_gateway.is_some()) {
-        // each account has a wake key and handle of its own at the gateway, all for the one token
-        for (label, app) in all.running() {
-            let (id, app, command) = (label.id.clone(), app.clone(), push.command(label.muted));
-            runtime().spawn(async move {
-                if let dsip_app::Response::Error { message } = app.command(command).await {
-                    tracing::warn!(%message, "account {id}: the push token was not taken");
-                }
-            });
-        }
+    // each account has a wake key and handle of its own at the gateway, all for the one token
+    for (label, app) in all.running() {
+        enrol(label, app, &settings);
     }
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(settings);
     *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(all);
     Ok(())
 }
@@ -234,7 +283,7 @@ pub(crate) async fn wake() -> anyhow::Result<()> {
     if let Some(all) = current() {
         tracing::info!("woken while running: connections that were lost are dialled now");
         let _ = tell_all(&all, |_| Command::Reconnect).await;
-        return Ok(());
+        return retry().await;
     }
     let install = INSTALL.get().ok_or_else(|| anyhow::anyhow!("not installed"))?;
     let text = std::fs::read_to_string(install.dir.join("settings.json"))

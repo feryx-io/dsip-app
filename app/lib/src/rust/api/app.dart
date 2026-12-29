@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `app_of`, `current`, `init_logging`, `invite`, `read_command`, `running`, `runtime`
+// These functions are ignored because they are not marked as `pub`: `app_of`, `current`, `init_logging`, `invite`, `read_command`, `running`, `runtime`, `send_updates`, `tried_again`
 
 /// Make an identity in `dir` (a controller key, a device key and the delegation between them); its DID.
 Future<String> initIdentity({
@@ -201,6 +201,9 @@ void logLine({required String line}) =>
 /// account's id and its whole [`dsip_app::State`] after the [`dsip_app::Change`] (so Dart never applies a change
 /// itself), each account's first with no change. An account that did not start: `{"account": …, "failed": why}`.
 Stream<String> updates() => RustLib.instance.api.crateApiAppUpdates();
+
+/// Try again the accounts that did not start, leaving the others as they are; [`updates`] says how it went.
+Future<void> retryAccounts() => RustLib.instance.api.crateApiAppRetryAccounts();
 
 /// Stop every account: calls still up end, their relays and mailboxes are left.
 Future<void> stop() => RustLib.instance.api.crateApiAppStop();

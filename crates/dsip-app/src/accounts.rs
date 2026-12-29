@@ -159,6 +159,16 @@ impl Accounts {
         all
     }
 
+    /// These, with account `label` tried again: running now, or why it still does not.
+    pub async fn again(&self, label: Label, cfg: Result<Config, Error>) -> Accounts {
+        let mut all = self.clone();
+        let one = Accounts::start(self.devices.clone(), vec![(label, cfg)]).await;
+        all.failed.retain(|(l, _)| !one.apps.iter().any(|(o, _)| o.id == l.id) && !one.failed.iter().any(|(o, _)| o.id == l.id));
+        all.apps.extend(one.apps);
+        all.failed.extend(one.failed);
+        all
+    }
+
     /// The app of account `id`.
     pub fn get(&self, id: &str) -> Option<&App> {
         self.apps.iter().find(|(l, _)| l.id == id).map(|(_, a)| a)
@@ -263,5 +273,8 @@ mod tests {
         let other = all.conversation_name("b2", "MDFL");
         assert_ne!(other, "MDFL");
         assert_eq!(all.conversation_of(&other), ("b2", "MDFL"));
+        // tried again: the reason is the latest one, and it is still said once
+        let all = all.again(Label { id: FIRST.into(), ..Default::default() }, Err(Error::Keys("still gone".into()))).await;
+        assert!(all.running().is_empty() && all.failed().len() == 1 && all.failed()[0].1.contains("still gone"), "{:?}", all.failed());
     }
 }
