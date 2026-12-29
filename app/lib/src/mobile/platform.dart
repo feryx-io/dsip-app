@@ -28,10 +28,11 @@ enum SystemCallAction {
   /// The system would not take the call: `reason` says why.
   failed,
 
-  /// The user answered, ended or muted the call there.
+  /// The user answered, ended or muted the call there; or it is held, for another app's call too, or resumed.
   answer,
   end,
   mute,
+  hold,
 }
 
 class SystemCallEvent {
@@ -40,7 +41,7 @@ class SystemCallEvent {
   final SystemCallAction action;
   final int call;
 
-  /// For `mute`.
+  /// For `mute` and `hold`.
   final bool? on;
 
   /// For `failed`: `filtered` (Do Not Disturb, a blocked caller: the call should not ring), `busy` (another app's

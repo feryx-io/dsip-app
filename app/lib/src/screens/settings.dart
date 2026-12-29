@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../alerts.dart';
+import '../client/client.dart' show errorOf;
 import '../client/models.dart';
 import '../controller.dart';
 import '../log_file.dart';
 import 'accounts.dart';
+import 'attachments.dart' show pickToSend;
 import 'backup_file.dart';
 import 'first_run.dart' show hintsCheck;
 import 'update.dart';
@@ -59,6 +61,7 @@ class SettingsScreen extends StatelessWidget {
           value: controller.callsFromAnyone,
           onChanged: controller.inCall || controller.restarting ? null : controller.setCallsFromAnyone,
         ),
+        HoldMusicSettings(key: ValueKey('hold-music-${controller.chosen}'), controller: controller, state: state),
         const Divider(height: 32),
         Text(s.navMessages, style: heading),
         // M§10.5: what the user reads is theirs to tell; the app starts again to change it
@@ -126,6 +129,76 @@ class SettingsScreen extends StatelessWidget {
             ]
           // with one, the way to a second is after everything that is its own
           : [...sound, ...own, ...accounts, ...rest],
+    );
+  }
+}
+
+/// What the other side hears while a call is held, as the account chosen: nothing, the app's own piece, or a file.
+class HoldMusicSettings extends StatefulWidget {
+  const HoldMusicSettings({super.key, required this.controller, required this.state});
+  final Controller controller;
+  final AppState state;
+
+  @override
+  State<HoldMusicSettings> createState() => _HoldMusicSettingsState();
+}
+
+class _HoldMusicSettingsState extends State<HoldMusicSettings> {
+  /// A file is being made ready.
+  bool _busy = false;
+  String? _error;
+
+  /// One more each time the user chose, so that the list shows what is, where they went back from picking a file.
+  int _asked = 0;
+
+  Future<void> _choose(String? play) async {
+    if (_busy || play == null || play == 'chosen') return;
+    final path = play == 'file' ? (await pickToSend())?.$1 : null;
+    if (!mounted) return;
+    if (play == 'file' && path == null) return setState(() => _asked++);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final r = await widget.controller.run({'command': 'hold_music', 'on': play != 'none', 'path': ?path}, account: widget.state.account);
+    if (!mounted) return;
+    setState(() {
+      _asked++;
+      _busy = false;
+      _error = errorOf(r);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final music = widget.state.holdMusic;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        KeyedSubtree(
+          key: ValueKey('hold-music-${music.play}-${music.name}-$_asked'),
+          child: DropdownMenu<String>(
+            key: const Key('hold-music'),
+            label: Text(s.settingsHoldMusic),
+            width: 420,
+            enabled: !_busy,
+            initialSelection: music.play == 'file' ? 'chosen' : music.play,
+            dropdownMenuEntries: [
+              DropdownMenuEntry(value: 'own', label: s.holdMusicOwn),
+              DropdownMenuEntry(value: 'none', label: s.holdMusicNone),
+              if (music.play == 'file') DropdownMenuEntry(value: 'chosen', label: music.name ?? ''),
+              DropdownMenuEntry(value: 'file', label: s.holdMusicFile),
+            ],
+            onSelected: _choose,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Semantics(container: true, child: Text(s.settingsHoldMusicHint, style: Theme.of(context).textTheme.bodyMedium)),
+        if (_busy) const SizedBox(width: 420, child: LinearProgressIndicator()),
+        if (_error case final e?) Text(e, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ],
     );
   }
 }

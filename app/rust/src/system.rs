@@ -358,6 +358,13 @@ pub(crate) enum SystemEvent {
         /// The app's call id.
         id: u64,
     },
+    /// Held here, or resumed: the system may hold it too, for a call of another app's.
+    Held {
+        /// The app's call id.
+        id: u64,
+        /// Held from now on, or not.
+        on: bool,
+    },
     /// Over.
     Ended {
         /// The app's call id.
@@ -398,10 +405,10 @@ pub(crate) fn message_event(message: &dsip_app::MessageView, state: &State, acco
     Some(SystemEvent::Message { conversation: message.conversation.clone(), message: message.id.clone(), name, text: message.text.clone(), what: message.kind.clone() })
 }
 
-/// The calls as the system's call screen has them, kept in step with the app's: whether each was told answered.
+/// The calls as the system's call screen has them, kept in step with the app's: whether each was told answered, and held.
 #[derive(Default)]
 pub(crate) struct SystemCalls {
-    told: BTreeMap<u64, bool>,
+    told: BTreeMap<u64, (bool, bool)>,
     /// The calls of a muted account that ring in the app alone, not told of unless they are answered.
     unheard: std::collections::BTreeSet<u64>,
 }
@@ -446,13 +453,20 @@ impl SystemCalls {
                             said.push(SystemEvent::Connected { id });
                         }
                     }
-                    self.told.insert(call.id, up);
+                    if call.held {
+                        said.push(SystemEvent::Held { id, on: true });
+                    }
+                    self.told.insert(call.id, (up, call.held));
                 }
-                Some(told) if up && !*told => {
-                    *told = true;
-                    said.push(SystemEvent::Connected { id: call.id });
+                Some(told) => {
+                    if up && !told.0 {
+                        said.push(SystemEvent::Connected { id: call.id });
+                    }
+                    if call.held != told.1 {
+                        said.push(SystemEvent::Held { id: call.id, on: call.held });
+                    }
+                    *told = (up, call.held);
                 }
-                Some(_) => {}
             }
         }
         let gone: Vec<u64> = self.told.keys().filter(|id| !live.iter().any(|c| c.id == **id)).copied().collect();
@@ -554,13 +568,19 @@ pub(crate) struct Action {
 }
 
 /// The command for `action` on the app as `state` has it, if any (as Dart's `SystemCalls._act`): ending a call ringing
-/// in declines it; Do Not Disturb or a blocked caller at the system declines a call it would not let ring.
+/// in declines it; Do Not Disturb or a blocked caller at the system declines a call it would not let ring. Answered there, a
+/// call holds the one the user is on: nothing there says that it would end.
 pub(crate) fn command_for(action: &Action, state: &State) -> Option<Command> {
     let call = state.calls.get(&action.id).filter(|c| !ended(c))?;
     let ringing_in = call.direction == Direction::Incoming && call.state == CallState::Ringing;
     let id = Some(action.id);
     Some(match action.action.as_str() {
-        "answer" if ringing_in => Command::Answer { call: id },
+        "answer" if ringing_in => Command::HoldAndAnswer { call: id, video: false },
+        "hold" => match action.on.unwrap_or(true) {
+            true if answered(call) && !call.held => Command::Hold { call: id },
+            false if call.held => Command::Resume { call: id },
+            _ => return None,
+        },
         "end" if ringing_in => Command::Decline { call: id },
         "end" => Command::Hangup { call: id },
         "failed" if ringing_in && action.reason.as_deref() == Some("filtered") => Command::Decline { call: id },
@@ -650,7 +670,14 @@ pub(crate) async fn act(json: &str) -> anyhow::Result<()> {
     // a call that is gone: nothing to do, as when it has ended
     let Some(app) = all.of_call(action.id).cloned() else { return Ok(()) };
     if let Some(command) = command_for(&action, &app.state()) {
-        if let dsip_app::Response::Error { message } = runtime().spawn(async move { app.command(command).await }).await? {
+        let done = runtime().spawn(async move {
+            match (app.command(command.clone()).await, command) {
+                // a call placed here that nobody answered yet cannot be held: it ends for the one answered
+                (dsip_app::Response::Error { .. }, Command::HoldAndAnswer { call, .. }) => app.command(Command::Answer { call }).await,
+                (done, _) => done,
+            }
+        });
+        if let dsip_app::Response::Error { message } = done.await? {
             anyhow::bail!(message);
         }
     }
@@ -672,6 +699,8 @@ mod tests {
             direction,
             state,
             muted: false,
+            held: false,
+            held_by_them: false,
             media: false,
             pq_media: false,
             encryption: None,
@@ -715,6 +744,11 @@ mod tests {
         assert!(calls.sync(&state(vec![c.clone()]), None, false).is_empty(), "told once");
         c.state = up();
         assert_eq!(calls.sync(&state(vec![c.clone()]), None, false), vec![SystemEvent::Connected { id: 7 }]);
+        c.held = true;
+        assert_eq!(calls.sync(&state(vec![c.clone()]), None, false), vec![SystemEvent::Held { id: 7, on: true }]);
+        assert!(calls.sync(&state(vec![c.clone()]), None, false).is_empty(), "told once");
+        c.held = false;
+        assert_eq!(calls.sync(&state(vec![c.clone()]), None, false), vec![SystemEvent::Held { id: 7, on: false }]);
         c.state = CallState::Ended { reason: "user.hangup".into() };
         assert_eq!(calls.sync(&state(vec![c]), None, false), vec![SystemEvent::Ended { id: 7 }], "an ended call is over");
         assert!(calls.sync(&state(vec![]), None, false).is_empty());
@@ -764,7 +798,8 @@ mod tests {
     fn what_the_user_does_there_is_a_command() {
         let ringing = state(vec![call(7, Direction::Incoming, CallState::Ringing)]);
         let for_ringing = |json| command_for(&action(json), &ringing);
-        assert!(matches!(for_ringing(r#"{"action":"answer","id":7}"#), Some(Command::Answer { call: Some(7) })));
+        assert!(matches!(for_ringing(r#"{"action":"answer","id":7}"#), Some(Command::HoldAndAnswer { call: Some(7), video: false })));
+        assert!(for_ringing(r#"{"action":"hold","id":7,"on":true}"#).is_none(), "not up");
         assert!(matches!(for_ringing(r#"{"action":"end","id":7}"#), Some(Command::Decline { call: Some(7) })));
         assert!(matches!(
             for_ringing(r#"{"action":"failed","id":7,"reason":"filtered"}"#),
@@ -780,6 +815,13 @@ mod tests {
         assert!(for_talking(r#"{"action":"answer","id":7}"#).is_none());
         assert!(matches!(for_talking(r#"{"action":"mute","id":7,"on":true}"#), Some(Command::Mute { call: Some(7) })));
         assert!(for_talking(r#"{"action":"mute","id":7,"on":false}"#).is_none(), "not muted");
+        assert!(matches!(for_talking(r#"{"action":"hold","id":7,"on":true}"#), Some(Command::Hold { call: Some(7) })));
+        assert!(for_talking(r#"{"action":"hold","id":7,"on":false}"#).is_none(), "not held");
+        let mut held = on.clone();
+        held.held = true;
+        let held = state(vec![held]);
+        assert!(matches!(command_for(&action(r#"{"action":"hold","id":7,"on":false}"#), &held), Some(Command::Resume { call: Some(7) })));
+        assert!(command_for(&action(r#"{"action":"hold","id":7,"on":true}"#), &held).is_none(), "held already");
         on.muted = true;
         let muted = state(vec![on]);
         assert!(matches!(

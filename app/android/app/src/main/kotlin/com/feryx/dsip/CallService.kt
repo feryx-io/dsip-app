@@ -63,7 +63,7 @@ class CallService : Service() {
          */
         private fun ring(context: Context) {
             val calls = CallSystem.calls.values
-            val wanted = calls.any { it.incoming && !it.connected && !it.answerWhenReady && !it.answering } && calls.none { it.connected }
+            val wanted = calls.any { it.incoming && !it.connected && !it.answerWhenReady && !it.answering } && calls.none { it.connected && !it.held }
             if (!wanted) {
                 ringtone?.let { runCatching { it.stop() }; runCatching { it.release() } }
                 ringtone = null
@@ -161,7 +161,7 @@ class CallService : Service() {
         fun notification(context: Context): Notification? {
             channels(context)
             val ringing = CallSystem.calls.values.firstOrNull { it.incoming && !it.connected }
-            val call = ringing ?: CallSystem.calls.values.lastOrNull() ?: return null
+            val call = ringing ?: CallSystem.calls.values.let { all -> all.lastOrNull { !it.held } ?: all.lastOrNull() } ?: return null
             val person = Person.Builder().setName(call.name.ifEmpty { call.address }).setImportant(true).build()
             val open = PendingIntent.getActivity(
                 context,

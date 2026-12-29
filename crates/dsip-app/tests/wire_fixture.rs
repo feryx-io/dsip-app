@@ -4,7 +4,7 @@
 //! again.
 
 use dsip_app::{
-    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, DeviceView, Direction, FileWaits, Introduced, Me, MessageView,
+    AudioDevice, AudioState, CallEncryption, CallRecord, CallSound, CallState, CallView, Card, Change, ConversationView, DeviceView, Direction, FileWaits, HoldMusic, Introduced, Me, MessageView,
     PresenceView, Profile, RequestView, Mailbox, Response, Settings, State,
 };
 
@@ -29,6 +29,8 @@ fn state() -> State {
         direction,
         state,
         muted: id == 2,
+        held: id == 1,
+        held_by_them: id == 1,
         media: id == 2,
         pq_media: id == 2,
         encryption: (id == 2).then(|| CallEncryption {
@@ -101,6 +103,7 @@ fn state() -> State {
                          direction: Direction::Incoming, answered: false, reason: "user.cancelled".into(), ended_at: 1_794_200_200, duration_s: None, video: false },
         ],
     });
+    s.apply(&Change::HoldMusic { music: HoldMusic::File { name: "evening.mp3".into() } });
     s.apply(&Change::Names { names: [("did:key:z6MkCarol".to_string(), "Carol Jones".to_string())].into() });
     s.apply(&Change::MyPresence { state: Some("busy".into()) });
     s.apply(&Change::Sharing { identities: vec!["did:key:z6MkBob".into(), "did:key:z6MkDave".into()], again: vec![] });

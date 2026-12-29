@@ -262,7 +262,7 @@ class _HomeState extends State<Home> {
               [
                 s.alertIncoming(called!.nameOf(ringing.peer, offered: ringing.peerName)),
                 if (widget.controller.several) s.accountFor(widget.controller.labelOf(called.account)),
-                if (widget.controller.onAnother(ringing)) s.callSecond,
+                if (widget.controller.onAnother(ringing) && !widget.controller.canHoldFor(ringing)) s.callSecond,
               ].join('\n'),
             ),
             actions: [
@@ -274,10 +274,10 @@ class _HomeState extends State<Home> {
               FilledButton(
                 key: const Key('incoming-answer'),
                 onPressed: () {
-                  widget.controller.run({'command': 'answer', 'call': ringing.id});
+                  widget.controller.run({'command': widget.controller.answerOf(ringing), 'call': ringing.id});
                   select(Tabs.calls);
                 },
-                child: Text(widget.controller.onAnother(ringing) ? s.callEndAndAnswer : s.callAnswer),
+                child: Text(widget.controller.answerLabel(s, ringing)),
               ),
             ],
           ),
@@ -383,6 +383,10 @@ class CallKeys extends StatelessWidget {
     const SingleActivator(LogicalKeyboardKey.backspace, control: true),
     const SingleActivator(LogicalKeyboardKey.backspace, meta: true),
   ];
+  static final hold = [
+    const SingleActivator(LogicalKeyboardKey.keyH, control: true, shift: true),
+    const SingleActivator(LogicalKeyboardKey.keyH, meta: true, shift: true),
+  ];
   static final mute = [
     const SingleActivator(LogicalKeyboardKey.keyM, control: true),
     const SingleActivator(LogicalKeyboardKey.keyM, meta: true),
@@ -392,14 +396,21 @@ class CallKeys extends StatelessWidget {
   Widget build(BuildContext context) {
     final live = controller.live;
     final ringing = live.where((c) => c.ringingHere).firstOrNull;
-    final up = live.where((c) => c.state.answered).firstOrNull;
+    // the call talked on; one held only when there is no other
+    final held = live.where((c) => c.held).firstOrNull;
+    final up = live.where((c) => c.state.answered && !c.held).firstOrNull;
     void run(String command, int call) => controller.run({'command': command, 'call': call});
     return CallbackShortcuts(
       bindings: {
-        for (final k in answer) k: () => ringing == null ? null : run('answer', ringing.id),
-        for (final k in end) k: () => switch ((ringing, up ?? live.firstOrNull)) {
+        for (final k in answer) k: () => ringing == null ? null : run(controller.answerOf(ringing), ringing.id),
+        for (final k in end) k: () => switch ((ringing, up ?? live.where((c) => !c.held).firstOrNull ?? held)) {
           (final r?, _) => run('decline', r.id),
           (null, final c?) => run('hangup', c.id),
+          _ => null,
+        },
+        for (final k in hold) k: () => switch ((up, held)) {
+          (final c?, _) => run('hold', c.id),
+          (null, final c?) => run('resume', c.id),
           _ => null,
         },
         for (final k in mute) k: () => up == null ? null : run(up.muted ? 'unmute' : 'mute', up.id),

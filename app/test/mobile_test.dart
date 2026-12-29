@@ -225,8 +225,30 @@ void main() {
     final mobile = await ringing(tester);
     mobile.act(const SystemCallEvent(SystemCallAction.answer, 3));
     await tester.pumpAndSettle();
+    // the call the user is on is held; once it is over, there is none to hold
+    client.push(calls((c) => c['id'] == 2 ? null : c));
+    await tester.pumpAndSettle();
+    mobile.act(const SystemCallEvent(SystemCallAction.answer, 3));
+    await tester.pumpAndSettle();
     expect(client.commands, [
+      {'command': 'hold_and_answer', 'call': 3},
       {'command': 'answer', 'call': 3},
+    ]);
+  });
+
+  testWidgets('held at the system, for another app\'s call: the app holds, and resumes, once', (tester) async {
+    final mobile = await ringing(tester);
+    mobile.act(const SystemCallEvent(SystemCallAction.hold, 2, on: false));
+    mobile.act(const SystemCallEvent(SystemCallAction.hold, 2, on: true));
+    await tester.pumpAndSettle();
+    client.push(calls((c) => c['id'] == 2 ? {...c, 'held': true} : c));
+    await tester.pumpAndSettle();
+    mobile.act(const SystemCallEvent(SystemCallAction.hold, 2, on: true));
+    mobile.act(const SystemCallEvent(SystemCallAction.hold, 2, on: false));
+    await tester.pumpAndSettle();
+    expect(client.commands, [
+      {'command': 'hold', 'call': 2},
+      {'command': 'resume', 'call': 2},
     ]);
   });
 

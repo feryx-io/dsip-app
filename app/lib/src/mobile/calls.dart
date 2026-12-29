@@ -80,7 +80,7 @@ class SystemCalls {
   /// when the system has not said). Not for a call only ringing in: the user is looking at it; nor while a video call
   /// is on: a screen gone off takes the camera away (Android gives it only to the app on screen).
   void _proximityFor(List<CallView> now) {
-    final live = now.where((c) => !c.state.ended);
+    final live = now.where((c) => !c.state.ended && !c.held);
     final atEar =
         !live.any((c) => c.video) &&
         live.any((c) => c.state.answered || c.direction == Direction.outgoing) &&
@@ -144,9 +144,15 @@ class SystemCalls {
         // its own.
         if (event.reason == 'filtered' && call.ringingHere) await run({'command': 'decline', 'call': call.id});
       case SystemCallAction.answer:
-        if (call.ringingHere) await run({'command': 'answer', 'call': call.id});
+        // nothing there says that the call the user is on would end: it is held, where it can be
+        final others = calls().where((c) => c.id != call.id && !c.state.ended && !c.ringingHere && !c.held);
+        final hold = others.isNotEmpty && others.every((c) => c.state.answered);
+        if (call.ringingHere) await run({'command': hold ? 'hold_and_answer' : 'answer', 'call': call.id});
       case SystemCallAction.end:
         await run({'command': call.ringingHere ? 'decline' : 'hangup', 'call': call.id});
+      case SystemCallAction.hold:
+        final on = event.on ?? true;
+        if (call.state.answered && call.held != on) await run({'command': on ? 'hold' : 'resume', 'call': call.id});
       case SystemCallAction.mute:
         final on = event.on ?? true;
         if (call.muted != on) await run({'command': on ? 'mute' : 'unmute', 'call': call.id});

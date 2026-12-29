@@ -67,6 +67,8 @@ class CallView {
     required this.direction,
     required this.state,
     required this.muted,
+    this.held = false,
+    this.heldByThem = false,
     required this.media,
     this.pqMedia = false,
     this.encryption,
@@ -91,6 +93,12 @@ class CallView {
   final Direction direction;
   final CallState state;
   final bool muted;
+
+  /// Held here: neither heard nor spoken on until it is resumed.
+  final bool held;
+
+  /// The other side holds it: what comes is what it plays.
+  final bool heldByThem;
   final bool media;
 
   /// The media keys also take a secret each side sealed to the other (WebRTC Media Binding §7.1): a recording of the
@@ -148,6 +156,8 @@ class CallView {
     direction: Direction.values.byName(j['direction'] as String),
     state: CallState.fromJson(j['state'] as Map<String, dynamic>),
     muted: j['muted'] as bool,
+    held: j['held'] as bool? ?? false,
+    heldByThem: j['held_by_them'] as bool? ?? false,
     media: j['media'] as bool,
     pqMedia: j['pq_media'] as bool? ?? false,
     encryption: j['encryption'] == null ? null : CallEncryption.fromJson(j['encryption'] as Map<String, dynamic>),
@@ -567,6 +577,15 @@ class PresenceState {
   );
 }
 
+/// What a held call plays: `none`, `own` (the app's piece), or `file`, one the user chose, called [name].
+class HoldMusic {
+  const HoldMusic(this.play, {this.name});
+  final String play;
+  final String? name;
+
+  factory HoldMusic.fromJson(Map<String, dynamic> j) => HoldMusic(j['play'] as String? ?? 'own', name: j['name'] as String?);
+}
+
 /// The whole state.
 class AppState {
   const AppState({
@@ -580,6 +599,7 @@ class AppState {
     this.names = const {},
     this.history = const [],
     this.voice = const VoiceState(),
+    this.holdMusic = const HoldMusic('own'),
     this.profile = const Profile(),
     this.cards = const {},
     this.devices = const [],
@@ -611,6 +631,7 @@ class AppState {
     names: names,
     history: history,
     voice: voice,
+    holdMusic: holdMusic,
     profile: profile,
     cards: cards,
     devices: devices,
@@ -641,6 +662,9 @@ class AppState {
   /// A voice message or voicemail being recorded, and what plays.
   final VoiceState voice;
 
+  /// What the other side hears while this identity holds a call.
+  final HoldMusic holdMusic;
+
   /// This identity's own profile card: its picture, and whether it is sent.
   final Profile profile;
 
@@ -657,9 +681,6 @@ class AppState {
   /// Calls not ended, the latest first.
   List<CallView> get live => calls.where((c) => !c.state.ended).toList().reversed.toList();
 
-  /// Whether the user is on a call other than [call]: placed or answered here, which answering [call] ends.
-  bool onAnother(CallView call) => live.any((c) => c.id != call.id && !c.ringingHere);
-
   factory AppState.fromJson(Map<String, dynamic> j) => AppState(
     me: Me.fromJson(j['me'] as Map<String, dynamic>),
     relay: j['relay'] as String,
@@ -671,6 +692,7 @@ class AppState {
     names: (j['names'] as Map<String, dynamic>? ?? const {}).cast<String, String>(),
     history: [for (final c in j['history'] as List? ?? const []) CallRecord.fromJson(c as Map<String, dynamic>)],
     voice: VoiceState.fromJson(j['voice'] as Map<String, dynamic>? ?? const {}),
+    holdMusic: HoldMusic.fromJson(j['hold_music'] as Map<String, dynamic>? ?? const {}),
     profile: Profile.fromJson(j['profile'] as Map<String, dynamic>? ?? const {}),
     cards: {
       for (final MapEntry(:key, :value) in (j['cards'] as Map<String, dynamic>? ?? const {}).entries)

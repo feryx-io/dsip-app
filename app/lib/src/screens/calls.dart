@@ -304,6 +304,8 @@ class _LiveCall extends StatelessWidget {
     'calling' => call.waiting ? s.callWaiting : s.callCalling,
     'ringing' when call.direction == Direction.incoming => call.videoOffered ? s.callRingingHereVideo : s.callRingingHere,
     'ringing' => s.callRingingThere,
+    'answered' when call.held => call.heldByThem ? s.callHeldBoth : s.callHeld,
+    'answered' when call.heldByThem => s.callHeldByThem,
     'answered' => call.state.answeredBy == null || call.state.answeredBy == 'user'
         ? s.callAnswered
         : s.callAnsweredBy(call.state.answeredBy!),
@@ -374,7 +376,7 @@ class _LiveCall extends StatelessWidget {
                   Signal(key: Key('call-via-${call.id}'), icon: Icons.hub_outlined, label: s.signalRelay, tooltip: s.callVia(via)),
               ],
             ),
-            if (call.ringingHere && controller.onAnother(call))
+            if (call.ringingHere && controller.onAnother(call) && !controller.canHoldFor(call))
               Text(s.callSecond, key: Key('waiting-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
             if (call.inClear) ...[
               const SizedBox(height: 8),
@@ -388,7 +390,7 @@ class _LiveCall extends StatelessWidget {
                 ],
               ),
             ],
-            if (call.state.answered && !call.media) Text(s.callNoSound, style: Theme.of(context).textTheme.bodySmall),
+            if (call.state.answered && !call.media && !call.held && !call.heldByThem) Text(s.callNoSound, style: Theme.of(context).textTheme.bodySmall),
             // what encrypts the call's sound and picture, as the two apps agreed it, once the keys are in
             if (call.encryption case final e?)
               Text(s.callEncryption(e.cipher, e.exchange), key: Key('call-encryption-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
@@ -421,7 +423,7 @@ class _LiveCall extends StatelessWidget {
               if (p.report case final report?)
                 SelectableText(report, key: Key('call-pictures-report-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
             ],
-            if (call.video && call.state.answered) ...[
+            if (call.video && call.state.answered && !call.held) ...[
               const SizedBox(height: 12),
               _VideoArea(key: Key('video-${call.id}'), call: call, controller: controller),
             ],
@@ -435,17 +437,28 @@ class _LiveCall extends StatelessWidget {
               runSpacing: 8,
               children: call.ringingHere
                   ? [
-                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(controller.onAnother(call) ? s.callEndAndAnswer : s.callAnswer))),
+                      keyed('Enter', FilledButton.icon(onPressed: () => act(controller.answerOf(call)), icon: const Icon(Icons.call_outlined), label: Text(controller.answerLabel(s, call)))),
                       // a video call: the camera goes on only when the user says so
                       if (state.video && call.videoOffered)
                         FilledButton.tonalIcon(
                           key: Key('answer-video-${call.id}'),
                           onPressed: () async {
                             await controller.mobile?.requestCamera();
-                            act('answer_video');
+                            controller.run(
+                              controller.canHoldFor(call)
+                                  ? {'command': 'hold_and_answer', 'call': call.id, 'video': true}
+                                  : {'command': 'answer_video', 'call': call.id},
+                            );
                           },
                           icon: const Icon(Icons.videocam_outlined),
                           label: Text(s.callAnswerVideo),
+                        ),
+                      if (controller.canHoldFor(call))
+                        OutlinedButton.icon(
+                          key: Key('end-and-answer-${call.id}'),
+                          onPressed: () => act('answer'),
+                          icon: const Icon(Icons.phone_forwarded_outlined),
+                          label: Text(s.callEndAndAnswer),
                         ),
                       keyed('Backspace', OutlinedButton.icon(onPressed: () => act('decline'), icon: const Icon(Icons.call_end), label: Text(s.callDecline))),
                     ]
@@ -459,7 +472,15 @@ class _LiveCall extends StatelessWidget {
                           foregroundColor: Theme.of(context).colorScheme.onError,
                         ),
                       )),
+                      // going on with a held call holds the one the user is on; one that waits for its answer cannot be
                       if (call.state.answered)
+                        keyed('Shift+H', (call.held ? FilledButton.tonalIcon : OutlinedButton.icon)(
+                          key: Key('hold-${call.id}'),
+                          onPressed: call.held && controller.onAnother(call) && !controller.canHoldFor(call) ? null : () => act(call.held ? 'resume' : 'hold'),
+                          icon: Icon(call.held ? Icons.play_arrow : Icons.pause),
+                          label: Text(call.held ? (controller.onAnother(call) ? s.callSwap : s.callResume) : s.callHold),
+                        )),
+                      if (call.state.answered && !call.held)
                         keyed('M', OutlinedButton.icon(
                           onPressed: () => act(call.muted ? 'unmute' : 'mute'),
                           icon: Icon(call.muted ? Icons.mic_none : Icons.mic_off),
@@ -467,7 +488,7 @@ class _LiveCall extends StatelessWidget {
                         )),
                       // an audio call, where the app has video: ask the far end to add it (asking for the camera
                       // first on a phone); while the answer is awaited, the button says so
-                      if (state.video && !call.video && call.state.answered)
+                      if (state.video && !call.video && call.state.answered && !call.held && !call.heldByThem)
                         OutlinedButton.icon(
                           key: Key('add-video-${call.id}'),
                           onPressed: call.videoAsked
@@ -479,7 +500,7 @@ class _LiveCall extends StatelessWidget {
                           icon: const Icon(Icons.videocam_outlined),
                           label: Text(call.videoAsked ? s.callVideoAsked : s.callAddVideo),
                         ),
-                      if (call.video && call.state.answered)
+                      if (call.video && call.state.answered && !call.held && !call.heldByThem)
                         OutlinedButton.icon(
                           key: Key('camera-${call.id}'),
                           onPressed: call.videoAsked && !call.camera

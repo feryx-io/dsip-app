@@ -201,7 +201,7 @@ void main() {
 
     // the fixture: call 3 rings here, and another is up
     await press(LogicalKeyboardKey.enter);
-    expect(client.commands.last, {'command': 'answer', 'call': 3});
+    expect(client.commands.last, {'command': 'hold_and_answer', 'call': 3});
     await press(LogicalKeyboardKey.backspace);
     expect(client.commands.last, {'command': 'decline', 'call': 3}, reason: 'the call ringing in, first');
     final up = (seeded()['calls'] as List).cast<Map<String, dynamic>>().firstWhere((c) => (c['state'] as Map)['state'] == 'answered');

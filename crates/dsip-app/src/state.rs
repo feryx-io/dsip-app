@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::holdmusic::HoldMusic;
+
 /// The app's state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -43,6 +45,9 @@ pub struct State {
     /// A voice message or voicemail being recorded, and what plays.
     #[serde(default)]
     pub voice: Voice,
+    /// What the other side hears while this identity holds a call ([`crate::Command::HoldMusic`]).
+    #[serde(default)]
+    pub hold_music: HoldMusic,
     /// This identity's profile card (§19.4): its picture, and whether the card is sent.
     #[serde(default)]
     pub profile: Profile,
@@ -479,6 +484,14 @@ pub struct CallView {
     pub state: CallState,
     /// The microphone is muted for this call.
     pub muted: bool,
+    /// This side holds the call ([`crate::Command::Hold`]): it has neither the devices nor sound here.
+    ///
+    /// Spec: §12.8 "Hold".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    /// The other side holds the call: what comes is what it plays, and this side's microphone and camera send nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held_by_them: bool,
     /// Audio from the other side has arrived.
     pub media: bool,
     /// The call's media keys also take a secret each side sealed to the other (B§7.1): a recording of the call does
@@ -700,6 +713,11 @@ pub enum Change {
         /// As [`State::devices`].
         devices: Vec<DeviceView>,
     },
+    /// The hold music was chosen.
+    HoldMusic {
+        /// As [`State::hold_music`].
+        music: HoldMusic,
+    },
     /// The names given identities, all of them as they are now.
     Names {
         /// Identity to name.
@@ -889,6 +907,7 @@ impl State {
             Change::Unfollowed { identity } => self.presence.following.retain(|p| &p.identity != identity),
             Change::Audio { audio } => self.audio = audio.clone(),
             Change::Push { push } => self.push = push.clone(),
+            Change::HoldMusic { music } => self.hold_music = music.clone(),
             Change::Names { names } => self.names = names.clone(),
             Change::History { history } => self.history = history.clone(),
             Change::Introduced { introduced } => self.messaging.introduced = introduced.clone(),
@@ -933,6 +952,8 @@ mod tests {
             direction: Direction::Incoming,
             state: CallState::Answered { answered_by: "user".into() },
             muted: false,
+            held: false,
+            held_by_them: false,
             media: true,
             pq_media: false,
             encryption: None,

@@ -59,13 +59,13 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('answer-video-3')));
     await tester.tap(find.byKey(const Key('answer-video-3')));
     await tester.pump();
-    expect(client.commands.last, {'command': 'answer_video', 'call': 3});
+    expect(client.commands.last, {'command': 'hold_and_answer', 'call': 3, 'video': true}, reason: 'the call the user is on is held');
     // the fixture's call 2 went out in the clear, and says so; call 3 did not
     expect(find.byKey(const Key('in-clear-2')), findsOneWidget);
     expect(find.byKey(const Key('in-clear-3')), findsNothing);
   });
 
-  testWidgets('a call ringing in during another says that answering ends it', (tester) async {
+  testWidgets('a call ringing in during another can be answered with that one held or ended; one not answered yet can only end', (tester) async {
     final client = await open(tester, (_) => {'response': 'ok'});
     Future<void> show(String two) async {
       final state = fixture()['state'] as Map<String, dynamic>;
@@ -73,7 +73,7 @@ void main() {
       client.push({
         ...state,
         'calls': [
-          {...calls.firstWhere((c) => c['id'] == 2), 'state': two == 'answered' ? {'state': two, 'answered_by': 'user'} : {'state': two, 'reason': 'user.hangup'}},
+          {...calls.firstWhere((c) => c['id'] == 2), 'state': {'state': two, if (two == 'answered') 'answered_by': 'user', if (two == 'ended') 'reason': 'user.hangup'}},
           {...calls.firstWhere((c) => c['id'] == 3), 'direction': 'incoming', 'state': {'state': 'ringing'}},
         ],
       });
@@ -82,6 +82,15 @@ void main() {
     }
 
     await show('answered');
+    expect(find.byKey(const Key('waiting-3')), findsNothing);
+    for (final (label, command) in [('Hold & answer', 'hold_and_answer'), ('End call & answer', 'answer')]) {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pump();
+      expect(client.commands.last, {'command': command, 'call': 3});
+    }
+    await show('calling');
+    expect(find.text('Hold & answer'), findsNothing);
     expect(find.byKey(const Key('waiting-3')), findsOneWidget);
     expect(find.text('Answering ends the call you are on.'), findsOneWidget);
     final answer = find.text('End call & answer');

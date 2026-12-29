@@ -226,8 +226,22 @@ class Controller extends ChangeNotifier {
   /// The account call [id] is of.
   AppState? ofCall(int id) => running.where((a) => a.calls.any((c) => c.id == id)).firstOrNull;
 
-  /// Whether the user is on a call other than [call], as any account: answering [call] ends it.
-  bool onAnother(CallView call) => live.any((c) => c.id != call.id && !c.ringingHere);
+  /// The calls other than [call] the user is on and does not hold, as any account: answering or resuming [call] holds
+  /// them, or ends them.
+  Iterable<CallView> _others(CallView call) => live.where((c) => c.id != call.id && !c.ringingHere && !c.held);
+
+  /// Whether the user is on a call other than [call], as any account, that is not held.
+  bool onAnother(CallView call) => _others(call).isNotEmpty;
+
+  /// Whether that one can be held for [call]: it is up. One placed here and not answered yet can only end.
+  bool canHoldFor(CallView call) => onAnother(call) && _others(call).every((c) => c.state.answered);
+
+  /// What the button for [answerOf] says.
+  String answerLabel(Strings s, CallView call) =>
+      canHoldFor(call) ? s.callHoldAndAnswer : (onAnother(call) ? s.callEndAndAnswer : s.callAnswer);
+
+  /// The command that answers [call] and drops nothing: the call the user is on is held, where it can be.
+  String answerOf(CallView call) => canHoldFor(call) ? 'hold_and_answer' : 'answer';
 
   /// The conversation called [group] and the account it is of; null when it is no longer there.
   (AppState, ConversationView)? conversation(String? group) {
@@ -784,11 +798,11 @@ class Controller extends ChangeNotifier {
   }
 
   /// Go where the alert with [payload] points: a conversation, the messages, the calls; or do what its button says
-  /// (`answer:<call>`, `decline:<call>`: a desktop's ringing call, answered or declined from the system's alert).
+  /// (`answer:<call>`, `hold_and_answer:<call>`, `decline:<call>`: a desktop's ringing call, answered or declined from the system's alert).
   void openAlert(String payload) {
     // what it points at is shown, whichever account the lists were of
     if (filter != null && !payload.startsWith('link:')) setFilter(null);
-    final button = RegExp(r'^(answer|decline):(\d+)$').firstMatch(payload);
+    final button = RegExp(r'^(hold_and_answer|answer|decline):(\d+)$').firstMatch(payload);
     if (button != null) {
       final id = int.parse(button[2]!);
       // only a call still ringing here: the alert may have outlived it
@@ -971,7 +985,7 @@ class Controller extends ChangeNotifier {
         if (!c.ringingHere) return;
         _ringingAlert = c.id;
         final who = say(s.alertIncoming(now.nameOf(c.peer, offered: c.peerName)));
-        final buttons = [AlertAction('answer:${c.id}', onAnother(c) ? s.callEndAndAnswer : s.callAnswer), AlertAction('decline:${c.id}', s.callDecline)];
+        final buttons = [AlertAction('${answerOf(c)}:${c.id}', answerLabel(s, c)), AlertAction('decline:${c.id}', s.callDecline)];
         alerter?.show(_ringingId, Alert(who, shortDid(c.peer), 'calls', actions: buttons, call: true));
     }
   }

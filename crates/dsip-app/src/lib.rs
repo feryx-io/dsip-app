@@ -26,6 +26,7 @@ pub mod accounts;
 pub mod audio;
 pub mod backup;
 mod command;
+pub mod holdmusic;
 pub mod control;
 mod devices;
 pub mod keys;
@@ -51,6 +52,7 @@ use tokio::sync::{broadcast, mpsc};
 
 pub use audio::HostKind;
 pub use command::{Command, Response};
+pub use holdmusic::HoldMusic;
 pub use messaging::MessagingConfig;
 pub use settings::{init_identity, Mailbox, Settings};
 pub use wake::WakeConfig;
@@ -210,9 +212,9 @@ impl Devices {
         apps.iter().filter_map(std::sync::Weak::upgrade).map(|inner| App { inner }).collect()
     }
 
-    /// The calls any of them is on, each with its app.
-    fn on_calls(&self) -> Vec<(App, u64)> {
-        self.apps().into_iter().flat_map(|a| a.on_calls().into_iter().map(move |id| (a.clone(), id))).collect()
+    /// The calls any of them is on and does not hold, each with its app: one, but for the moment another is answered.
+    fn active_calls(&self) -> Vec<(App, u64)> {
+        self.apps().into_iter().flat_map(|a| a.active_calls().into_iter().map(move |id| (a.clone(), id))).collect()
     }
 }
 
@@ -279,6 +281,8 @@ enum Action {
     Decline,
     HangUp,
     AddVideo,
+    Hold,
+    Resume,
 }
 
 /// A call as its task holds it: one ringing here can still be answered, with this side's camera or without.
@@ -453,6 +457,7 @@ impl App {
             audio: audio.as_ref().map(|a| a.view()).unwrap_or_else(|| AudioState { host: "none".into(), ..Default::default() }),
             video: video.is_some(),
             voice: Default::default(),
+            hold_music: holdmusic::load(&identity_dir),
         };
         let (changes, _) = broadcast::channel(256);
         let app = App {
@@ -481,6 +486,7 @@ impl App {
             }),
         };
         app.inner.devices.apps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&app.inner));
+        app.set_hold_music(app.state().hold_music);
         if app.state().me.holds_key {
             app.devices_changed();
         }
@@ -675,8 +681,8 @@ impl App {
     pub async fn command(&self, cmd: Command) -> Response {
         match cmd {
             Command::State => Response::State { state: Box::new(self.state()) },
-            Command::Call { .. } | Command::CallInClear { .. } if !self.inner.devices.on_calls().is_empty() => {
-                Response::error("a call is up: end it first")
+            Command::Call { .. } | Command::CallInClear { .. } if !self.inner.devices.active_calls().is_empty() => {
+                Response::error("a call is up: hold or end it first")
             }
             Command::Call { to, video } => {
                 let video = video && self.inner.video.is_some();
@@ -697,6 +703,10 @@ impl App {
             }
             Command::Decline { call } => self.act(call, Pick::Ringing, Action::Decline),
             Command::Hangup { call } => self.act(call, Pick::Latest, Action::HangUp),
+            Command::Hold { call } => self.hold(call),
+            Command::Resume { call } => self.resume(call),
+            Command::HoldMusic { on, path } => self.hold_music(on, path).await,
+            Command::HoldAndAnswer { call, video } => self.hold_and_answer(call, video && self.inner.video.is_some()),
             Command::Mute { call } => self.mute(call, true),
             Command::Unmute { call } => self.mute(call, false),
             Command::Introduce { to, purpose, name } => {
@@ -1275,11 +1285,117 @@ impl App {
         if !self.inner.calls.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
             return Response::error(format!("no call {id}"));
         }
-        for (app, other) in self.inner.devices.on_calls().into_iter().filter(|(_, o)| *o != id) {
+        for (app, other) in self.inner.devices.active_calls().into_iter().filter(|(_, o)| *o != id) {
             tracing::info!("call {other} ends: call {id} is answered");
             app.act(Some(other), Pick::Latest, Action::HangUp);
         }
         self.act(Some(id), Pick::Ringing, Action::Accept { video })
+    }
+
+    /// Hold call `call` (the one with the devices, without). Its view says so at once, so that the next command finds the
+    /// devices free; the call's task tells the other side.
+    fn hold(&self, call: Option<u64>) -> Response {
+        let Some(id) = call.or_else(|| self.pick(Pick::Latest)) else { return Response::error("no call is up") };
+        match self.state().calls.get(&id) {
+            None => return Response::error(format!("no call {id}")),
+            Some(c) if !matches!(c.state, CallState::Answered { .. }) => return Response::error(format!("call {id} is not answered: it cannot be held")),
+            Some(c) if c.held => return Response::Call { call: id },
+            Some(_) => {}
+        }
+        let r = self.act(Some(id), Pick::Latest, Action::Hold);
+        if matches!(r, Response::Call { .. }) {
+            self.update(id, |v| v.held = true);
+        }
+        r
+    }
+
+    /// Choose the hold music, and keep the choice.
+    async fn hold_music(&self, on: bool, path: Option<String>) -> Response {
+        let dir = self.inner.identity_dir.clone();
+        let music = match path {
+            _ if !on => HoldMusic::None,
+            None => HoldMusic::Own,
+            Some(p) => {
+                let into = dir.clone();
+                match tokio::task::spawn_blocking(move || holdmusic::choose(&into, std::path::Path::new(&p))).await {
+                    Ok(Ok(music)) => music,
+                    Ok(Err(e)) => return Response::error(e),
+                    Err(_) => return Response::error("this file cannot be read"),
+                }
+            }
+        };
+        save_json(&dir.join(holdmusic::CHOICE_FILE), &music);
+        self.publish(Change::HoldMusic { music: music.clone() });
+        self.set_hold_music(music);
+        Response::Ok
+    }
+
+    /// Have the calls held from now on play `music`, once its file is there.
+    fn set_hold_music(&self, music: HoldMusic) {
+        let (app, dir) = (self.clone(), self.inner.identity_dir.clone());
+        tokio::spawn(async move {
+            let chosen = music.clone();
+            let file = tokio::task::spawn_blocking(move || holdmusic::file(&dir, &music)).await.unwrap_or_else(|e| Err(e.to_string()));
+            // chosen again while the file was made: that choice sets its own
+            if app.state().hold_music != chosen {
+                return;
+            }
+            app.inner.phone.set_hold_audio(match file {
+                Ok(file) => file.map_or(dsip_media::Source::None, dsip_media::Source::File),
+                Err(e) => {
+                    tracing::warn!("no hold music: {e}");
+                    dsip_media::Source::None
+                }
+            });
+        });
+    }
+
+    /// Hold every other call the user is on, whichever account's, for call `id` to have the devices.
+    fn hold_others(&self, id: u64) -> Result<(), Response> {
+        let others: Vec<_> = self.inner.devices.active_calls().into_iter().filter(|(_, o)| *o != id).collect();
+        // none is held unless all can be
+        if let Some((_, o)) = others.iter().find(|(a, o)| !a.state().calls.get(o).is_some_and(|c| matches!(c.state, CallState::Answered { .. }))) {
+            return Err(Response::error(format!("call {o} is not answered: it cannot be held")));
+        }
+        for (app, other) in others {
+            app.hold(Some(other));
+        }
+        Ok(())
+    }
+
+    /// Go on with held call `call` (the latest held, without), holding the others.
+    fn resume(&self, call: Option<u64>) -> Response {
+        let latest = || self.state().calls.values().rfind(|c| c.held && !c.state.ended()).map(|c| c.id);
+        let Some(id) = call.or_else(latest) else { return Response::error("no call is held") };
+        match self.state().calls.get(&id) {
+            None => return Response::error(format!("no call {id}")),
+            Some(c) if !c.held => return Response::error(format!("call {id} is not held")),
+            Some(_) => {}
+        }
+        match self.hold_others(id) {
+            Ok(()) => self.act(Some(id), Pick::Latest, Action::Resume),
+            Err(e) => e,
+        }
+    }
+
+    /// Answer `call` (the one ringing longest, without), holding the others.
+    fn hold_and_answer(&self, call: Option<u64>, video: bool) -> Response {
+        let Some(id) = call.or_else(|| self.pick(Pick::Ringing)) else { return Response::error("no call is ringing here") };
+        match self.state().calls.get(&id) {
+            None => return Response::error(format!("no call {id}")),
+            Some(c) if c.direction != Direction::Incoming || c.state != CallState::Ringing => return Response::error(format!("call {id} is not ringing here")),
+            Some(_) => {}
+        }
+        match self.hold_others(id) {
+            Ok(()) => self.act(Some(id), Pick::Ringing, Action::Accept { video }),
+            Err(e) => e,
+        }
+    }
+
+    /// The calls this side is on and does not hold.
+    fn active_calls(&self) -> Vec<u64> {
+        let state = self.state();
+        self.on_calls().into_iter().filter(|id| state.calls.get(id).is_some_and(|c| !c.held)).collect()
     }
 
     /// The calls this side is on: placed here or answered here, and not over.
@@ -1313,13 +1429,14 @@ impl App {
         Response::Call { call: id }
     }
 
-    /// The call a command without an id is for: the incoming call ringing longest, or the latest call not ended.
+    /// The call a command without an id is for: the incoming call ringing longest, or the latest call not ended, one
+    /// held here only when there is no other.
     fn pick(&self, pick: Pick) -> Option<u64> {
         let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut live = state.calls.values().filter(|c| !c.state.ended());
         match pick {
             Pick::Ringing => live.find(|c| c.direction == Direction::Incoming && c.state == CallState::Ringing).map(|c| c.id),
-            Pick::Latest => live.next_back().map(|c| c.id),
+            Pick::Latest => live.max_by_key(|c| (!c.held, c.id)).map(|c| c.id),
         }
     }
 
@@ -1352,6 +1469,8 @@ impl App {
             direction,
             state: view_state(call.state()),
             muted: false,
+            held: false,
+            held_by_them: false,
             media: false,
             pq_media: false,
             encryption: None,
@@ -1375,6 +1494,9 @@ impl App {
             let mut poll = tokio::time::interval(Duration::from_millis(250));
             // §10.4 "Who seals": whether what went out for it was sealed
             let bodies = call.bodies_sealed();
+            // §12.8 "Hold": who holds it, and whether the other side does, for the microphone
+            let mut hold = call.hold_state();
+            let on_hold = Arc::new(AtomicBool::new(false));
             let mut ticks: u64 = 0;
             // the sound's last counts, a second apart, and whether they were the call's (not the ringback's); the stage stalled
             let mut counted: (bool, std::collections::VecDeque<CallSound>) = (false, std::collections::VecDeque::new());
@@ -1440,9 +1562,9 @@ impl App {
                                 a.stop_ring(id);
                             }
                         }
-                        if answered && !has_audio {
+                        if answered && !has_audio && !hold.borrow().ours {
                             if let Some(a) = &app.inner.audio {
-                                match a.start(id, muted.clone()) {
+                                match a.start(id, muted.clone(), on_hold.clone()) {
                                     Ok(()) => has_audio = true,
                                     Err(e) => tracing::warn!("call {id}: no audio devices: {e}"),
                                 }
@@ -1461,10 +1583,50 @@ impl App {
                             return;
                         }
                     }
+                    Ok(()) = hold.changed() => {
+                        let now = *hold.borrow_and_update();
+                        on_hold.store(now.theirs, Ordering::Relaxed);
+                        if now.ours {
+                            // the devices leave it: the speaker and the picture too, for the call that takes them
+                            if let Some(a) = &app.inner.audio {
+                                a.stop(id);
+                            }
+                            if let Some(v) = &app.inner.video {
+                                v.stop(id);
+                            }
+                            (has_audio, has_video) = (false, false);
+                        } else if was_answered && !has_audio {
+                            if let Some(a) = &app.inner.audio {
+                                match a.start(id, muted.clone(), on_hold.clone()) {
+                                    Ok(()) => has_audio = true,
+                                    Err(e) => tracing::warn!("call {id}: no audio devices: {e}"),
+                                }
+                            }
+                        }
+                        if now.ours || now.theirs {
+                            // rule 3: a camera comes back by its user's choice
+                            if let Some(v) = app.inner.video.as_ref().filter(|_| has_video) {
+                                v.stop_sending();
+                            }
+                            camera_begun = false;
+                        }
+                        // nothing stalls that a hold stops: the counts start over
+                        counted.1.clear();
+                        seen.clear();
+                        (stalled, pictures_stalled) = (None, None);
+                        app.update(id, |v| {
+                            (v.held, v.held_by_them) = (now.ours, now.theirs);
+                            if now.ours {
+                                (v.camera, v.far_video, v.sound, v.pictures) = (false, false, None, None);
+                            }
+                        });
+                    }
                     action = rx.recv() => match action {
                         Some(Action::Accept { video }) => call = call.accept(video),
                         Some(Action::Decline) => call.command(dsip_endpoint::CallCommand::Decline { session: call.session().to_string() }),
                         Some(Action::HangUp) | None => call.hang_up(),
+                        Some(Action::Hold) => call.hold(),
+                        Some(Action::Resume) => call.resume(),
                         Some(Action::AddVideo) => {
                             call.add_video();
                             app.update(id, |v| { v.video_asked = true; v.video_refused = false; });
@@ -1492,7 +1654,7 @@ impl App {
                                     tracing::warn!("call {id}: its video not shown: {e}");
                                 }
                             }
-                            if has_video && camera_wanted && !camera_begun {
+                            if has_video && camera_wanted && !camera_begun && !hold.borrow().theirs {
                                 camera_begun = true;
                                 if let Err(e) = v.send(id) {
                                     tracing::warn!("call {id}: no camera: {e}");
@@ -1522,7 +1684,8 @@ impl App {
                                 stalled = None;
                             }
                             if counted.1.len() == 2 {
-                                stalled = counted.1.pop_front().and_then(|b| now.stall(&b, has_audio, media)).map(String::from);
+                                // held by the other side, nothing is sent and nothing need come
+                                stalled = counted.1.pop_front().filter(|_| !hold.borrow().theirs).and_then(|b| now.stall(&b, has_audio, media)).map(String::from);
                             }
                             counted.1.push_back(now.clone());
                             now.stalled = stalled.clone();
@@ -1605,6 +1768,7 @@ impl App {
             Some(c) if !matches!(c.state, CallState::Answered { .. }) => return Response::error(format!("call {id} is not answered")),
             Some(c) if c.video => return Response::error(format!("call {id} has video")),
             Some(c) if c.video_asked => return Response::error(format!("call {id}: video is asked for")),
+            Some(c) if c.held || c.held_by_them => return Response::error(format!("call {id} is on hold")),
             Some(_) => {}
         }
         self.act(Some(id), Pick::Latest, Action::AddVideo)
@@ -1617,6 +1781,7 @@ impl App {
         match self.state().calls.get(&id) {
             Some(c) if !c.video => return Response::error(format!("call {id} is not a video call")),
             None => return Response::error(format!("no call {id}")),
+            Some(c) if on && (c.held || c.held_by_them) => return Response::error(format!("call {id} is on hold")),
             // video this side only receives so far: the far end is asked to take ours (§12.8), and the camera goes on
             // once it has
             Some(c) if on && !c.camera_wanted => {

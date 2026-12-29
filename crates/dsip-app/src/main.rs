@@ -352,6 +352,35 @@ enum Cmd {
         #[arg(long)]
         call: Option<u64>,
     },
+    /// Hold a call.
+    Hold {
+        /// The app's call id.
+        #[arg(long)]
+        call: Option<u64>,
+    },
+    /// Go on with a held call, holding the other.
+    Resume {
+        /// The app's call id.
+        #[arg(long)]
+        call: Option<u64>,
+    },
+    /// What the other side hears while you hold a call: the app's own piece, or a file.
+    HoldMusic {
+        /// A sound file.
+        path: Option<PathBuf>,
+        /// Silence.
+        #[arg(long, conflicts_with = "path")]
+        off: bool,
+    },
+    /// Hold the call that is up and answer the one ringing here.
+    HoldAndAnswer {
+        /// The app's call id.
+        #[arg(long)]
+        call: Option<u64>,
+        /// With the camera.
+        #[arg(long)]
+        video: bool,
+    },
     /// Stop sending the microphone.
     Mute {
         /// The app's call id.
@@ -652,6 +681,10 @@ async fn main() -> Result<ExitCode> {
         Cmd::Answer { call, video: true } => Command::AnswerVideo { call },
         Cmd::Decline { call } => Command::Decline { call },
         Cmd::Hangup { call } => Command::Hangup { call },
+        Cmd::Hold { call } => Command::Hold { call },
+        Cmd::HoldMusic { path, off } => Command::HoldMusic { on: !off, path: path.map(|p| std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned()) },
+        Cmd::Resume { call } => Command::Resume { call },
+        Cmd::HoldAndAnswer { call, video } => Command::HoldAndAnswer { call, video },
         Cmd::Mute { call } => Command::Mute { call },
         Cmd::Unmute { call } => Command::Unmute { call },
         Cmd::Audio { input: None, output: None } => Command::AudioDevices,

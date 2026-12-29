@@ -460,6 +460,147 @@ async fn answering_a_second_call_ends_the_first() {
     eprintln!("free to call {} ms after hanging up", began.elapsed().as_millis());
 }
 
+/// Bob's app with a call up from Alice, and Carol's app beside them.
+async fn up_and_a_third(net: &Network) -> (App, App, App, u64, u64) {
+    let (alice, bob, carol) = (app(net, "Alice").await, app(net, "Bob").await, app(net, "Carol").await);
+    for a in [&alice, &bob, &carol] {
+        a.hold_key_records(net.key_records());
+    }
+    let at_alice = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&bob, "Alice's call rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    let at_bob = call_of(bob.command(Command::Answer { call: None }).await);
+    until(&alice, "up at Alice", |s| s.calls[&at_alice].media).await;
+    until(&bob, "up at Bob", |s| s.calls[&at_bob].media).await;
+    (alice, bob, carol, at_alice, at_bob)
+}
+
+/// 20 ms frames `app`'s speaker is given in a second.
+async fn played_in_a_second(app: &App) -> u64 {
+    let before = app.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    app.tone_heard().unwrap().0 - before
+}
+
+/// Hold with no music is silence both ways; with music, the held side hears it; resumed, each hears the other. Spec: §12.8
+/// "Hold".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_call_is_quiet_or_plays_the_music_chosen_until_it_is_resumed() {
+    let net = Network::new();
+    let (alice, bob, _, at_alice, at_bob) = up_and_a_third(&net).await;
+    assert_eq!(bob.state().hold_music, dsip_app::HoldMusic::Own, "the app's own piece, unless the user chose");
+    assert_eq!(bob.command(Command::HoldMusic { on: false, path: None }).await, Response::Ok);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    call_of(bob.command(Command::Hold { call: None }).await);
+    assert!(bob.state().calls[&at_bob].held, "said at once");
+    until(&alice, "Alice is told", |s| s.calls[&at_alice].held_by_them && !s.calls[&at_alice].held).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let quiet = tokio::join!(played_in_a_second(&alice), played_in_a_second(&bob));
+    assert!(quiet.0 <= 2 && quiet.1 <= 2, "frames played in a second: {quiet:?}");
+
+    let resumed = |s: &dsip_app::State| s.calls.values().all(|c| !c.held && !c.held_by_them);
+    call_of(bob.command(Command::Resume { call: None }).await);
+    until(&bob, "resumed at Bob", resumed).await;
+    until(&alice, "resumed at Alice", resumed).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let both = tokio::join!(played_in_a_second(&alice), played_in_a_second(&bob));
+    assert!(both.0 > 35 && both.1 > 35, "frames played in a second: {both:?}");
+
+    // held longer than a stall takes to show, with music: none shows, and the held side hears it
+    assert_eq!(bob.command(Command::HoldMusic { on: true, path: None }).await, Response::Ok);
+    let kept = bob.state().hold_music;
+    assert_eq!(kept, dsip_app::HoldMusic::Own);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            call_of(bob.command(Command::Hold { call: None }).await);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if played_in_a_second(&alice).await > 35 {
+                return;
+            }
+            call_of(bob.command(Command::Resume { call: None }).await); // the piece was still being written
+            until(&bob, "resumed", resumed).await;
+        }
+    })
+    .await
+    .expect("Alice hears the music");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(played_in_a_second(&bob).await <= 2, "the holder hears nothing");
+    let sound = alice.state().calls[&at_alice].sound.clone();
+    assert!(sound.as_ref().is_some_and(|n| n.stalled.is_none()), "{sound:?}");
+
+    // the held side may hang up
+    call_of(alice.command(Command::Hangup { call: None }).await);
+    until(&bob, "over at Bob", |s| s.calls[&at_bob].state.ended()).await;
+}
+
+/// A second call answered with the first held, the two exchanged, and what is left when one ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_call_is_answered_with_the_first_held_and_the_two_are_exchanged() {
+    let net = Network::new();
+    let (alice, bob, carol, at_alice, first) = up_and_a_third(&net).await;
+    assert_eq!(bob.command(Command::HoldMusic { on: false, path: None }).await, Response::Ok);
+    let at_carol = call_of(carol.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&bob, "Carol's call rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    let second = call_of(bob.command(Command::HoldAndAnswer { call: None, video: false }).await);
+    until(&alice, "Alice is held", |s| s.calls[&at_alice].held_by_them).await;
+    until(&carol, "Carol's call is up", |s| s.calls[&at_carol].media).await;
+    until(&bob, "and at Bob", |s| s.calls[&second].media && s.calls[&first].held && !s.calls[&second].held).await;
+    let talking = |a: u64| a > 35;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let heard = tokio::join!(played_in_a_second(&alice), played_in_a_second(&bob), played_in_a_second(&carol));
+    assert!(heard.0 <= 2 && talking(heard.1) && heard.1 < 65 && talking(heard.2), "Alice held, Bob with Carol alone: {heard:?}");
+
+    // there and back, twice: whoever is resumed has Bob's microphone
+    for turn in 0..2 {
+        call_of(bob.command(Command::Resume { call: None }).await);
+        until(&bob, "Alice's is up again", |s| !s.calls[&first].held && s.calls[&second].held).await;
+        until(&carol, "Carol is held", |s| s.calls[&at_carol].held_by_them).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let heard = tokio::join!(played_in_a_second(&alice), played_in_a_second(&bob), played_in_a_second(&carol));
+        assert!(talking(heard.0) && talking(heard.1) && heard.2 <= 2, "turn {turn}, Bob with Alice: {heard:?}");
+        call_of(bob.command(Command::Resume { call: Some(second) }).await);
+        until(&bob, "Carol's is up again", |s| s.calls[&first].held && !s.calls[&second].held).await;
+        until(&alice, "Alice is held", |s| s.calls[&at_alice].held_by_them).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let heard = tokio::join!(played_in_a_second(&alice), played_in_a_second(&bob), played_in_a_second(&carol));
+        assert!(heard.0 <= 2 && talking(heard.1) && talking(heard.2), "turn {turn}, Bob with Carol: {heard:?}");
+    }
+
+    // hanging up with no call named ends the one Bob talks on; the held one stays held until he goes on with it
+    call_of(bob.command(Command::Hangup { call: None }).await);
+    until(&carol, "Carol's is over", |s| s.calls[&at_carol].state.ended()).await;
+    assert!(bob.state().calls[&first].held);
+    call_of(bob.command(Command::Resume { call: None }).await);
+    until(&alice, "Alice is talked to", |s| !s.calls[&at_alice].held_by_them).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(talking(played_in_a_second(&alice).await));
+}
+
+/// With a call held, another can be placed; that one cannot be held before its answer, nor another placed beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_is_placed_with_another_held() {
+    let net = Network::new();
+    let (alice, bob, carol, at_alice, first) = up_and_a_third(&net).await;
+    let to_carol = Command::Call { to: carol.state().me.identity, video: false };
+    assert!(matches!(bob.command(to_carol.clone()).await, Response::Error { .. }), "a call is up");
+    call_of(bob.command(Command::Hold { call: None }).await);
+    let second = call_of(bob.command(to_carol.clone()).await);
+    for refused in [Command::Hold { call: Some(second) }, Command::Resume { call: Some(first) }, Command::Resume { call: Some(second) }, to_carol, Command::Hold { call: Some(99) }] {
+        let r = bob.command(refused.clone()).await;
+        assert!(matches!(r, Response::Error { .. }), "{refused:?}: {r:?}");
+    }
+    until(&carol, "Carol's rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    call_of(carol.command(Command::Answer { call: None }).await);
+    until(&bob, "up with Carol", |s| s.calls[&second].media && s.calls[&first].held).await;
+    // answering ends the call talked on, and leaves the held one
+    let dave = app(&net, "Dave").await;
+    dave.hold_key_records(net.key_records());
+    call_of(dave.command(Command::Call { to: bob.state().me.identity, video: false }).await);
+    until(&bob, "Dave's rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    call_of(bob.command(Command::Answer { call: None }).await);
+    until(&bob, "Carol's is over", |s| s.calls[&second].state.ended()).await;
+    assert!(bob.state().calls[&first].held && !alice.state().calls[&at_alice].state.ended());
+}
+
 /// Two identities in one process share the sound, the call numbers and the one call they may be on.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_identities_in_one_process_are_on_one_call_between_them() {
