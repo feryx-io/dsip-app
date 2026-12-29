@@ -310,7 +310,7 @@ impl Audio {
 
     /// Sound call `id`, ringing here, until [`Audio::stop_ring`], or a call's [`Audio::start`]. With no call on the
     /// devices it is the chime of [`RING_HZ`] in [`RING_CADENCE_MS`], when `aloud` (a phone's system rings for it); in a
-    /// call, a soft beep in the ear ([`beep_sample`]), whoever rings, as a call waiting. It changes from one to the
+    /// call, a soft beep in the ear (`beep_sample`), whoever rings, as a call waiting. It changes from one to the
     /// other as the call ends. One at a time: a second call ringing in leaves the first's as it is.
     pub fn ring(&self, id: u64, aloud: bool) -> Result<(), String> {
         let in_call = |active: &Active| active.lock().unwrap_or_else(|e| e.into_inner()).is_some();

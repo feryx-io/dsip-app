@@ -38,7 +38,7 @@ pub struct Account {
     /// What the user calls it.
     #[serde(flatten)]
     pub label: Label,
-    /// Its identity and servers. The sound, STUN and push gateway are the install's ([`Install::settings`]).
+    /// Its identity and servers. The sound, STUN and push gateway are the install's ([`Install::each`]).
     #[serde(flatten)]
     pub settings: Settings,
 }
