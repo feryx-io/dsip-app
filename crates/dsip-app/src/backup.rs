@@ -284,6 +284,13 @@ pub fn export_identity(dir: &Path, passphrase: &str, servers: Option<&Connection
          {code}\n",
         id.meta.display_name
     );
+    if identity.starts_with("did:web:") {
+        // the code is the identity's key, and says nothing of the domain
+        file.push_str(&format!(
+            "\nThis identity is on a domain. Restored, it starts without it: move it to {identity} again, in Settings, \
+             Your own domain. What the domain serves for it stays as it is.\n"
+        ));
+    }
     if let Some(line) = seal_contacts(&contacts, &key)? {
         file.push_str(&format!(
             "\nThe names you gave {} identities, and the {} you follow, as they are today{}, sealed under the same \

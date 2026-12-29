@@ -861,6 +861,16 @@
   "@backupContactsBody": {
     "description": "In the recovery code dialog, when there are names or followed identities to keep: the code holds the identity only; the backup text holds them too, sealed under the same passphrase."
   },
+  "backupWebBody": "Your identity is on your own domain. The backup does not hold that: once restored, open Settings, Your own domain, and move it to {did} again. What the domain serves stays as it is.",
+  "@backupWebBody": {
+    "description": "In the recovery code dialog, for an identity on a domain (did:web).",
+    "placeholders": {
+      "did": {
+        "type": "String",
+        "example": "did:web:example.com"
+      }
+    }
+  },
   "backupCopyFile": "Copy with names",
   "@backupCopyFile": {
     "description": "Copies the whole backup text (the code, and the names and followed identities sealed under the same passphrase)."

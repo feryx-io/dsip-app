@@ -242,7 +242,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ],
               _Heading(s.conversationsTitle),
               if (shown.every((a) => a.messaging.conversations.isEmpty)) Padding(padding: const EdgeInsets.all(16), child: Text(s.conversationsNone)),
-              for (final (a, x) in [for (final a in shown) for (final x in a.messaging.conversations) (a, x)])
+              for (final (a, x) in _latestFirst(shown))
                 ListTile(
                   key: Key('conversation-${x.group}'),
                   selected: x.group == _open,
@@ -358,6 +358,18 @@ String _title(Strings s, ConversationView x, AppState state) {
   return x.kind == 'group'
       ? '${s.conversationGroup(x.members.length)}: ${x.members.where((m) => m != me).map(state.nameOf).join(', ')}'
       : state.nameOf(_peer(x, me) ?? x.group);
+}
+
+/// The conversations of the accounts [shown], the one with the latest message first; those with none keep their order,
+/// after the others.
+List<(AppState, ConversationView)> _latestFirst(Iterable<AppState> shown) {
+  final all = [for (final a in shown) for (final x in a.messaging.conversations) (a, x)];
+  final at = [for (var i = 0; i < all.length; i++) i]
+    ..sort((i, j) {
+      final by = (all[j].$2.lastAt ?? 0).compareTo(all[i].$2.lastAt ?? 0);
+      return by != 0 ? by : i.compareTo(j);
+    });
+  return [for (final i in at) all[i]];
 }
 
 class _Heading extends StatelessWidget {

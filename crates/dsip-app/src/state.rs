@@ -305,6 +305,9 @@ pub struct ConversationView {
     /// Messages of others not yet read, here or on another device of this identity ([`Command::Read`](crate::Command)).
     #[serde(default)]
     pub unread: usize,
+    /// When its latest message was sent, by its sender's clock and not past this device's; none with no message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at: Option<i64>,
 }
 
 /// A message.

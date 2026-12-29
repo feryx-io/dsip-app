@@ -2173,6 +2173,12 @@ abstract class Strings {
   /// **'The names you gave people, and who you follow, are not in the code. Copy the backup with names, keep that text with the code, and restore from it to bring them back.'**
   String get backupContactsBody;
 
+  /// In the recovery code dialog, for an identity on a domain (did:web).
+  ///
+  /// In en, this message translates to:
+  /// **'Your identity is on your own domain. The backup does not hold that: once restored, open Settings, Your own domain, and move it to {did} again. What the domain serves stays as it is.'**
+  String backupWebBody(String did);
+
   /// Copies the whole backup text (the code, and the names and followed identities sealed under the same passphrase).
   ///
   /// In en, this message translates to:

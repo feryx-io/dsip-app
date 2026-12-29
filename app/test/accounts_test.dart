@@ -282,6 +282,34 @@ void main() {
     expect(find.text('Message as Personal'), findsOneWidget);
   });
 
+  testWidgets('the conversation written in last is first, whichever account it is of', (tester) async {
+    await open(tester, 2);
+    Map<String, dynamic> state(int i, int? lastAt) {
+      final s = stateOf(i);
+      final c = ((s['messaging'] as Map)['conversations'] as List).first as Map<String, dynamic>;
+      c['last_at'] = lastAt;
+      // the conversations alone, so that both are on the screen
+      (s['messaging'] as Map<String, dynamic>)
+        ..['requests'] = <dynamic>[]
+        ..['introduced'] = <dynamic>[];
+      return s;
+    }
+
+    double top(String key) => tester.getTopLeft(find.byKey(Key(key), skipOffstage: false)).dy;
+    await tab(tester, 'Messages');
+    client.pushOf(firstAccount, state(0, 1790000000));
+    client.pushOf('b2', state(1, 1790000001));
+    await tester.pumpAndSettle();
+    expect(top('conversation-b2/$talk'), lessThan(top('conversation-$talk')));
+    client.pushOf(firstAccount, state(0, 1790000002));
+    await tester.pumpAndSettle();
+    expect(top('conversation-$talk'), lessThan(top('conversation-b2/$talk')));
+    // with no message yet: after those with one
+    client.pushOf(firstAccount, state(0, null));
+    await tester.pumpAndSettle();
+    expect(top('conversation-b2/$talk'), lessThan(top('conversation-$talk')));
+  });
+
   testWidgets('a request is answered as the account asked, and a new message is from the one picked', (tester) async {
     await open(tester, 2);
     await tab(tester, 'Messages');

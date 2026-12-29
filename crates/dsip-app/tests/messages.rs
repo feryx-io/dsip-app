@@ -374,6 +374,8 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     until(&bob, "unread", |s| s.messaging.conversations[0].unread == 1).await;
     assert_eq!(bob.command(Command::Read { conversation: conversation.clone(), through: None }).await, Response::Ok);
     assert_eq!(bob.state().messaging.conversations[0].unread, 0);
+    let ago = dsip_transport::now_s() - bob.state().messaging.conversations[0].last_at.expect("it has a message");
+    assert!((0..60).contains(&ago), "the latest message is from {ago} s ago");
     next(&mut a_changes, "Alice's message, read", |c| match c {
         Change::MessageStatus { conversation: x, statuses } if *x == conversation && statuses.get(&m.id).map(String::as_str) == Some("read") => Some(()),
         _ => None,

@@ -1238,6 +1238,11 @@ class StringsEn extends Strings {
       'The names you gave people, and who you follow, are not in the code. Copy the backup with names, keep that text with the code, and restore from it to bring them back.';
 
   @override
+  String backupWebBody(String did) {
+    return 'Your identity is on your own domain. The backup does not hold that: once restored, open Settings, Your own domain, and move it to $did again. What the domain serves stays as it is.';
+  }
+
+  @override
   String get backupCopyFile => 'Copy with names';
 
   @override
@@ -2991,6 +2996,11 @@ class StringsEnXa extends StringsEn {
   @override
   String get backupContactsBody =>
       '[Ţĥé ñàɱéš ýóú ĝàṽé þéóþĺé, àñđ ŵĥó ýóú ƒóĺĺóŵ, àŕé ñóţ íñ ţĥé çóđé. Çóþý ţĥé ƀàçķúþ ŵíţĥ ñàɱéš, ķééþ ţĥàţ ţéẋţ ŵíţĥ ţĥé çóđé, àñđ ŕéšţóŕé ƒŕóɱ íţ ţó ƀŕíñĝ ţĥéɱ ƀàçķ. one two three four five six seven eight n]';
+
+  @override
+  String backupWebBody(String did) {
+    return '[Ýóúŕ íđéñţíţý íš óñ ýóúŕ óŵñ đóɱàíñ. Ţĥé ƀàçķúþ đóéš ñóţ ĥóĺđ ţĥàţ: óñçé ŕéšţóŕéđ, óþéñ Šéţţíñĝš, Ýóúŕ óŵñ đóɱàíñ, àñđ ɱóṽé íţ ţó $did àĝàíñ. Ŵĥàţ ţĥé đóɱàíñ šéŕṽéš šţàýš àš íţ íš. one two three four five six seven eight nine ]';
+  }
 
   @override
   String get backupCopyFile => '[Çóþý ŵíţĥ ñàɱéš one]';

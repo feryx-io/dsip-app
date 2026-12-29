@@ -75,6 +75,16 @@ async fn an_identity_moves_to_its_own_domain_once_the_domain_serves_its_document
     let delegation: Value = serde_json::from_slice(&dsip_core::b64::decode(&moved.delegation.payload).unwrap()).unwrap();
     assert_eq!(delegation["subject"], did.as_str());
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(dir.join("did.json")).unwrap()).unwrap(), plan.document);
+
+    // a backup holds the key and not the domain, and says so: restored, the identity moves there again, and what the
+    // domain serves already is right for it
+    let backup = dsip_app::backup::export_identity(&dir, "a long passphrase", None).unwrap();
+    assert!(backup.file.contains(&format!("move it to {did} again")), "{}", backup.file);
+    let again = base.join("restored");
+    assert_eq!(dsip_app::backup::restore_identity(&again, &backup.file, "a long passphrase", "Ann").unwrap(), old);
+    let plan = web::prepare(&again, &did, "wss://relay.example.com/dsip", Some(("did:web:mbx.example.com", "wss://mbx.example.com/dsip"))).unwrap();
+    assert_eq!(web::check(&plan, Some(&ca)).await.unwrap(), Vec::<String>::new());
+    assert_eq!(web::move_to(&again, &plan).unwrap(), did);
     keyring_core::unset_default_store();
     let _ = std::fs::remove_dir_all(base);
 }

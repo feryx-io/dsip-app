@@ -400,6 +400,8 @@ fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
         .filter(|c| c.kind != "personal" && !app.hidden(&c.group))
         .map(|c| ConversationView {
             unread: engine.unread(&c.group),
+            // a sender whose clock is ahead does not keep its conversation first
+            last_at: engine.thread(&c.group).iter().filter_map(|m| m["object"]["sent_at"].as_i64()).max().map(|t| t.min(now as i64)),
             group: c.group,
             conversation: c.conversation,
             kind: c.kind,

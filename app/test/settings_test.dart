@@ -284,6 +284,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a backup of an identity on a domain says that it does not hold the domain', (tester) async {
+    client.backup = const IdentityBackup(identity: 'did:web:ann.example', code: 'DSIP1-AAAAA-BBBBB', file: 'DSIP1-AAAAA-BBBBB\n');
+    await open(tester);
+    await backUp(tester);
+    expect(find.textContaining('move it to did:web:ann.example again'), findsOneWidget);
+  });
+
   testWidgets('a backup with names to keep offers its whole text to copy: the code alone does not hold them', (tester) async {
     const file = 'DSIP identity backup\n\nDSIP1-AAAAA-BBBBB\n\nDSIPC1-CCCCC-DDDDD\n';
     client.backup = const IdentityBackup(identity: 'did:key:z6MkAnn', code: 'DSIP1-AAAAA-BBBBB', file: file);

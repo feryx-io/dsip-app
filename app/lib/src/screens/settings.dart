@@ -405,6 +405,9 @@ class _BackupDialogState extends State<BackupDialog> {
   /// The backup file's text: the code, and the names and identities followed, sealed (when there are any).
   String? _file;
 
+  /// Whose backup it is.
+  String? _identity;
+
   @override
   void dispose() {
     _passphrase.dispose();
@@ -429,6 +432,7 @@ class _BackupDialogState extends State<BackupDialog> {
         setState(() {
           _code = backup.code;
           _file = backup.file;
+          _identity = backup.identity;
         });
       }
     } catch (e) {
@@ -455,6 +459,7 @@ class _BackupDialogState extends State<BackupDialog> {
             SelectableText(code, key: const Key('code'), style: const TextStyle(fontFamily: 'monospace')),
             // the names given and the identities followed are in the file's text, sealed, not in the code
             if (withContacts) ...[const SizedBox(height: 12), Text(s.backupContactsBody)],
+            if (_identity case final String did when did.startsWith('did:web:')) ...[const SizedBox(height: 12), Text(s.backupWebBody(did))],
           ],
         ),
         actions: [

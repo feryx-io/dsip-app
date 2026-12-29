@@ -308,6 +308,7 @@ class ConversationView {
     required this.members,
     required this.pending,
     this.unread = 0,
+    this.lastAt,
   });
   final String group;
   final String conversation;
@@ -319,6 +320,9 @@ class ConversationView {
   /// Messages of others not read yet, on any of this identity's devices.
   final int unread;
 
+  /// When its latest message was sent (Unix seconds); null with no message.
+  final int? lastAt;
+
   /// It, called [group] here.
   ConversationView called(String group) => ConversationView(
     group: group,
@@ -328,6 +332,7 @@ class ConversationView {
     members: members,
     pending: pending,
     unread: unread,
+    lastAt: lastAt,
   );
 
   factory ConversationView.fromJson(Map<String, dynamic> j) => ConversationView(
@@ -338,6 +343,7 @@ class ConversationView {
     members: [for (final m in j['members'] as List) m as String],
     pending: j['pending'] as int,
     unread: j['unread'] as int? ?? 0,
+    lastAt: j['last_at'] as int?,
   );
 }
 
