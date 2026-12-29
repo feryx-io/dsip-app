@@ -79,6 +79,10 @@
   "callToHint": "did:dsip:… or did:web:…",
   "callButton": "Call",
   "callAnswer": "Answer",
+  "callEndAndAnswer": "End call & answer",
+  "@callEndAndAnswer": {"description": "Button for a call ringing in while the user is on another: that one ends, and this one is answered."},
+  "callSecond": "Answering ends the call you are on.",
+  "@callSecond": {"description": "Under the name of someone who calls while the user is on another call."},
   "callAnswerVideo": "Answer with video",
   "callDecline": "Decline",
   "callHangUp": "Hang up",
@@ -686,6 +690,7 @@
       }
     }
   },
+  "updateUnreachable": "Could not reach the update server. Check your connection and try again.",
   "updateInstall": "Update and restart",
   "updateDownload": "Download",
   "updateLater": "Later",
@@ -856,6 +861,16 @@
   "backupContactsBody": "The names you gave people, and who you follow, are not in the code. Copy the backup with names, keep that text with the code, and restore from it to bring them back.",
   "@backupContactsBody": {
     "description": "In the recovery code dialog, when there are names or followed identities to keep: the code holds the identity only; the backup text holds them too, sealed under the same passphrase."
+  },
+  "backupWebBody": "Your identity is on your own domain. The backup does not hold that: once restored, open Settings, Your own domain, and move it to {did} again. What the domain serves stays as it is.",
+  "@backupWebBody": {
+    "description": "In the recovery code dialog, for an identity on a domain (did:web).",
+    "placeholders": {
+      "did": {
+        "type": "String",
+        "example": "did:web:example.com"
+      }
+    }
   },
   "backupCopyFile": "Copy with names",
   "@backupCopyFile": {
@@ -1112,10 +1127,39 @@
       }
     }
   },
+  "voicemailOfferWhy": "{reason}.",
+  "@voicemailOfferWhy": {
+    "description": "Above the offer of a voicemail: why the call ended, one of the reason… texts, as a sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "callUnanswered": "{name}: {reason}",
+  "@callUnanswered": {
+    "description": "Said in passing when a call the user placed ended without an answer: who, and one of the reason… texts.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notAcceptedTitle": "{name} hasn't accepted you yet",
+  "@notAcceptedTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "notAcceptedBody": "They only take calls from people they have accepted. Introduce yourself, and call again once they accept.",
+  "notAcceptedWaiting": "You have introduced yourself. You can call once they accept.",
   "voicemailRecord": "Record",
   "voicemailSent": "Voicemail sent.",
-  "dayToday": "Today",
-  "@dayToday": {"description": "Heading over the calls made today in the call history."},
   "dayYesterday": "Yesterday",
   "@dayYesterday": {"description": "Heading over the calls made yesterday in the call history."},
   "callOutgoing": "Outgoing",
@@ -1147,5 +1191,81 @@
   "inviteScan": "Scan their code",
   "@inviteScan": {"description": "Button on a phone, where someone's identity is asked for: opens the camera to scan the QR code of their invitation."},
   "introduceToHint": "An identity (did:…) or an invitation link",
-  "@introduceToHint": {"description": "Helper text under the field that asks for someone's identity: it takes the identity itself or the invitation link they sent."}
+  "@introduceToHint": {"description": "Helper text under the field that asks for someone's identity: it takes the identity itself or the invitation link they sent."},
+  "accountsTitle": "Accounts",
+  "@accountsTitle": {"description": "Heading in Settings: the identities this app runs."},
+  "accountsIntro": "Use more than one identity in this app, one for work for example. All of them are online at once.",
+  "@accountsIntro": {"description": "Under the Accounts heading while there is only one."},
+  "accountsPrivacy": "Your accounts have separate keys, and your contacts are not told that they belong together. But a server that two of them use sees that both come from one internet address, and the service that wakes a phone sees one phone. Use a separate device for an account that nobody may link to the others.",
+  "@accountsPrivacy": {"description": "Under the list of accounts: what does and does not keep them apart."},
+  "accountAdd": "Add an account",
+  "@accountAdd": {"description": "Button in Settings, and the title of the page it opens: adds another identity to the app."},
+  "accountAddIntro": "Its calls, messages and contacts are kept apart from those of your other accounts, and shown in the same lists.",
+  "@accountAddIntro": {"description": "At the top of the page that adds an account."},
+  "accountLabel": "Account name",
+  "@accountLabel": {"description": "Field: what the user calls an account."},
+  "accountLabelHint": "Only you see it: Work, for example",
+  "@accountLabelHint": {"description": "Under the field for an account's name."},
+  "accountLabelNeeded": "Enter a name for the account.",
+  "@accountLabelNeeded": {"description": "The account's name was left empty."},
+  "accountUnnamed": "Account {number}",
+  "@accountUnnamed": {"description": "An account with no name of its own, by its place in the list.", "placeholders": {"number": {"type": "int"}}},
+  "accountChange": "Name and colour",
+  "@accountChange": {"description": "In an account's menu, and the title of the dialog it opens."},
+  "accountColour": "Colour",
+  "@accountColour": {"description": "Over the colours an account can have in the lists."},
+  "accountColourNumber": "Colour {number}",
+  "@accountColourNumber": {"description": "Said for one of the colours to choose from.", "placeholders": {"number": {"type": "int"}}},
+  "accountMute": "Mute",
+  "@accountMute": {"description": "Button on an account: its calls and messages make no sound and show no alert."},
+  "accountMuteHint": "No sound and no alerts for its calls and messages. They still show in the app.",
+  "@accountMuteHint": {"description": "What muting an account does."},
+  "accountMuted": "Muted",
+  "@accountMuted": {"description": "On an account that is muted."},
+  "accountRemove": "Remove",
+  "@accountRemove": {"description": "In an account's menu, and the button that does it."},
+  "accountRemoveTitle": "Remove {account}?",
+  "@accountRemoveTitle": {"description": "Title of the dialog before an account is removed from this device.", "placeholders": {"account": {"type": "String"}}},
+  "accountRemoveBody": "Its calls and messages no longer arrive on this device, and its contacts and history are no longer shown here.",
+  "@accountRemoveBody": {"description": "What is lost when an account is removed from this device."},
+  "accountRemoveBackup": "If its key is only on this device, make a backup first. Without one, the identity cannot be brought back.",
+  "@accountRemoveBackup": {"description": "Before an account is removed: its identity should be backed up."},
+  "accountRemoveElsewhere": "Its key is on another of your devices, which can add this one again.",
+  "@accountRemoveElsewhere": {"description": "Before an account is removed that this device joined from another."},
+  "accountRemoveDelete": "Delete its keys and messages from this device",
+  "@accountRemoveDelete": {"description": "Checkbox when an account is removed: its files go too."},
+  "accountRemoveKept": "Otherwise they stay in this folder, and the account can be added again from it: {folder}",
+  "@accountRemoveKept": {"description": "Under that checkbox: what happens when it is not ticked.", "placeholders": {"folder": {"type": "String"}}},
+  "accountRemoveUntouched": "Its folder is left as it is: {folder}",
+  "@accountRemoveUntouched": {"description": "When an account is removed whose folder the user made: the app does not delete it.", "placeholders": {"folder": {"type": "String"}}},
+  "accountBackUpFirst": "Back up first",
+  "@accountBackUpFirst": {"description": "Button before an account is removed: opens the backup of its identity."},
+  "accountsFull": "This app runs {max} accounts at most.",
+  "@accountsFull": {"description": "Why no account can be added.", "placeholders": {"max": {"type": "int"}}},
+  "accountsInCall": "You can add or remove an account once your call is over.",
+  "@accountsInCall": {"description": "Why no account can be added or removed now."},
+  "accountFailed": "{account} did not start: {reason}",
+  "@accountFailed": {"description": "An account that did not start, and why.", "placeholders": {"account": {"type": "String"}, "reason": {"type": "String"}}},
+  "accountFolderTaken": "This folder is already one of your accounts.",
+  "@accountFolderTaken": {"description": "An account could not be added: the identity folder is in use by another."},
+  "accountFilterAll": "All",
+  "@accountFilterAll": {"description": "The first choice of the filter at the top of the lists: every account."},
+  "accountFrom": "From",
+  "@accountFrom": {"description": "Beside the account a new call or message goes from."},
+  "accountFromChoose": "Choose an account",
+  "@accountFromChoose": {"description": "In place of an account's name until the user has picked which one calls or writes."},
+  "accountFor": "For {account}",
+  "@accountFor": {"description": "On a call coming in: which of the user's accounts is called.", "placeholders": {"account": {"type": "String"}}},
+  "callButtonAs": "Call as {account}",
+  "@callButtonAs": {"description": "The call button, with the account that calls.", "placeholders": {"account": {"type": "String"}}},
+  "messageHintAs": "Message as {account}",
+  "@messageHintAs": {"description": "In the empty message field: which account writes.", "placeholders": {"account": {"type": "String"}}},
+  "callsClearConfirmAll": "Delete the call history of all your accounts on this device?",
+  "@callsClearConfirmAll": {"description": "Before the call history is cleared, with several accounts shown."},
+  "callsClearConfirmOf": "Delete the call history of {account} on this device?",
+  "@callsClearConfirmOf": {"description": "Before the call history of one account is cleared.", "placeholders": {"account": {"type": "String"}}},
+  "settingsOfAccount": "Settings of an account",
+  "@settingsOfAccount": {"description": "Heading in Settings over what belongs to one account; the account is chosen under it."},
+  "settingsOfApp": "Settings of the app, for every account",
+  "@settingsOfApp": {"description": "Heading in Settings over what is the same for all accounts."}
 }

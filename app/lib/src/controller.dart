@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
 
 import '../l10n/app_localizations.dart';
+import 'accounts.dart';
 import 'alerts.dart';
 import 'client/client.dart';
 import 'client/models.dart';
@@ -34,7 +35,7 @@ class Controller extends ChangeNotifier {
       _system = SystemCalls(
         mobile,
         run: run,
-        calls: () => state?.calls ?? const [],
+        calls: () => calls,
         failed: (why) {
           error = why;
           notifyListeners();
@@ -145,16 +146,116 @@ class Controller extends ChangeNotifier {
   /// Why the last check or update failed.
   String? updateError;
 
+  /// It failed because the update server was not reached: [updateError] is then a detail.
+  bool updateUnreachable = false;
+
   Timer? _updateTimer;
 
-  /// Null before the app runs (first run, or starting).
-  AppState? state;
+  /// The state of each account that runs, by its id.
+  final _states = <String, AppState>{};
+
+  /// Why each account that did not start did not, by its id, while others run.
+  final failed = <String, String>{};
+
+  /// The state of the account chosen ([chosen]), or while that one does not run, of the first that does. Null before
+  /// the app runs (first run, or starting).
+  AppState? get state => _states[chosen] ?? running.firstOrNull;
+
+  /// The state of account [id], while it runs.
+  AppState? stateOf(String id) => _states[id];
+
+  /// The accounts that run, as they are now, in the settings' order.
+  List<AppState> get running => [for (final a in accounts) ?_states[a.id]];
+
+  /// The accounts the lists show: every one that runs, or the one of the [filter].
+  List<AppState> get shown => [for (final a in running) if (filter == null || a.account == filter) a];
+
+  /// The accounts of the settings, the first one first.
+  List<Account> get accounts => _accounts ??= settings == null ? const [] : accountsIn(settings!);
+  List<Account>? _accounts;
+
+  /// Whether there is more than one account: with one, nothing on the screens says so.
+  bool get several => accounts.length > 1;
+
+  Account? accountOf(String id) => accounts.where((a) => a.id == id).firstOrNull;
+  String get _first => accounts.firstOrNull?.id ?? firstAccount;
+
+  /// What account [id] is called: the label the user gave it, else its identity's name, else its place in the list.
+  String labelOf(String id) {
+    final i = accounts.indexWhere((a) => a.id == id);
+    if (i >= 0 && accounts[i].label.isNotEmpty) return accounts[i].label;
+    final name = _states[id]?.me.displayName ?? '';
+    return name.isNotEmpty ? name : strings?.accountUnnamed(i + 1) ?? '${i + 1}';
+  }
+
+  AccountChoices _choices = const AccountChoices();
+  Future<void> _choicesSaved = Future.value();
+
+  void _choose(AccountChoices choices) {
+    _choices = choices;
+    notifyListeners();
+    // one after the other: they are one file
+    _choicesSaved = _choicesSaved.then((_) => choices.save(store.dir)).catchError((Object _) {});
+  }
+
+  String? _known(String? id) => several && accountOf(id ?? '') != null ? id : null;
+
+  /// The one account the lists show, kept for the next start; null: all of them.
+  String? get filter => _known(_choices.filter);
+
+  /// List account [id]'s calls, messages and contacts alone; null: every account's. The account picked is also the one
+  /// offered for what is new, and the one the other screens are of.
+  void setFilter(String? id) =>
+      _choose(AccountChoices(filter: id, from: id ?? _choices.from, chosen: id ?? _choices.chosen));
+
+  /// The account that calls or writes to a new address: the one picked last, shown where it is used and changed there.
+  /// Null until the user has picked one that runs: none is taken for them.
+  String? get from => several ? (_states.containsKey(_choices.from) ? _known(_choices.from) : null) : _first;
+  void setFrom(String id) => _choose(AccountChoices(filter: _choices.filter, from: id, chosen: _choices.chosen));
+
+  /// The account Me, Presence and an identity's own settings are of.
+  String get chosen => _known(_choices.chosen) ?? _first;
+  void setChosen(String id) => _choose(AccountChoices(filter: _choices.filter, from: _choices.from, chosen: id));
+
+  /// Every account's calls: their ids are one set.
+  List<CallView> get calls => [for (final a in running) ...a.calls];
+
+  /// Every account's calls not ended, the latest first.
+  List<CallView> get live => calls.where((c) => !c.state.ended).toList()..sort((a, b) => b.id.compareTo(a.id));
+
+  /// The account call [id] is of.
+  AppState? ofCall(int id) => running.where((a) => a.calls.any((c) => c.id == id)).firstOrNull;
+
+  /// Whether the user is on a call other than [call], as any account: answering [call] ends it.
+  bool onAnother(CallView call) => live.any((c) => c.id != call.id && !c.ringingHere);
+
+  /// The conversation called [group] and the account it is of; null when it is no longer there.
+  (AppState, ConversationView)? conversation(String? group) {
+    for (final a in running) {
+      for (final c in a.messaging.conversations) {
+        if (c.group == group) return (a, c);
+      }
+    }
+    return null;
+  }
 
   /// Whether the app has settings to start from; null until [load] knows.
   bool? configured;
 
-  /// The settings the app runs with (`dsip-app`'s `Settings` as JSON), as saved.
-  Map<String, dynamic>? settings;
+  /// The settings the app runs with (`dsip-app`'s settings file as JSON, every account's), as saved.
+  Map<String, dynamic>? get settings => _settings;
+  set settings(Map<String, dynamic>? s) {
+    _settings = s;
+    _accounts = null;
+  }
+
+  Map<String, dynamic>? _settings;
+
+  /// The settings of the account chosen ([chosen]): its identity's folder, its servers, its choices.
+  Map<String, dynamic>? get accountSettings => accountOf(chosen)?.settings;
+
+  /// The settings file with [own] as the chosen account's.
+  Map<String, dynamic> _withOwn(Map<String, dynamic> own) => withSettings(settings!, chosen, own);
 
   /// The home screen's tab ([Tabs]): kept here, so that the app starting again (new settings) comes back to it.
   int tab = Tabs.calls;
@@ -162,9 +263,10 @@ class Controller extends ChangeNotifier {
   /// A conversation another screen asked the messages screen to open (its group id), until it does.
   String? openRequested;
 
-  /// The introduction each new contact came with, by identity: its text, and whether it was theirs (a request
-  /// accepted here) or this one's (accepted there). Shown at the top of the conversation with them, this run.
-  final Map<String, ({String text, bool theirs})> introductions = {};
+  /// The introduction each new contact came with, by the account they are a contact of and their identity: its text,
+  /// and whether it was theirs (a request accepted here) or this one's (accepted there). Shown at the top of the
+  /// conversation with them, this run.
+  final Map<(String account, String did), ({String text, bool theirs})> introductions = {};
 
   /// Go to the tab [tab].
   void showTab(int tab) {
@@ -190,7 +292,7 @@ class Controller extends ChangeNotifier {
   bool setUpAgain = false;
 
   /// Something the app was told that the user should see once: a grant arrived, this identity was removed from a
-  /// conversation (the change's JSON).
+  /// conversation (the change's JSON, with the `account` it was told).
   Map<String, dynamic>? notice;
 
   /// The messages of the conversations opened, by group id, oldest first: loaded by [openThread], then kept up by
@@ -213,6 +315,7 @@ class Controller extends ChangeNotifier {
       }
     });
     alertSettings = await AlertSettings.load(store.dir);
+    _choices = await AccountChoices.load(store.dir);
     unawaited(_checkCallScreen());
     await pictures.load();
     await alerter?.init(openAlert);
@@ -234,7 +337,33 @@ class Controller extends ChangeNotifier {
   /// Nothing happens to a connection that is up, or while the app is stopped.
   void _networkIsBack() {
     if (state == null || restarting) return;
-    unawaited(client.command({'command': 'reconnect'}).then((_) {}, onError: (_) {}));
+    for (final a in running) {
+      unawaited(client.command(_as(a.account, {'command': 'reconnect'})).then((_) {}, onError: (_) {}));
+    }
+    if (failed.isNotEmpty) unawaited(retryAccounts());
+  }
+
+  /// How long after an account did not start it is tried again, for as long as others run and it does not.
+  static Duration accountRetryEvery = const Duration(seconds: 30);
+  Timer? _accountRetry;
+
+  void _retryAccountsLater() {
+    _accountRetry?.cancel();
+    if (failed.isEmpty) return;
+    _accountRetry = Timer(accountRetryEvery, () async {
+      await retryAccounts();
+      _retryAccountsLater();
+    });
+  }
+
+  /// Try the accounts that did not start again, the others left as they are.
+  Future<void> retryAccounts() async {
+    if (restarting) return;
+    try {
+      await client.retryAccounts();
+    } catch (e) {
+      client.log('accounts: not tried again: $e');
+    }
   }
 
   /// Start the saved settings again after [startError].
@@ -275,7 +404,7 @@ class Controller extends ChangeNotifier {
     try {
       await _start(settings);
     } catch (e) {
-      if (await _movedAsideWithNothingMade(settings['identity'] as String?)) {
+      if (!several && await _movedAsideWithNothingMade(settings['identity'] as String?)) {
         // the settings name an identity that is no longer there, and nothing here can start from them: set up again
         this.settings = null;
         configured = false;
@@ -320,7 +449,16 @@ class Controller extends ChangeNotifier {
     (String, String)? restore,
     String? joinWelcome,
   }) async {
-    final dir = settings['identity'] as String;
+    await _identity(settings['identity'] as String, displayName, restore, joinWelcome);
+    await store.save(settings);
+    this.settings = settings;
+    configured = true;
+    setUpAgain = false;
+    await _start(settings);
+  }
+
+  /// Make, restore or join the identity in [dir], as [setUp] says; with nothing given, it is there already.
+  Future<void> _identity(String dir, String? displayName, (String, String)? restore, String? joinWelcome) async {
     if (joinWelcome != null) {
       await client.pairingFinish(dir, joinWelcome);
     } else if (restore != null) {
@@ -328,12 +466,83 @@ class Controller extends ChangeNotifier {
     } else if (displayName != null) {
       await client.initIdentity(dir, displayName);
     }
-    await store.save(settings);
-    this.settings = settings;
-    configured = true;
-    setUpAgain = false;
-    await _start(settings);
   }
+
+  /// Whether another account can be added now: the app starts again with it, so not while a call is up.
+  bool get canChangeAccounts => !inCall && !restarting && settings != null;
+
+  /// Add an account called [label], its identity made, restored or joined as the first run's ([setUp]), and start again
+  /// with it. The first is given its name as its label if it has none: there is something to tell it from now.
+  Future<void> addAccount({
+    required String id,
+    required String label,
+    required Map<String, dynamic> settings,
+    String? displayName,
+    (String, String)? restore,
+    String? joinWelcome,
+  }) async {
+    if (!canChangeAccounts || accounts.length >= maxAccounts) return;
+    final dir = settings['identity'] as String;
+    if (accounts.any((a) => _sameFolder(a.identity, dir))) throw StateError(strings?.accountFolderTaken ?? 'already an account');
+    await _identity(dir, displayName, restore, joinWelcome);
+    var file = this.settings!;
+    if (accounts.first.label.isEmpty) file = withLabel(file, _first, label: labelOf(_first));
+    client.log('accounts: one added');
+    await restart(withAccount(file, id, label, settings));
+  }
+
+  static bool _sameFolder(String a, String b) => Directory(a).absolute.uri.normalizePath() == Directory(b).absolute.uri.normalizePath();
+
+  /// Call account [id] [label], show it in [colour], mute it or not: at once, with nothing started again.
+  Future<void> labelAccount(String id, {String? label, int? colour, bool? muted}) async {
+    if (settings == null) return;
+    settings = withLabel(settings!, id, label: label, colour: colour, muted: muted);
+    notifyListeners();
+    await store.save(settings!);
+    final a = accountOf(id);
+    if (a == null || !_states.containsKey(id) || (label == null && muted == null)) return;
+    try {
+      await client.labelAccount(id, a.label, muted: a.muted);
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+    }
+  }
+
+  /// Whether account [id]'s identity folder is one the app made, which it may delete: any other is the user's own.
+  bool canDeleteFolder(String id) {
+    final dir = accountOf(id)?.identity ?? '';
+    return dir.isNotEmpty && dir.startsWith('${store.dir.path}${Platform.pathSeparator}');
+  }
+
+  /// Take account [id] off this device: stopped, and out of the settings. Its folder, with its keys and messages, stays
+  /// unless [delete]. The last account cannot be removed.
+  Future<void> removeAccount(String id, {bool delete = false}) async {
+    if (!canChangeAccounts || !several || accountOf(id) == null) return;
+    final dir = accountOf(id)!.identity;
+    final deletes = delete && canDeleteFolder(id);
+    // a phone: its servers are told not to wake this device for it any more
+    if (mobile != null && _states.containsKey(id)) {
+      final told = _unpushed = Completer<void>();
+      final r = await client.command(_as(id, {'command': 'push'})).catchError((Object e) => {'response': 'error'});
+      if (errorOf(r) == null) await told.future.timeout(unpushWait, onTimeout: () {});
+      _unpushed = null;
+      if (!canChangeAccounts) return;
+    }
+    client.log('accounts: one removed');
+    await restart(withoutAccount(settings!, id));
+    if (!deletes) return;
+    try {
+      await client.deleteIdentity(dir);
+    } catch (e) {
+      error = '$e';
+      notifyListeners();
+    }
+  }
+
+  /// How long the servers of an account being removed are given to take back what wakes this phone for it.
+  Duration unpushWait = const Duration(seconds: 3);
+  Completer<void>? _unpushed;
 
   /// Stop the app, save [settings], start it again with them: what changing the relay, mailbox or hints nodes takes.
   /// Calls up end. If it does not start, the state stays empty and [error] says why.
@@ -350,7 +559,9 @@ class Controller extends ChangeNotifier {
       _dropUpdates();
       await client.stop();
       client.log('restart: stopped at ${took.elapsedMilliseconds} ms');
-      state = null;
+      _states.clear();
+      failed.clear();
+      _accountRetry?.cancel();
       startError = null;
       _system?.sync(const []);
       threads.clear();
@@ -388,18 +599,29 @@ class Controller extends ChangeNotifier {
   /// Move the identity onto a domain of its own: the `did:web` of [plan] ([Client.webPrepare], checked by
   /// [Client.webCheck]), with the app stopped while it moves, and started again as it (A6d).
   Future<void> moveToWeb(Map<String, dynamic> plan) async {
-    final s = settings;
-    if (s == null) return;
+    final (s, own) = (settings, accountSettings);
+    if (s == null || own == null) return;
     await restart(s, between: () async {
-      await client.webMove(s['identity'] as String, plan);
+      await client.webMove(own['identity'] as String, plan);
     });
   }
+
+  /// Start again with [own] as the settings of the account chosen.
+  Future<void> restartAccount(Map<String, dynamic> own) => restart(_withOwn(own));
+
+  /// The sound devices: the install's, as the first account that runs has them.
+  AudioState? get audio => running.firstOrNull?.audio;
 
   /// Use the microphone [input] and the speaker [output] (device ids; null: the system's default), and keep the
   /// choice in the settings for the next start.
   Future<void> chooseAudio({String? input, String? output}) async {
-    final r = await run({'command': 'choose_audio', 'input': ?input, 'output': ?output});
+    // the devices are one for all accounts: one account chooses, the others look
+    final all = running;
+    final r = await run({'command': 'choose_audio', 'input': ?input, 'output': ?output}, account: all.firstOrNull?.account);
     if (errorOf(r) != null || settings == null) return;
+    for (final a in all.skip(1)) {
+      await run({'command': 'audio_devices'}, account: a.account);
+    }
     final s = {...settings!}
       ..remove('audio_input')
       ..remove('audio_output');
@@ -412,8 +634,11 @@ class Controller extends ChangeNotifier {
 
   /// Ring for a call ringing here or not, from now on, and keep the choice in the settings for the next start.
   Future<void> setRing(bool on) async {
-    final r = await run({'command': 'ring', 'on': on});
-    if (errorOf(r) != null || settings == null) return;
+    var wrong = false;
+    for (final a in several ? running.map((a) => a.account) : [_first]) {
+      wrong |= errorOf(await run({'command': 'ring', 'on': on}, account: a)) != null;
+    }
+    if (wrong || settings == null) return;
     settings = {...settings!, 'ring': on};
     notifyListeners();
     await store.save(settings!);
@@ -421,31 +646,31 @@ class Controller extends ChangeNotifier {
 
   /// Whether a call from anyone rings; off unless turned on: a caller this identity has not accepted, and that has
   /// not accepted it, is refused and asked to introduce itself first (DSIP §19.4).
-  bool get callsFromAnyone => settings?['calls_from_anyone'] as bool? ?? false;
+  bool get callsFromAnyone => accountSettings?['calls_from_anyone'] as bool? ?? false;
 
   /// Let anyone's call ring or not, kept in the settings: the app starts again with it (its phone is told who may
   /// call when it starts), so this is not for while a call is up.
   Future<void> setCallsFromAnyone(bool on) async {
-    final s = settings;
+    final s = accountSettings;
     if (s == null || inCall || restarting) return;
     // the switch stays where it was put while the app starts again, which takes a few seconds
-    final chosen = settings = {...s, 'calls_from_anyone': on};
+    final now = settings = _withOwn({...s, 'calls_from_anyone': on});
     client.log('setting: calls from anyone ${on ? 'on' : 'off'}');
     notifyListeners();
-    await restart(chosen);
+    await restart(now);
   }
 
   /// Whether others are told when the user has read their messages; off unless turned on (M§10.5).
-  bool get readReceipts => settings?['read_receipts'] as bool? ?? false;
+  bool get readReceipts => accountSettings?['read_receipts'] as bool? ?? false;
 
   /// Tell others what the user has read, or not, kept in the settings: the app starts again with it.
   Future<void> setReadReceipts(bool on) async {
-    final s = settings;
+    final s = accountSettings;
     if (s == null || inCall || restarting) return;
-    final chosen = settings = {...s, 'read_receipts': on};
+    final now = settings = _withOwn({...s, 'read_receipts': on});
     client.log('setting: read receipts ${on ? 'on' : 'off'}');
     notifyListeners();
-    await restart(chosen);
+    await restart(now);
   }
 
   String? _reading;
@@ -454,11 +679,11 @@ class Controller extends ChangeNotifier {
   Future<void> readShown() async {
     final group = visibleConversation;
     if (group == null || !foreground || tab != Tabs.messages || _reading == group) return;
-    if (!(state?.messaging.conversations.any((c) => c.group == group && c.unread > 0) ?? false)) return;
+    if ((conversation(group)?.$2.unread ?? 0) == 0) return;
     _reading = group;
     try {
       // not an error to show: it is read again at the next message or visit
-      await client.command({'command': 'read', 'conversation': group});
+      await client.command(_addressed({'command': 'read', 'conversation': group}, null).$2);
     } finally {
       _reading = null;
     }
@@ -467,12 +692,12 @@ class Controller extends ChangeNotifier {
   /// Settings kept from DSIP 1.0 name the mailbox by a `did:key`, which no 2.0 mailbox has: the app binds by the DID
   /// the mailbox at that address has [now] (dsip-app's `mailbox_now`), and it is saved here in the old one's place, so
   /// the next start asks nothing. A mailbox named by any other DID is left as the user wrote it.
-  void _keepMailbox(String? now) {
-    final s = settings;
+  void _keepMailbox(String account, String? now) {
+    final s = accountOf(account)?.settings;
     final mailbox = s?['mailbox'];
     if (s == null || now == null || mailbox is! Map || now.startsWith('did:key:')) return;
     if (!(mailbox['did'] as String? ?? '').startsWith('did:key:')) return;
-    settings = {...s, 'mailbox': {...mailbox, 'did': now}};
+    settings = withSettings(settings!, account, {...s, 'mailbox': {...mailbox, 'did': now}});
     unawaited(store.save(settings!));
   }
 
@@ -488,14 +713,25 @@ class Controller extends ChangeNotifier {
       }
     }
     await client.start(settings);
-    _updates = client.updates().listen((u) {
+    _updates = client.updates().listen((sent) {
+      final id = sent.account ?? _first;
+      if (sent.failed case final why?) {
+        _states.remove(id);
+        failed[id] = why;
+        _retryAccountsLater();
+        notifyListeners();
+        return;
+      }
+      // an account after the first has its conversations named with it, as the bridge names them
+      final u = sent.of(id, prefix: id == _first ? null : id);
+      if (failed.remove(id) != null && failed.isEmpty) _accountRetry?.cancel();
+      final before = _states[id];
       // what played has ended: the phone's sound goes where it goes by itself
-      if (state?.voice.playing != null && u.state.voice.playing == null) unawaited(setPlayingOn(null));
-      final before = state;
-      state = u.state;
+      if (before?.voice.playing != null && u.state.voice.playing == null) unawaited(setPlayingOn(null));
+      _states[id] = u.state;
       _alertFor(u, before);
-      _system?.sync(u.state.calls, u.state);
-      _keepMailbox(u.state.messaging.mailbox);
+      _system?.sync(calls, _callName);
+      _keepMailbox(id, u.state.messaging.mailbox);
       switch (u.kind) {
         case 'message':
           final m = MessageView.fromJson(u.change!['message'] as Map<String, dynamic>);
@@ -518,17 +754,27 @@ class Controller extends ChangeNotifier {
           for (var i = 0; i < (thread?.length ?? 0); i++) {
             if (statuses[thread![i].id] case final String status) thread[i] = thread[i].withStatus(status);
           }
+        case 'push' when u.change!['push'] == null && !(_unpushed?.isCompleted ?? true):
+          _unpushed!.complete();
         case 'granted' || 'removed':
-          notice = u.change;
-        case 'history':
-          final known = {for (final c in before?.history ?? const <CallRecord>[]) c.session};
-          for (final c in u.state.history.where((c) => !known.contains(c.session))) {
-            if (before != null && c.direction == Direction.outgoing && !c.answered) _offerVoicemail(c);
-          }
+          notice = {...u.change!, 'account': id};
+      }
+      for (final c in _newCalls(before, u.state)) {
+        if (c.direction == Direction.outgoing && !c.answered) _unanswered(id, c);
       }
       notifyListeners();
     });
   }
+
+  /// Who [call] is with, as the system's call screen says it: with several accounts, which one too.
+  String _callName(CallView call) {
+    final a = ofCall(call.id);
+    final name = a?.nameOf(call.peer, offered: call.peerName) ?? call.peerName ?? shortDid(call.peer);
+    return a == null ? name : withAccountName(name, a.account);
+  }
+
+  /// [text], with the account it is about when there are several.
+  String withAccountName(String text, String account) => several ? '$text · ${labelOf(account)}' : text;
 
   /// Keep [settings] for alerts from now on.
   Future<void> setAlerts(AlertSettings settings) async {
@@ -540,14 +786,16 @@ class Controller extends ChangeNotifier {
   /// Go where the alert with [payload] points: a conversation, the messages, the calls; or do what its button says
   /// (`answer:<call>`, `decline:<call>`: a desktop's ringing call, answered or declined from the system's alert).
   void openAlert(String payload) {
+    // what it points at is shown, whichever account the lists were of
+    if (filter != null && !payload.startsWith('link:')) setFilter(null);
     final button = RegExp(r'^(answer|decline):(\d+)$').firstMatch(payload);
     if (button != null) {
       final id = int.parse(button[2]!);
       // only a call still ringing here: the alert may have outlived it
-      if (state?.live.any((c) => c.id == id && c.ringingHere) ?? false) run({'command': button[1], 'call': id});
+      if (live.any((c) => c.id == id && c.ringingHere)) run({'command': button[1], 'call': id});
       showTab(Tabs.calls);
     } else if (payload.startsWith('conversation:')) {
-      showConversation(payload.substring('conversation:'.length));
+      showConversation(_named(payload.substring('conversation:'.length)));
     } else if (payload.startsWith('link:')) {
       openLink(payload.substring('link:'.length));
     } else {
@@ -579,10 +827,10 @@ class Controller extends ChangeNotifier {
   PlayOn? playingOn;
 
   /// Play the voice message at [path]: on a phone from its speaker, or a headset (the user may take it to the ear,
-  /// [setPlayingOn]).
-  Future<void> playVoice(String path) async {
+  /// [setPlayingOn]). It is of a conversation of [account]'s.
+  Future<void> playVoice(String path, {String? account}) async {
     await setPlayingOn(PlayOn.speaker);
-    final r = await run({'command': 'play', 'path': path});
+    final r = await run({'command': 'play', 'path': path}, account: account);
     if (errorOf(r) != null) await setPlayingOn(null);
   }
 
@@ -607,18 +855,33 @@ class Controller extends ChangeNotifier {
   /// What the recording under way is for: a conversation's group, or [VoicemailOffer.target]. Each shows it only there.
   String? recordingFor;
 
-  /// M§13.2: offer a voicemail after [call] if its outcome, its callee's mailbox and this identity's standing allow.
-  Future<void> _offerVoicemail(CallRecord call) async {
-    final r = await client.command({'command': 'voicemail_offer', 'to': call.peer, 'reason': call.reason});
-    if (r['response'] != 'voicemail' || r['offer'] != true) return;
-    _voicemailOffer = VoicemailOffer(call.peer, call.session, r['max_duration_s'] as int?);
+  /// A call placed here that ended without an answer, to say why: cleared once read. Its line on the calls tab says it
+  /// too, but only opened.
+  UnansweredCall? _unansweredCall;
+  UnansweredCall? takeUnansweredCall() {
+    final c = _unansweredCall;
+    _unansweredCall = null;
+    return c;
+  }
+
+  /// [call], placed by [account], ended without an answer. M§13.2: a voicemail is offered if its outcome, its callee's
+  /// mailbox and this identity's standing allow; else the user is told why it ended, unless they ended it.
+  Future<void> _unanswered(String account, CallRecord call) async {
+    final r = await client.command(_as(account, {'command': 'voicemail_offer', 'to': call.peer, 'reason': call.reason}));
+    if (r['response'] == 'voicemail' && r['offer'] == true) {
+      _voicemailOffer = VoicemailOffer(call.peer, call.session, r['max_duration_s'] as int?, account: account, reason: call.reason);
+    } else if (!const {'user.cancelled', 'session.cancelled', 'user.hangup'}.contains(call.reason)) {
+      _unansweredCall = (account: account, call: call);
+    } else {
+      return;
+    }
     notifyListeners();
   }
 
   /// Stop the recording and send it to [to] (a conversation or an identity): a voice message, or with [session] a
-  /// voicemail. Whether it went.
-  Future<bool> sendRecording(String to, {String purpose = 'voice-message', String? session}) async {
-    final r = await run({'command': 'stop_recording'});
+  /// voicemail; as [account]. Whether it went.
+  Future<bool> sendRecording(String to, {String purpose = 'voice-message', String? session, String? account}) async {
+    final r = await run({'command': 'stop_recording'}, account: account);
     recordingFor = null;
     if (r['response'] != 'recorded') return false;
     final sent = await run({
@@ -627,7 +890,7 @@ class Controller extends ChangeNotifier {
       'path': r['path'],
       'purpose': purpose,
       'session': ?session,
-    });
+    }, account: account);
     return sent['response'] == 'conversation';
   }
 
@@ -644,20 +907,43 @@ class Controller extends ChangeNotifier {
 
   /// Alert the user to what update [u] brought, as they asked ([alertSettings]): from the system while the app is not
   /// in front, else in the app, and not at all for a conversation they are reading.
+  /// The calls that ended between [before] and [now]. An update carries the state as it is when it is sent, not as its
+  /// change left it: a call's record is often there already with the update that says it ended, and the one that says
+  /// the history changed brings nothing new. So what is new is looked for in every update, whatever its change.
+  static Iterable<CallRecord> _newCalls(AppState? before, AppState now) {
+    if (before == null) return const [];
+    final known = {for (final c in before.history) c.session};
+    return now.history.where((c) => !known.contains(c.session));
+  }
+
   void _alertFor(Update u, AppState? before) {
     final (s, now, a) = (strings, u.state, alertSettings);
     // a ringing call's alert goes once the call stops ringing here: answered, declined, cancelled, on any screen
     final rang = _ringingAlert;
-    if (rang != null && !now.live.any((c) => c.id == rang && c.ringingHere)) {
+    if (rang != null && !live.any((c) => c.id == rang && c.ringingHere)) {
       _ringingAlert = null;
       alerter?.cancel(_ringingId);
     }
-    if (s == null || before == null || !a.enabled) return;
+    if (s == null || before == null || !a.enabled || (accountOf(now.account)?.muted ?? false)) return;
+    String say(String text) => withAccountName(text, now.account);
     void alert(int id, Alert alert) {
       if (foreground) {
         popup = alert;
       } else {
         alerter?.show(id, alert);
+      }
+    }
+
+    // new in the state, whichever change this update tells of ([_newCalls])
+    if (a.requests) {
+      final known = {for (final r in before.messaging.requests) r.id};
+      for (final r in now.messaging.requests.where((r) => !known.contains(r.id))) {
+        alert(1, Alert(say(s.alertRequest(now.names[r.from] ?? r.name ?? shortDid(r.from))), r.purpose ?? r.from, 'messages'));
+      }
+    }
+    if (a.calls) {
+      for (final c in _newCalls(before, now).where((c) => c.missed)) {
+        alert(3, Alert(say(s.alertMissed(now.nameOf(c.peer, offered: c.peerName))), shortDid(c.peer), 'calls'));
       }
     }
 
@@ -667,7 +953,7 @@ class Controller extends ChangeNotifier {
         final reading = foreground && tab == Tabs.messages && visibleConversation == m.conversation;
         if (m.mine || reading) return;
         final what = m.text ?? (m.audio ? (m.voicemail ? s.voicemail : s.voiceMessage) : s.threadNotText(m.kind));
-        final told = Alert(now.nameOf(m.from), what, 'conversation:${m.conversation}');
+        final told = Alert(say(now.nameOf(m.from)), what, 'conversation:${m.conversation}');
         final id = m.conversation.hashCode & 0x3fffffff;
         final phone = mobile;
         if (foreground || phone == null) return alert(id, told);
@@ -676,39 +962,65 @@ class Controller extends ChangeNotifier {
             .tellMessage(conversation: m.conversation, message: m.id, name: told.title, text: told.body)
             .catchError((Object _) => false)
             .then((shown) => shown ? null : alert(id, told));
-      case 'requests' when a.requests:
-        final known = {for (final r in before.messaging.requests) r.id};
-        for (final r in now.messaging.requests.where((r) => !known.contains(r.id))) {
-          alert(1, Alert(s.alertRequest(now.names[r.from] ?? r.name ?? shortDid(r.from)), r.purpose ?? r.from, 'messages'));
-        }
       // told in the app already (a notice); from the system only while the app is not in front
       case 'granted' when a.requests && !foreground:
-        alerter?.show(2, Alert(s.alertGranted(now.nameOf(u.change!['by'] as String)), s.alertGrantedBody, 'messages'));
-      case 'history' when a.calls:
-        final known = {for (final c in before.history) c.session};
-        for (final c in now.history.where((c) => c.missed && !known.contains(c.session))) {
-          alert(3, Alert(s.alertMissed(now.nameOf(c.peer, offered: c.peerName)), shortDid(c.peer), 'calls'));
-        }
+        alerter?.show(2, Alert(say(s.alertGranted(now.nameOf(u.change!['by'] as String))), s.alertGrantedBody, 'messages'));
       // a phone rings on its own call screen; a desktop's window may be behind others
       case 'call_added' when a.calls && mobile == null && !foreground:
         final c = CallView.fromJson(u.change!['call'] as Map<String, dynamic>);
         if (!c.ringingHere) return;
         _ringingAlert = c.id;
-        final who = s.alertIncoming(now.nameOf(c.peer, offered: c.peerName));
-        final buttons = [AlertAction('answer:${c.id}', s.callAnswer), AlertAction('decline:${c.id}', s.callDecline)];
+        final who = say(s.alertIncoming(now.nameOf(c.peer, offered: c.peerName)));
+        final buttons = [AlertAction('answer:${c.id}', onAnother(c) ? s.callEndAndAnswer : s.callAnswer), AlertAction('decline:${c.id}', s.callDecline)];
         alerter?.show(_ringingId, Alert(who, shortDid(c.peer), 'calls', actions: buttons, call: true));
     }
   }
 
-  /// Do [command]; on an error response, [error] says why. Returns the response.
   /// What this device is called, for the identity's list of its devices: a phone's model, a computer's name.
   Future<String> deviceName() async {
     final phone = await mobile?.deviceName().catchError((Object _) => null);
     return phone ?? Platform.localHostname;
   }
 
-  Future<Map<String, dynamic>> run(Map<String, dynamic> command) async {
-    final r = await client.command(command);
+  /// The conversation [name] as the screens name it: the first account's by its group alone.
+  String _named(String name) => name.startsWith('$_first/') ? name.substring(_first.length + 1) : name;
+
+  /// [command], for [account] when there are several: with one, a command names none.
+  Map<String, dynamic> _as(String account, Map<String, dynamic> command) => several ? {...command, 'account': account} : command;
+
+  /// Which account [command] is for, and it as the bridge takes it. The conversation it names, or the call, is one
+  /// account's; else [account]; else, for what is recorded or played, the one that does it; else the one chosen.
+  (String, Map<String, dynamic>) _addressed(Map<String, dynamic> command, String? account) {
+    if (!several) return (_first, command);
+    var of = account;
+    final c = {...command};
+    for (final key in const ['conversation', 'to']) {
+      final name = c[key];
+      if (name is! String) continue;
+      final slash = name.indexOf('/');
+      if (slash > 0 && accountOf(name.substring(0, slash)) != null) {
+        of = name.substring(0, slash);
+        c[key] = name.substring(slash + 1);
+      } else if (key == 'conversation' || conversation(name) != null) {
+        of = _first;
+      }
+    }
+    if (c['call'] case final int call) of = ofCall(call)?.account ?? of;
+    of ??= switch (c['command']) {
+      'stop_playing' => running.where((a) => a.voice.playing != null).firstOrNull?.account,
+      'stop_recording' || 'cancel_recording' => running.where((a) => a.voice.recording != null).firstOrNull?.account,
+      _ => null,
+    };
+    of ??= chosen;
+    return (of, _as(of, c));
+  }
+
+  /// Do [command], as [account] where neither a conversation nor a call it names says which account's it is; on an
+  /// error response, [error] says why. Returns the response.
+  Future<Map<String, dynamic>> run(Map<String, dynamic> command, {String? account}) async {
+    final (of, c) = _addressed(command, account);
+    var r = await client.command(c);
+    if (of != _first) r = withPrefix(r, of);
     final e = errorOf(r);
     if (e != null) {
       error = e;
@@ -753,7 +1065,7 @@ class Controller extends ChangeNotifier {
   }
 
   /// Whether a call is placed, ringing or up: no update restarts the app then.
-  bool get inCall => state?.calls.any((c) => !c.state.ended) ?? false;
+  bool get inCall => calls.any((c) => !c.state.ended);
 
   /// Look for a newer release.
   Future<void> checkForUpdate() async {
@@ -767,6 +1079,7 @@ class Controller extends ChangeNotifier {
     } catch (e) {
       updateStatus = 'failed';
       updateError = '$e';
+      updateUnreachable = e is UpdateFailure && e.unreachable;
     }
     notifyListeners();
   }
@@ -806,6 +1119,7 @@ class Controller extends ChangeNotifier {
     } catch (e) {
       updateStatus = 'failed';
       updateError = '$e';
+      updateUnreachable = e is UpdateFailure && e.unreachable;
       notifyListeners();
       // the app stopped for an install that did not start: it runs again as it was
       if (stopped && settings != null) await _startOrSay(settings!);
@@ -832,6 +1146,7 @@ class Controller extends ChangeNotifier {
   void dispose() {
     _updateTimer?.cancel();
     _startRetry?.cancel();
+    _accountRetry?.cancel();
     _lifecycle?.dispose();
     _updates?.cancel();
     _system?.dispose();
@@ -841,10 +1156,19 @@ class Controller extends ChangeNotifier {
   }
 }
 
+/// A call placed by [account] that ended without an answer ([Controller.takeUnansweredCall]).
+typedef UnansweredCall = ({String account, CallRecord call});
+
 /// A voicemail to offer ([Controller.takeVoicemailOffer]): to [peer], for the unanswered call [session], up to [maxS]
 /// seconds.
 class VoicemailOffer {
-  const VoicemailOffer(this.peer, this.session, this.maxS);
+  const VoicemailOffer(this.peer, this.session, this.maxS, {required this.account, required this.reason});
+
+  /// Why the call ended (§15).
+  final String reason;
+
+  /// The account that called.
+  final String account;
   final String peer;
   final String session;
   final int? maxS;

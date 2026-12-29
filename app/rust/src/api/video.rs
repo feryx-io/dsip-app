@@ -66,10 +66,10 @@ mod native {
 
     type Present = unsafe extern "C" fn(*mut c_void, *const u8, u32, u32);
 
-    /// The running app's tiles.
+    /// The running accounts' tiles: they share one camera and picture host.
     fn tiles() -> anyhow::Result<Tiles> {
         crate::api::app::current()
-            .and_then(|app| app.video_tiles())
+            .and_then(|all| all.running().iter().find_map(|(_, app)| app.video_tiles()))
             .ok_or_else(|| anyhow::anyhow!("no video: the app is not running, or has none"))
     }
 

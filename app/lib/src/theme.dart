@@ -44,7 +44,11 @@ class FeryxColors extends ThemeExtension<FeryxColors> {
     required this.outgoing,
     required this.onOutgoing,
     required this.onOutgoingMuted,
+    required this.accounts,
   });
+
+  /// What tells the user's accounts apart, always beside their names: none is a colour kept for presence or errors.
+  final List<Color> accounts;
 
   final Color online;
   final Color busy;
@@ -66,6 +70,9 @@ class FeryxColors extends ThemeExtension<FeryxColors> {
   @override
   FeryxColors lerp(FeryxColors? other, double t) => other == null || t < 0.5 ? this : other;
 }
+
+const _accountsDark = [Color(0xFF649CFF), Color(0xFFF472B6), Color(0xFFB794F6), Color(0xFF22D3EE), Color(0xFFD6B98C), Color(0xFF94A3B8)];
+const _accountsLight = [Color(0xFF2F6FE0), Color(0xFFDB2777), Color(0xFF7C3AED), Color(0xFF0E7490), Color(0xFF8A6A32), Color(0xFF64748B)];
 
 /// The dark scheme: the palette itself.
 final ColorScheme feryxDark = ColorScheme.fromSeed(seedColor: Feryx.electricBlue, brightness: Brightness.dark).copyWith(
@@ -118,6 +125,7 @@ ThemeData feryxTheme(Brightness brightness) {
         incoming: field,
         outgoing: dark ? Feryx.deepBlue : c.primaryContainer,
         onOutgoing: dark ? Feryx.platinum : c.onPrimaryContainer,
+        accounts: dark ? _accountsDark : _accountsLight,
         onOutgoingMuted: (dark ? Feryx.platinum : c.onPrimaryContainer).withValues(alpha: 0.8),
       ),
     ],

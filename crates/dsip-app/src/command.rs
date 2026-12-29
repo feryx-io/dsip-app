@@ -300,6 +300,12 @@ pub enum Command {
         /// Whether to ring.
         on: bool,
     },
+    /// A call coming in makes no sound here, or does again, from now on ([`Config::quiet`](crate::Config)): an account
+    /// muted.
+    Quiet {
+        /// Whether to be quiet.
+        on: bool,
+    },
     /// Look at the audio devices again (one plugged in or out); answers with [`Response::Ok`] after a
     /// [`Change::Audio`](crate::Change).
     AudioDevices,

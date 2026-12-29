@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../fake_client.dart';
+import '../two_accounts.dart';
 import 'tolerant_comparator.dart';
 
 Map<String, dynamic> _fixture(String name) =>
@@ -44,6 +45,13 @@ Map<String, dynamic> seeded() {
   return state;
 }
 
+/// Account [i]'s calls in the pictures: one rings at the second while nothing else is up (an account is added and
+/// removed only then), but on the settings' own, none.
+List<dynamic> calls(int i) => i == 1 && !quiet ? stateOf(1)['calls'] as List : <dynamic>[];
+
+/// No call at all: what the pictures of the settings need.
+bool quiet = false;
+
 void main() {
   setUpAll(() async {
     await loadFonts();
@@ -57,9 +65,14 @@ void main() {
   });
 
   late Directory dir;
-  setUp(() => dir = Directory.systemTemp.createTempSync('dsip-app-golden'));
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('dsip-app-golden');
+    quiet = false;
+  });
   tearDown(() => dir.deleteSync(recursive: true));
 
+  // those of several accounts after all the others: a letter is drawn a shade otherwise after other pictures
+  for (final several in [false, true]) {
   for (final (prefix, size) in [('', const Size(1100, 760)), ('phone-', const Size(390, 844))]) {
   for (final brightness in Brightness.values) {
     final theme = brightness.name;
@@ -71,6 +84,7 @@ void main() {
       String? tab,
       Future<void> Function(WidgetTester tester)? arrange,
       UpdateInfo? release,
+      bool two = false,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -84,11 +98,17 @@ void main() {
         };
       client.release = release;
       final controller = Controller(client, SettingsStore(dir));
-      if (tab != null) await tester.runAsync(() => SettingsStore(dir).save(_fixture('settings')['settings'] as Map<String, dynamic>));
+      if (tab != null) await tester.runAsync(() => SettingsStore(dir).save(two ? fileOf(2, '/home/alice/.local/share/dsip') : _fixture('settings')['settings'] as Map<String, dynamic>));
       await tester.pumpWidget(DsipApp(controller: controller));
       await tester.runAsync(controller.load);
       if (tab != null) {
-        client.push(seeded());
+        if (two) {
+          for (var i = 0; i < 2; i++) {
+            client.pushOf(ids[i], {...seeded(), ...stateOf(i)}..['calls'] = calls(i));
+          }
+        } else {
+          client.push(seeded());
+        }
         await tester.pumpAndSettle();
         if (release != null) await controller.checkForUpdate();
         await tester.tap(find.text(tab).last);
@@ -97,6 +117,50 @@ void main() {
       if (arrange != null) await arrange(tester);
       await tester.pumpAndSettle();
       await expectLater(find.byType(DsipApp), matchesGoldenFile('$prefix$name-$theme.png'));
+    }
+
+    if (several) {
+      // two accounts: what tells one from the other, and what is only there with several
+      final kind = '$theme${prefix.isEmpty ? '' : ', phone'}';
+      testWidgets('two accounts, calls, $kind', (tester) => shot(tester, 'two-calls', tab: 'Calls', two: true));
+
+      testWidgets('two accounts, messages, $kind', (tester) async {
+        await shot(tester, 'two-messages', tab: 'Messages', two: true, arrange: (tester) async {
+          final row = find.byKey(const Key('conversation-b2/$talk'));
+          await tester.scrollUntilVisible(row, 150, scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first);
+          await tester.pumpAndSettle();
+          // a phone shows the list or the thread: here the list
+          if (prefix.isEmpty) await tester.tap(row);
+        });
+      });
+
+      testWidgets('two accounts, contacts, $kind', (tester) => shot(tester, 'two-contacts', tab: 'Contacts', two: true));
+
+      testWidgets('two accounts, settings, $kind', (tester) {
+        quiet = true;
+        return shot(tester, 'two-settings', tab: 'Me', two: true, arrange: (t) => t.tap(find.byKey(const Key('open-settings'))));
+      });
+
+      testWidgets('two accounts, removing one, $kind', (tester) async {
+        quiet = true;
+        await shot(tester, 'two-remove', tab: 'Me', two: true, arrange: (tester) async {
+          for (final key in ['open-settings', 'account-menu-b2', 'account-remove-b2']) {
+            await tester.tap(find.byKey(Key(key)));
+            await tester.pumpAndSettle();
+          }
+        });
+      });
+
+      testWidgets('adding an account, $kind', (tester) async {
+        quiet = true;
+        await shot(tester, 'two-add', tab: 'Me', two: true, arrange: (tester) async {
+          for (final key in ['open-settings', 'account-add']) {
+            await tester.tap(find.byKey(Key(key)));
+            await tester.pumpAndSettle();
+          }
+        });
+      });
+      continue;
     }
 
     testWidgets('first run, $theme${prefix.isEmpty ? '' : ', phone'}', (tester) => shot(tester, 'first_run'));
@@ -149,6 +213,7 @@ void main() {
         ),
       );
     });
+  }
   }
   }
 }

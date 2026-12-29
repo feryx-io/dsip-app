@@ -9,6 +9,7 @@ import '../mobile/calls.dart';
 import '../mobile/platform.dart';
 import '../theme.dart';
 import '../when.dart';
+import 'accounts.dart';
 import 'address.dart';
 import 'avatar.dart';
 import 'confirm.dart';
@@ -20,9 +21,8 @@ import 'video_tile.dart';
 /// Calls: place one to an identity, answer or decline one ringing here, hang up, mute; the history below, a line a
 /// call, each opening to how it went and to call back, name or delete.
 class CallsScreen extends StatefulWidget {
-  const CallsScreen({super.key, required this.controller, required this.state});
+  const CallsScreen({super.key, required this.controller});
   final Controller controller;
-  final AppState state;
 
   @override
   State<CallsScreen> createState() => _CallsScreenState();
@@ -31,7 +31,7 @@ class CallsScreen extends StatefulWidget {
 class _CallsScreenState extends State<CallsScreen> {
   final _to = TextEditingController();
 
-  /// The call in the history whose details show (its session id), if one does.
+  /// The call in the history whose details show (its session id, as its account's), if one does.
   String? _open;
 
   @override
@@ -42,38 +42,41 @@ class _CallsScreenState extends State<CallsScreen> {
 
   /// Call who is typed in, with video when [video] (asking for the camera first on a phone).
   Future<void> _call({bool video = false}) async {
-    final to = _to.text.trim();
-    if (to.isEmpty) return;
-    final r = await placeCall(context, widget.controller, to, video: video);
+    final (to, from) = (_to.text.trim(), widget.controller.from);
+    if (to.isEmpty || from == null) return;
+    final r = await placeCall(context, widget.controller, to, video: video, account: from);
     if (r['response'] == 'call') _to.clear();
   }
 
   Future<void> _clear() async {
     final s = Strings.of(context);
-    if (!await confirm(context, s.callsClearConfirm, s.deleteAction)) return;
-    await widget.controller.run({'command': 'clear_history'});
+    final c = widget.controller;
+    final question = switch (c.filter) {
+      _ when !c.several => s.callsClearConfirm,
+      null => s.callsClearConfirmAll,
+      final one => s.callsClearConfirmOf(c.labelOf(one)),
+    };
+    final shown = [for (final a in c.shown) a.account];
+    if (!await confirm(context, question, s.deleteAction)) return;
+    for (final a in shown) {
+      await c.run({'command': 'clear_history'}, account: a);
+    }
   }
 
-  /// The time of day [c] ended, as the locale writes it.
-  String _time(BuildContext context, CallRecord c) => MaterialLocalizations.of(context).formatTimeOfDay(
-    TimeOfDay.fromDateTime(shownTime(c.endedAt)),
-    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-  );
+  /// When [c] ended, as its line says it: the time of day, after the day unless that is today.
+  String _when(BuildContext context, Strings s, CallRecord c) {
+    final l = MaterialLocalizations.of(context);
+    final at = shownTime(c.endedAt);
+    final time = l.formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+    return switch (daysAgo(c.endedAt)) {
+      0 => time,
+      1 => '${s.dayYesterday} $time',
+      _ => '${l.formatShortDate(at)} $time',
+    };
+  }
 
-  /// The day [c] ended, as the heading over that day's calls: today, yesterday, or the date.
-  String _day(BuildContext context, Strings s, CallRecord c) => switch (daysAgo(c.endedAt)) {
-    0 => s.dayToday,
-    1 => s.dayYesterday,
-    _ => MaterialLocalizations.of(context).formatMediumDate(shownTime(c.endedAt)),
-  };
-
-  /// Call [c] in a few words, under the name: which way it went, video if it was, how long, and when.
-  String _summary(BuildContext context, Strings s, CallRecord c) => [
-    c.missed ? s.callMissed : (c.direction == Direction.incoming ? s.callIncoming : s.callOutgoing),
-    if (c.video) s.callKindVideo,
-    if (c.durationS case final d?) lasted(d),
-    _time(context, c),
-  ].join(' · ');
+  /// Which way [c] went, in a word.
+  String _way(Strings s, CallRecord c) => c.missed ? s.callMissed : (c.direction == Direction.incoming ? s.callIncoming : s.callOutgoing);
 
   /// [seconds] as minutes and seconds, with hours when there are any: 2:05, 1:02:05.
   static String lasted(int seconds) {
@@ -82,50 +85,64 @@ class _CallsScreenState extends State<CallsScreen> {
     return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$ss' : '$m:$ss';
   }
 
-  /// The rest of call [c], under its line: what kind it was, how it ended, how long it lasted, and what can be done
+  /// The rest of [a]'s call [c], under its line: what kind it was, how it ended, how long it lasted, and what can be done
   /// with it.
-  Widget _details(BuildContext context, Strings s, CallRecord c) => Padding(
-    key: Key('history-details-${c.session}'),
-    // under the name, past the avatar
-    padding: const EdgeInsetsDirectional.only(start: 56, bottom: 8),
+  Widget _details(BuildContext context, Strings s, AppState a, CallRecord c) => Padding(
+    key: Key('history-details-${a.own(c.session)}'),
+    // under the name, past the arrow
+    padding: const EdgeInsetsDirectional.only(start: 28, bottom: 8),
     child: Row(
       children: [
+        Avatar(
+          controller: widget.controller,
+          did: c.peer,
+          name: a.names[c.peer] ?? c.peerName,
+          cardPicture: a.cards[c.peer]?.picture,
+        ),
+        const SizedBox(width: 12),
         Expanded(
           child: Tooltip(
             message: s.callEndedCode(c.reason),
             child: Text(
               [
+                _way(s, c),
                 c.video ? s.callKindVideo : s.callKindAudio,
-                c.missed ? s.callMissed : s.callEnded(endedReason(s, c.reason)),
                 if (c.durationS case final d?) s.callDuration(lasted(d)),
+                if (!c.missed) s.callEnded(endedReason(s, c.reason)),
               ].join(' · '),
               style: Theme.of(context).textTheme.bodySmall,
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
           ),
         ),
+        IconButton(
+          key: Key('call-back-${a.own(c.session)}'),
+          tooltip: s.callBack,
+          icon: const Icon(Icons.call_outlined),
+          onPressed: () => placeCall(context, widget.controller, c.peer, account: a.account),
+        ),
         // audio or video, whichever the call was; on a phone's width the video one is in the menu
-        if (widget.state.video && roomForVideoButton(context))
+        if (a.video && roomForVideoButton(context))
           IconButton(
-            key: Key('call-back-video-${c.session}'),
+            key: Key('call-back-video-${a.own(c.session)}'),
             tooltip: s.callBackVideo,
             icon: const Icon(Icons.videocam_outlined),
-            onPressed: () => placeCall(context, widget.controller, c.peer, video: true),
+            onPressed: () => placeCall(context, widget.controller, c.peer, video: true, account: a.account),
           ),
         PopupMenuButton<String>(
-          key: Key('history-menu-${c.session}'),
+          key: Key('history-menu-${a.own(c.session)}'),
           onSelected: (what) => switch (what) {
-            'name' => editName(context, widget.controller, widget.state, c.peer),
-            'video' => placeCall(context, widget.controller, c.peer, video: true),
+            'name' => editName(context, widget.controller, a, c.peer),
+            'video' => placeCall(context, widget.controller, c.peer, video: true, account: a.account),
             'copy' => copyAddress(context, c.peer),
-            _ => widget.controller.run({'command': 'forget_call', 'session': c.session}),
+            _ => widget.controller.run({'command': 'forget_call', 'session': c.session}, account: a.account),
           },
           itemBuilder: (context) => [
-            if (widget.state.video && !roomForVideoButton(context))
-              PopupMenuItem(key: Key('call-back-video-${c.session}'), value: 'video', child: Text(s.callBackVideo)),
-            PopupMenuItem(key: Key('name-call-${c.session}'), value: 'name', child: Text(s.nameAction)),
-            PopupMenuItem(key: Key('copy-call-${c.session}'), value: 'copy', child: Text(s.copyAddress)),
+            if (a.video && !roomForVideoButton(context))
+              PopupMenuItem(key: Key('call-back-video-${a.own(c.session)}'), value: 'video', child: Text(s.callBackVideo)),
+            PopupMenuItem(key: Key('name-call-${a.own(c.session)}'), value: 'name', child: Text(s.nameAction)),
+            PopupMenuItem(key: Key('copy-call-${a.own(c.session)}'), value: 'copy', child: Text(s.copyAddress)),
             PopupMenuItem(value: 'forget', child: Text(s.callForget)),
           ],
         ),
@@ -136,46 +153,65 @@ class _CallsScreenState extends State<CallsScreen> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final live = widget.state.live;
-    final ended = widget.state.history.reversed.toList();
+    final controller = widget.controller;
+    // a call going on shows whichever account the list is of
+    final live = controller.live;
+    final video = controller.running.any((a) => a.video);
+    final ended = [for (final a in controller.shown) for (final c in a.history.reversed) (a, c)];
+    // one account's are in order already
+    if (controller.shown.length > 1) ended.sort((a, b) => b.$2.endedAt.compareTo(a.$2.endedAt));
+    final from = controller.from;
+    final to = TextField(
+      key: const Key('call-to'),
+      controller: _to,
+      decoration: InputDecoration(labelText: s.callTo, hintText: s.callToHint),
+      onSubmitted: (_) => _call(),
+    );
+    final buttons = [
+      FilledButton.icon(
+        key: const Key('call-button'),
+        onPressed: from == null ? null : _call,
+        icon: const Icon(Icons.call_outlined),
+        label: Text(controller.several && from != null ? s.callButtonAs(controller.labelOf(from)) : s.callButton, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      // on a phone's width the address keeps its room: the camera alone says what it is
+      if (video)
+        MediaQuery.sizeOf(context).width < 600
+            ? IconButton.outlined(
+                key: const Key('video-call'),
+                tooltip: s.callVideoButton,
+                onPressed: from == null ? null : () => _call(video: true),
+                icon: const Icon(Icons.videocam_outlined),
+              )
+            : OutlinedButton.icon(
+                key: const Key('video-call'),
+                onPressed: from == null ? null : () => _call(video: true),
+                icon: const Icon(Icons.videocam_outlined),
+                label: Text(s.callVideoButton),
+              ),
+    ];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                key: const Key('call-to'),
-                controller: _to,
-                decoration: InputDecoration(labelText: s.callTo, hintText: s.callToHint),
-                onSubmitted: (_) => _call(),
-              ),
-            ),
-            const SizedBox(width: 12),
-            FilledButton.icon(onPressed: _call, icon: const Icon(Icons.call_outlined), label: Text(s.callButton)),
-            if (widget.state.video) ...[
-              const SizedBox(width: 8),
-              // on a phone's width the address keeps its room: the camera alone says what it is
-              if (MediaQuery.sizeOf(context).width < 600)
-                IconButton.outlined(
-                  key: const Key('video-call'),
-                  tooltip: s.callVideoButton,
-                  onPressed: () => _call(video: true),
-                  icon: const Icon(Icons.videocam_outlined),
-                )
-              else
-                OutlinedButton.icon(
-                  key: const Key('video-call'),
-                  onPressed: () => _call(video: true),
-                  icon: const Icon(Icons.videocam_outlined),
-                  label: Text(s.callVideoButton),
-                ),
-            ],
-          ],
-        ),
+        AccountFilter(controller: controller),
+        if (!controller.several)
+          Row(children: [Expanded(child: to), const SizedBox(width: 12), buttons.first, for (final b in buttons.skip(1)) ...[const SizedBox(width: 8), b]])
+        else ...[
+          // a new address: which account calls is picked and shown here, and said on the button
+          to,
+          const SizedBox(height: 8),
+          // on a phone the buttons are a line of their own, so that none is left alone on the next
+          if (!roomForVideoButton(context)) Align(alignment: AlignmentDirectional.centerStart, child: AccountFrom(controller: controller)),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [if (roomForVideoButton(context)) AccountFrom(controller: controller), ...buttons],
+          ),
+        ],
         const SizedBox(height: 16),
         if (live.isEmpty && ended.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(s.callsNone)),
-        for (final c in live) _LiveCall(call: c, controller: widget.controller, state: widget.state),
+        for (final c in live) _LiveCall(call: c, controller: controller, state: controller.ofCall(c.id)!),
         if (ended.isNotEmpty) ...[
           const SizedBox(height: 16),
           Row(
@@ -184,63 +220,59 @@ class _CallsScreenState extends State<CallsScreen> {
               TextButton(key: const Key('calls-clear'), onPressed: _clear, child: Text(s.callsClear)),
             ],
           ),
-          for (final (i, c) in ended.indexed) ...[
-            // the calls of one day under its name
-            if (i == 0 || daysAgo(ended[i - 1].endedAt) != daysAgo(c.endedAt))
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    _day(context, s, c),
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          for (final (a, c) in ended) ...[
+            // a call on one line: which way it went, who, and when; pressed, it opens to the rest
+            Semantics(
+              expanded: _open == a.own(c.session),
+              child: InkWell(
+                key: Key('history-${a.own(c.session)}'),
+                onTap: () => setState(() => _open = _open == a.own(c.session) ? null : a.own(c.session)),
+                child: ConstrainedBox(
+                  // a finger's height on a phone
+                  constraints: BoxConstraints(minHeight: roomForVideoButton(context) ? 36 : 48),
+                  child: Row(
+                    children: [
+                      Icon(
+                        c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
+                        size: 18,
+                        semanticLabel: _way(s, c),
+                        color: c.missed ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              a.nameOf(c.peer, offered: c.peerName),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+                            ),
+                            // a phone's line has no room for it beside the name
+                            if (controller.several && !roomForVideoButton(context)) AccountTag(controller: controller, account: a.account),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      if (controller.several && roomForVideoButton(context)) ...[
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: AccountTag(controller: controller, account: a.account),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Text(
+                        _when(context, s, c),
+                        key: Key('history-when-${a.own(c.session)}'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            // a call: who, and under the name which way it went, how long and when; pressed, it opens to the rest
-            Semantics(
-              expanded: _open == c.session,
-              child: ListTile(
-                key: Key('history-${c.session}'),
-                contentPadding: EdgeInsets.zero,
-                onTap: () => setState(() => _open = _open == c.session ? null : c.session),
-                leading: Avatar(
-                  controller: widget.controller,
-                  did: c.peer,
-                  name: widget.state.names[c.peer] ?? c.peerName,
-                  cardPicture: widget.state.cards[c.peer]?.picture,
-                ),
-                title: Text(widget.state.nameOf(c.peer, offered: c.peerName), maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Row(
-                  children: [
-                    ExcludeSemantics(
-                      child: Icon(
-                        c.missed ? Icons.call_missed : (c.direction == Direction.incoming ? Icons.call_received : Icons.call_made),
-                        size: 16,
-                        color: c.missed ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        _summary(context, s, c),
-                        key: Key('history-summary-${c.session}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
-                      ),
-                    ),
-                  ],
-                ),
-                trailing: IconButton(
-                  key: Key('call-back-${c.session}'),
-                  tooltip: s.callBack,
-                  icon: const Icon(Icons.call_outlined),
-                  onPressed: () => placeCall(context, widget.controller, c.peer),
-                ),
-              ),
             ),
-            if (_open == c.session) _details(context, s, c),
+            if (_open == a.own(c.session)) _details(context, s, a, c),
           ],
         ],
       ],
@@ -250,14 +282,13 @@ class _CallsScreenState extends State<CallsScreen> {
 
 /// The calls there are now and nothing else: what the app shows over a locked phone's lock screen.
 class LiveCalls extends StatelessWidget {
-  const LiveCalls({super.key, required this.controller, required this.state});
+  const LiveCalls({super.key, required this.controller});
   final Controller controller;
-  final AppState state;
 
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(16),
-    children: [for (final c in state.live) _LiveCall(call: c, controller: controller, state: state)],
+    children: [for (final c in controller.live) _LiveCall(call: c, controller: controller, state: controller.ofCall(c.id)!)],
   );
 }
 
@@ -265,6 +296,8 @@ class _LiveCall extends StatelessWidget {
   const _LiveCall({required this.call, required this.controller, required this.state});
   final CallView call;
   final Controller controller;
+
+  /// The state of the account it is of.
   final AppState state;
 
   String _status(Strings s) => switch (call.state.name) {
@@ -314,6 +347,15 @@ class _LiveCall extends StatelessWidget {
                 ),
               ],
             ),
+            if (controller.several) ...[
+              const SizedBox(height: 8),
+              AccountTag(
+                key: Key('call-account-${call.id}'),
+                controller: controller,
+                account: state.account,
+                text: call.direction == Direction.incoming ? s.accountFor(controller.labelOf(state.account)) : null,
+              ),
+            ],
             const SizedBox(height: 4),
             // a screen reader says a call ringing in, and each change of state, without the user moving there (A7)
             // beside it, when the media keys hold against a recording opened later (B§7.1): said only when they do
@@ -332,6 +374,8 @@ class _LiveCall extends StatelessWidget {
                   Signal(key: Key('call-via-${call.id}'), icon: Icons.hub_outlined, label: s.signalRelay, tooltip: s.callVia(via)),
               ],
             ),
+            if (call.ringingHere && controller.onAnother(call))
+              Text(s.callSecond, key: Key('waiting-${call.id}'), style: Theme.of(context).textTheme.bodySmall),
             if (call.inClear) ...[
               const SizedBox(height: 8),
               Row(
@@ -391,7 +435,7 @@ class _LiveCall extends StatelessWidget {
               runSpacing: 8,
               children: call.ringingHere
                   ? [
-                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(s.callAnswer))),
+                      keyed('Enter', FilledButton.icon(onPressed: () => act('answer'), icon: const Icon(Icons.call_outlined), label: Text(controller.onAnother(call) ? s.callEndAndAnswer : s.callAnswer))),
                       // a video call: the camera goes on only when the user says so
                       if (state.video && call.videoOffered)
                         FilledButton.tonalIcon(

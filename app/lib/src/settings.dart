@@ -14,6 +14,9 @@ class SettingsStore {
   /// Where a new identity goes.
   String get defaultIdentity => '${dir.path}${Platform.pathSeparator}identity';
 
+  /// Where the identity of a new account [id] goes.
+  String identityOf(String id) => '$defaultIdentity-$id';
+
   /// The settings saved, or null on first run.
   Future<Map<String, dynamic>?> load() async {
     if (!await _file.exists()) return null;
@@ -52,12 +55,13 @@ Future<bool> moveOldFolder(Directory dir) async {
   final settings = await store.load();
   if (settings != null) {
     String? moved(Object? p) => p is String && p.startsWith(old.path) ? dir.path + p.substring(old.path.length) : null;
-    final edited = {
-      ...settings,
+    Map<String, dynamic> follow(Map<String, dynamic> s) => {
+      ...s,
       for (final k in const ['identity', 'messaging_state', 'ca'])
-        if (moved(settings[k]) != null) k: moved(settings[k]),
+        if (moved(s[k]) != null) k: moved(s[k]),
+      if (s['accounts'] case final List others) 'accounts': [for (final a in others) follow(a as Map<String, dynamic>)],
     };
-    await store.save(edited);
+    await store.save(follow(settings));
   }
   // the old id's empty parent (Windows: %APPDATA%\com.thevoiceguy.dsip)
   try {

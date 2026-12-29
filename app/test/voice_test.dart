@@ -167,7 +167,7 @@ void main() {
     expect(client.commands.last, {'command': 'voicemail_offer', 'to': 'did:key:z6MkBob', 'reason': 'user.declined'});
     expect(find.byKey(const Key('voicemail-offer')), findsOneWidget);
     expect(find.text('did:key:z6MkBob didn\'t answer'), findsOneWidget, reason: 'Bob has no name here');
-    expect(find.text('Leave a voicemail? Up to 2:00.'), findsOneWidget);
+    expect(find.text('Declined.\nLeave a voicemail? Up to 2:00.'), findsOneWidget, reason: 'why it ended, then the offer');
 
     await tester.tap(find.byKey(const Key('voicemail-record')));
     await tester.pumpAndSettle();
@@ -224,6 +224,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.commands.last['command'], 'voicemail_offer');
     expect(find.byKey(const Key('voicemail-offer')), findsNothing);
+    await eventually(tester, () => shows(find.text('did:key:z6MkBob: Blocked')), what: 'why it ended, said');
+  });
+
+  /// The app, once a call placed to Dave has ended with [reason] and no voicemail is to be had.
+  Future<void> refused(WidgetTester tester, String reason, {List<Object> introduced = const []}) async {
+    client.answer = (cmd) => cmd['command'] == 'voicemail_offer' ? {'response': 'voicemail', 'offer': false} : {'response': 'ok'};
+    await open(tester);
+    final s = copy(state);
+    s['names'] = {'did:key:z6MkDave': 'Dave'};
+    (s['messaging'] as Map)['introduced'] = introduced;
+    s['history'] = [
+      ...s['history'] as List,
+      {'session': 'S', 'peer': 'did:key:z6MkDave', 'direction': 'outgoing', 'answered': false, 'reason': reason, 'ended_at': 1794200500},
+    ];
+    client.push(s, {'change': 'history', 'history': s['history']});
+    await eventually(tester, () => client.commands.any((c) => c['command'] == 'voicemail_offer'), what: 'the core asked');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a call refused by somebody who has not accepted the user says so, and offers to introduce them', (tester) async {
+    await refused(tester, 'policy.first-contact-required');
+    expect(find.text("Dave hasn't accepted you yet"), findsOneWidget);
+    await tester.tap(find.byKey(const Key('not-accepted-introduce')));
+    await tester.pumpAndSettle();
+    String field(int i) => tester.widget<TextField>(find.byKey(Key('field-$i'))).controller!.text;
+    expect((field(0), field(1), field(2)), ('did:key:z6MkDave', '', 'Dave'));
+    await tester.enterText(find.byKey(const Key('field-1')), 'It is me');
+    await tester.pump();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Introduce yourself')));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {'command': 'introduce', 'to': 'did:key:z6MkDave', 'purpose': 'It is me', 'name': 'Dave'});
+  });
+
+  testWidgets('a call refused at once says so, its record there with the update that ends it', (tester) async {
+    // the core sends the state as it is when it sends: "ended" already carries the history, and "history" nothing new
+    client.answer = (cmd) => cmd['command'] == 'voicemail_offer' ? {'response': 'voicemail', 'offer': false} : {'response': 'ok'};
+    await open(tester);
+    final s = copy(state);
+    s['history'] = [
+      ...s['history'] as List,
+      {'session': 'S', 'peer': 'did:key:z6MkDave', 'direction': 'outgoing', 'answered': false, 'reason': 'policy.first-contact-required',
+       'ended_at': 1794200500},
+    ];
+    client.push(s, {'change': 'call_changed', 'call': (s['calls'] as List).first});
+    client.push(s, {'change': 'history', 'history': s['history']});
+    await eventually(tester, () => shows(find.byKey(const Key('not-accepted'))), what: 'the box');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('not-accepted')), findsOneWidget);
+    expect(client.commands.where((c) => c['command'] == 'voicemail_offer').length, 1, reason: 'asked once');
+  });
+
+  testWidgets('one who was asked and has yet to answer is not asked again', (tester) async {
+    await refused(tester, 'policy.first-contact-required', introduced: [
+      {'to': 'did:key:z6MkDave', 'name': 'Dave', 'purpose': 'hi', 'sent_at': 1794200000, 'accepted': false},
+    ]);
+    expect(find.text('You have introduced yourself. You can call once they accept.'), findsOneWidget);
+    expect(find.byKey(const Key('not-accepted-introduce')), findsNothing);
+  });
+
+  testWidgets('a call the user ended before an answer says nothing', (tester) async {
+    for (final reason in ['user.cancelled', 'session.cancelled', 'user.hangup']) {
+      await refused(tester, reason);
+      expect(find.byType(SnackBar), findsNothing, reason: reason);
+      expect(find.byType(AlertDialog), findsNothing, reason: reason);
+    }
   });
 
   testWidgets('a voicemail arriving while the app is behind is told as one', (tester) async {

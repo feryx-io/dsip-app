@@ -101,6 +101,27 @@ void main() {
     expect(alerter.shown, isEmpty);
   });
 
+  testWidgets('what the app tells goes by itself, and the button of each of several works', (tester) async {
+    await open(tester);
+    await push(tester, message);
+    expect(find.byKey(const Key('alert')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('alert')), findsNothing, reason: 'it goes by itself');
+
+    await push(tester, message);
+    await push(tester, message);
+    final button = find.descendant(of: find.byType(SnackBar), matching: find.text('Open'));
+    for (var left = 1; left >= 0; left--) {
+      controller.showTab(Tabs.calls);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect((controller.tab, controller.visibleConversation), (Tabs.messages, group), reason: '$left left');
+      expect(find.byKey(const Key('alert')), findsNWidgets(left));
+    }
+  });
+
   testWidgets("a message while a phone's app is behind: the system's own notification where it has one, else the app's", (tester) async {
     final mobile = FakeMobile()..ownMessages = true;
     controller = Controller(client, SettingsStore(dir), alerter: alerter, mobile: mobile);
@@ -144,6 +165,26 @@ void main() {
     expect(reads(), hasLength(2));
   });
 
+  testWidgets('a request and a missed call already there with the update before their own are told, once', (tester) async {
+    // the core sends the state as it is when it sends, which may be ahead of the change it tells of
+    await open(tester);
+    controller.foreground = false;
+    final messaging = state['messaging'] as Map<String, dynamic>;
+    messaging['requests'] = [
+      ...messaging['requests'] as List,
+      {'id': '01M6EKRTVG3C55DFMQ401G3MB1', 'from': 'did:key:z6MkErin', 'name': 'Erin', 'purpose': 'about the band'},
+    ];
+    state['history'] = [
+      ...state['history'] as List,
+      {'session': 'S-missed', 'peer': 'did:key:z6MkErin', 'peer_name': 'Erin', 'direction': 'incoming', 'answered': false,
+       'reason': 'user.cancelled', 'ended_at': 1794200300},
+    ];
+    await push(tester, {'change': 'call_changed', 'call': (state['calls'] as List).first});
+    await push(tester, {'change': 'requests', 'requests': messaging['requests']});
+    await push(tester, {'change': 'history', 'history': state['history']});
+    expect(alerter.shown.map((x) => x.$2.title), ['Erin asks to message you', 'Missed call from Erin']);
+  });
+
   testWidgets('a request, a missed call, and a call ringing while a desktop app is behind', (tester) async {
     await open(tester);
     controller.foreground = false;
@@ -181,7 +222,7 @@ void main() {
     await push(tester, {'change': 'call_added', 'call': ringing});
     final (id, a) = alerter.shown.last;
     expect(a.call, isTrue);
-    expect([for (final b in a.actions) (b.id, b.label)], [('answer:3', 'Answer'), ('decline:3', 'Decline')]);
+    expect([for (final b in a.actions) (b.id, b.label)], [('answer:3', 'End call & answer'), ('decline:3', 'Decline')]);
 
     alerter.opened!('answer:3');
     await tester.pumpAndSettle();
@@ -211,7 +252,9 @@ void main() {
 
     await tester.tap(find.text('Contacts'));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.text('Bob is calling')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.textContaining('Bob is calling')), findsOneWidget);
+    // the fixture's user is on another call, which answering ends
+    expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.text('End call & answer')), findsOneWidget);
     await tester.tap(find.byKey(const Key('incoming-decline')));
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'decline', 'call': 3});

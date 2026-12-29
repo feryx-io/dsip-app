@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
 import '../theme.dart';
+import 'accounts.dart';
 import 'form_dialog.dart';
 import 'name_dialog.dart';
 
@@ -25,9 +26,9 @@ class PresenceScreen extends StatelessWidget {
     final s = Strings.of(context);
     final v = await showDialog<List<String>>(
       context: context,
-      builder: (_) => FormDialog(title: s.presenceFollow, fields: [s.introduceTo], hints: [s.presenceFollowHint]),
+      builder: (_) => FormDialog(title: s.presenceFollow, fields: [s.introduceTo], hints: [s.presenceFollowHint], accounts: controller, account: state.account),
     );
-    if (v != null) await controller.run({'command': 'watch_presence', 'identity': v[0]});
+    if (v != null) await controller.run({'command': 'watch_presence', 'identity': v[0]}, account: state.account);
   }
 
   Future<void> _stopSharing(BuildContext context, String identity) async {
@@ -44,7 +45,7 @@ class PresenceScreen extends StatelessWidget {
       ),
     );
     if (yes != true) return;
-    final r = await controller.run({'command': 'revoke_grants', 'identity': identity});
+    final r = await controller.run({'command': 'revoke_grants', 'identity': identity}, account: state.account);
     if (r['response'] == 'revoked' && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(s.presenceRevoked(r['count'] as int, state.nameOf(identity)))));
@@ -54,7 +55,7 @@ class PresenceScreen extends StatelessWidget {
   /// Give back what "stop sharing" withdrew: no one introduces themselves again.
   Future<void> _shareAgain(BuildContext context, String identity) async {
     final s = Strings.of(context);
-    final r = await controller.run({'command': 'share_again', 'identity': identity});
+    final r = await controller.run({'command': 'share_again', 'identity': identity}, account: state.account);
     if (!context.mounted) return;
     final who = state.nameOf(identity);
     ScaffoldMessenger.of(context)
@@ -68,20 +69,23 @@ class PresenceScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final p = state.presence;
+    final account = state.account;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        AccountChooser(controller: controller),
         Text(s.presenceMine, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
           child: DropdownMenu<String>(
-            key: const Key('my-presence'),
+            // another account's presence is another menu
+            key: Key(state.own('my-presence')),
             initialSelection: p.mine ?? automatic,
             width: 280,
             onSelected: (v) {
               final state = v == automatic ? null : v;
-              if (v != null && state != p.mine) controller.run({'command': 'set_presence', 'state': ?state});
+              if (v != null && state != p.mine) controller.run({'command': 'set_presence', 'state': ?state}, account: account);
             },
             dropdownMenuEntries: [
               for (final v in presenceStates)
@@ -120,7 +124,7 @@ class PresenceScreen extends StatelessWidget {
             trailing: PopupMenuButton<String>(
               tooltip: s.presenceMore,
               onSelected: (v) => switch (v) {
-                'unwatch' => controller.run({'command': 'unwatch_presence', 'identity': f.identity}),
+                'unwatch' => controller.run({'command': 'unwatch_presence', 'identity': f.identity}, account: account),
                 'name' => editName(context, controller, state, f.identity),
                 'again' => _shareAgain(context, f.identity),
                 _ => _stopSharing(context, f.identity),

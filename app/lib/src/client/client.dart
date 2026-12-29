@@ -92,14 +92,25 @@ abstract class Client {
   /// Start the app from [settings] (`dsip-app`'s `Settings` as JSON).
   Future<void> start(Map<String, dynamic> settings);
 
-  /// Do [command] (`{"command": "call", "to": …}`); the response (`{"response": "ok"}`, `{"response": "error",
+  /// Do [command] (`{"command": "call", "to": …}`), as the account its `account` names (none: the first); the response (`{"response": "ok"}`, `{"response": "error",
   /// "message": …}`, …).
   Future<Map<String, dynamic>> command(Map<String, dynamic> command);
 
-  /// The state now, then after every change, until the app stops.
+  /// Each account's state now, then after every change, until the app stops; and each account that did not start.
   Stream<Update> updates();
 
   Future<void> stop();
+
+  /// Try again the accounts that did not start; [updates] says how it went. The others are not touched.
+  Future<void> retryAccounts();
+
+  /// The running account [id] is called [label] from now on, and is [muted] or not: what the system shows of its calls
+  /// and messages, and whether they make a sound.
+  Future<void> labelAccount(String id, String label, {required bool muted});
+
+  /// Delete the identity in [dir] from this device: its keys and everything in the folder. Only once its account is
+  /// stopped.
+  Future<void> deleteIdentity(String dir);
 
   /// One line for the app's log ([readLog]): what the screens did, beside what the core did.
   void log(String line);
@@ -107,7 +118,7 @@ abstract class Client {
   /// This copy's version.
   String appVersion();
 
-  /// The latest release when it is newer than this copy; null when this is the latest.
+  /// The latest release when it is newer than this copy; null when this is the latest. Throws an [UpdateFailure].
   Future<UpdateInfo?> checkForUpdate();
 
   /// Fetch the release [checkForUpdate] found, checked against its signed manifest.
@@ -115,6 +126,26 @@ abstract class Client {
 
   /// Install the release fetched once this process has gone, and start the app again: the caller quits right after.
   Future<void> installUpdate();
+}
+
+/// Why a check for a newer release, or fetching it, failed.
+class UpdateFailure implements Exception {
+  const UpdateFailure(this.reason, {this.unreachable = false});
+
+  /// What the updater says of a failure. A server it never reached is marked in the text (`rust/src/api/update.rs`).
+  factory UpdateFailure.told(String text) => text.startsWith(_unreachable)
+      ? UpdateFailure(text.substring(_unreachable.length), unreachable: true)
+      : UpdateFailure(text);
+
+  static const _unreachable = 'unreachable: ';
+
+  final String reason;
+
+  /// The update server was not reached, after several attempts: a matter of the connection.
+  final bool unreachable;
+
+  @override
+  String toString() => reason;
 }
 
 /// A welcome code the new device received over the local network: the code, and the identity it is from.

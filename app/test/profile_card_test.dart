@@ -243,7 +243,9 @@ void main() {
       expect(shown(row), theirs.path);
       expect(mark(row), findsOneWidget);
     }
-    final before = find.byWidgetPredicate((w) => w.key.toString().contains('history-') && w is ListTile);
+    await tester.tap(find.byKey(const Key('history-01M6BTTMQ9QMKY9SYTY8415VZ0')));
+    await tester.pumpAndSettle();
+    final before = find.byWidgetPredicate((w) => w.key.toString().contains('history-details-'));
     expect(shown(before), theirs.path);
     expect(mark(before), findsOneWidget);
 

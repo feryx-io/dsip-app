@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../card_picture.dart';
 import '../client/models.dart';
 import '../controller.dart';
+import 'accounts.dart';
 import 'address.dart';
 import 'avatar.dart';
 import 'invite.dart';
@@ -36,7 +37,7 @@ class MeScreen extends StatelessWidget {
     }
     final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}dsip-card-picture-$pid.jpg');
     await file.writeAsBytes(small);
-    await controller.run({'command': 'set_picture', 'path': file.path});
+    await controller.run({'command': 'set_picture', 'path': file.path}, account: state.account);
     if (await file.exists()) await file.delete();
   }
 
@@ -62,6 +63,7 @@ class MeScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        AccountChooser(controller: controller),
         Text(state.me.displayName, style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         ListTile(
@@ -118,7 +120,7 @@ class MeScreen extends StatelessWidget {
                 if (p.picture != null)
                   TextButton(
                     key: const Key('card-picture-remove'),
-                    onPressed: () => controller.run({'command': 'set_picture'}),
+                    onPressed: () => controller.run({'command': 'set_picture'}, account: state.account),
                     child: Text(s.contactPictureRemove),
                   ),
               ],
@@ -129,14 +131,14 @@ class MeScreen extends StatelessWidget {
             title: Text(s.cardWithIntroductions),
             subtitle: Text(s.cardWithIntroductionsHint),
             value: p.withIntroductions,
-            onChanged: (on) => controller.run({'command': 'share_profile', 'introductions': on}),
+            onChanged: (on) => controller.run({'command': 'share_profile', 'introductions': on}, account: state.account),
           ),
           SwitchListTile(
             key: const Key('card-with-grants'),
             title: Text(s.cardWithGrants),
             subtitle: Text(s.cardWithGrantsHint),
             value: p.withGrants,
-            onChanged: (on) => controller.run({'command': 'share_profile', 'grants': on}),
+            onChanged: (on) => controller.run({'command': 'share_profile', 'grants': on}, account: state.account),
           ),
         ],
       ],

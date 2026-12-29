@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
 import '../mobile/platform.dart' show PlayOn;
+import 'reasons.dart';
 
 /// Voice messages and voicemail: a recording's length as `m:ss`.
 String clock(int ms) {
@@ -44,7 +45,7 @@ class VoiceNote extends StatelessWidget {
           icon: Icon(playing ? Icons.stop : (message.voicemail ? Icons.voicemail : Icons.play_arrow)),
           onPressed: path == null
               ? null
-              : () => playing ? controller.run({'command': 'stop_playing'}) : controller.playVoice(path),
+              : () => playing ? controller.run({'command': 'stop_playing'}) : controller.playVoice(path, account: controller.conversation(message.conversation)?.$1.account),
         ),
         // on a phone: the speaker or the ear; with a headset there is nothing to choose
         if (playing && (controller.playingOn == PlayOn.speaker || controller.playingOn == PlayOn.earpiece))
@@ -142,20 +143,20 @@ class _VoicemailDialogState extends State<VoicemailDialog> {
   @override
   void dispose() {
     // closed without sending: nothing is left behind
-    if (_started && !_sending) c.run({'command': 'cancel_recording'});
+    if (_started && !_sending) c.run({'command': 'cancel_recording'}, account: widget.offer.account);
     c.recordingFor = null;
     super.dispose();
   }
 
   Future<void> _record() async {
     c.recordingFor = VoicemailOffer.target;
-    final r = await c.run({'command': 'record', 'max_s': widget.offer.maxS});
+    final r = await c.run({'command': 'record', 'max_s': widget.offer.maxS}, account: widget.offer.account);
     if (mounted && r['response'] == 'ok') setState(() => _started = true);
   }
 
   Future<void> _send() async {
     setState(() => _sending = true);
-    final ok = await c.sendRecording(widget.offer.peer, purpose: 'voicemail', session: widget.offer.session);
+    final ok = await c.sendRecording(widget.offer.peer, purpose: 'voicemail', session: widget.offer.session, account: widget.offer.account);
     if (!mounted) return;
     Navigator.pop(context);
     if (ok) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Strings.of(context).voicemailSent)));
@@ -168,17 +169,18 @@ class _VoicemailDialogState extends State<VoicemailDialog> {
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
-        final recording = c.state?.voice.recording;
+        final state = c.stateOf(o.account);
+        final recording = state?.voice.recording;
         return AlertDialog(
           key: const Key('voicemail-offer'),
-          title: Text(s.voicemailOfferTitle(c.state?.nameOf(o.peer) ?? shortDid(o.peer))),
+          title: Text(s.voicemailOfferTitle(state?.nameOf(o.peer) ?? shortDid(o.peer))),
           content: _started && recording != null
               ? RecorderBar(
                   recording: recording,
                   onSend: _sending ? () {} : _send,
                   onDrop: () => Navigator.pop(context),
                 )
-              : Text(s.voicemailOfferBody(clock((o.maxS ?? 180) * 1000))),
+              : Text('${s.voicemailOfferWhy(endedReason(s, o.reason))}\n${s.voicemailOfferBody(clock((o.maxS ?? 180) * 1000))}'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
             if (!_started)

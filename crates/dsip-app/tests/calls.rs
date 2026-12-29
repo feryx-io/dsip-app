@@ -227,6 +227,13 @@ async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
     until(&alice, "ringing at Bob once more", |s| s.calls[&id].state == CallState::Ringing).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(bob.tone_heard().unwrap().0 > stopped, "it rings again once turned on");
+    // muted: no sound either, ring or beep, whatever the ring is set to; the call shows
+    assert!(matches!(bob.command(Command::Quiet { on: true }).await, Response::Ok));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let muted = bob.tone_heard().unwrap().0;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(bob.tone_heard().unwrap().0, muted, "a muted account's call makes no sound");
+    assert!(bob.state().calls.values().any(|c| c.state == CallState::Ringing), "it rings on, unheard");
     assert_eq!(serde_json::to_string(&Command::Ring { on: false }).unwrap(), r#"{"command":"ring","on":false}"#);
     // the network is back, said to an app whose connections are up: nothing to do, and it says so
     assert!(matches!(bob.command(Command::Reconnect).await, Response::Ok));
@@ -272,6 +279,20 @@ async fn ended_calls_are_kept_in_the_history_across_restarts_until_deleted() {
     assert!(h.iter().all(|c| c.peer == bob_did && c.direction == Direction::Outgoing && !c.answered && c.reason.starts_with("user.")), "{h:?}");
     assert!(bob.state().history.iter().all(|c| c.direction == Direction::Incoming && c.peer_name.as_deref() == Some("Alice")));
     assert_ne!(h[0].session, h[1].session);
+
+    // one that was answered keeps how long it was up, at both ends
+    let id = call_of(alice.command(Command::Call { to: bob_did.clone(), video: false }).await);
+    until(&bob, "Bob's call rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    call_of(bob.command(Command::Answer { call: None }).await);
+    until(&alice, "answered at Alice", |s| matches!(s.calls[&id].state, CallState::Answered { .. })).await;
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    call_of(alice.command(Command::Hangup { call: None }).await);
+    for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
+        until(a, "three calls in the history", |s| s.history.len() == 3).await;
+        let last = a.state().history[2].clone();
+        assert!(last.answered && matches!(last.duration_s, Some(2..=4)), "{who}: {last:?}");
+    }
+    assert_eq!(alice.command(Command::ForgetCall { session: alice.state().history[2].session.clone() }).await, Response::Ok);
 
     // one deleted; the other is there after a restart; then none
     assert_eq!(alice.command(Command::ForgetCall { session: h[0].session.clone() }).await, Response::Ok);
@@ -410,6 +431,11 @@ async fn answering_a_second_call_ends_the_first() {
     let second = call_of(carol.command(Command::Call { to: bobs, video: false }).await);
     until(&bob, "the second rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
     assert!(!alice.state().calls[&first].state.ended(), "a call only ringing ends nothing");
+    // it beeps in Bob's ear, beside the call he is on: a second stream to his speaker, as many frames again
+    let frames = bob.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let played = bob.tone_heard().unwrap().0 - frames;
+    assert!((80..=125).contains(&played), "{played} frames in a second: 50 are the call's, 50 the beep's");
     call_of(bob.command(Command::Answer { call: None }).await);
     until(&carol, "the second is up", |s| s.calls.get(&second).is_some_and(|c| c.media)).await;
     let heard = |a: &App, id: u64| a.state().calls.get(&id).and_then(|c| c.sound.as_ref().map(|n| n.heard)).unwrap_or(0);
@@ -432,4 +458,67 @@ async fn answering_a_second_call_ends_the_first() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     eprintln!("free to call {} ms after hanging up", began.elapsed().as_millis());
+}
+
+/// Two identities in one process share the sound, the call numbers and the one call they may be on.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_identities_in_one_process_are_on_one_call_between_them() {
+    let net = Network::new();
+    let devices = dsip_app::Devices::open(Some(HostKind::Tone), None, &(None, None)).expect("the tone host");
+    let with = |name: &str| {
+        let mut cfg = Config::new(net.identity(name), net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = Some(HostKind::Tone);
+        cfg.devices = Some(devices.clone());
+        App::start(cfg)
+    };
+    let (home, work) = (with("Home").await.expect("home starts"), with("Work").await.expect("work starts"));
+    let (alice, carol) = (app(&net, "Alice").await, app(&net, "Carol").await);
+    for a in [&alice, &carol, &work] {
+        a.hold_key_records(net.key_records());
+    }
+    let first = call_of(alice.command(Command::Call { to: home.state().me.identity, video: false }).await);
+    until(&home, "home rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    assert!(work.state().calls.is_empty(), "a call to one identity showed at the other");
+    let at_home = call_of(home.command(Command::Answer { call: None }).await);
+    until(&alice, "home's call is up", |s| s.calls[&first].media).await;
+    let refused = work.command(Command::Call { to: carol.state().me.identity, video: false }).await;
+    assert!(matches!(refused, Response::Error { .. }), "work called while home is on a call: {refused:?}");
+
+    let second = call_of(carol.command(Command::Call { to: work.state().me.identity, video: false }).await);
+    until(&work, "work rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    let at_work = call_of(work.command(Command::Answer { call: None }).await);
+    assert_ne!(at_home, at_work, "two calls of one process have one number");
+    until(&carol, "work's call is up", |s| s.calls[&second].media).await;
+    until(&alice, "home's call is over", |s| s.calls.get(&first).is_none_or(|c| c.state.ended())).await;
+
+    // one identity stopped, the other goes on with its call and its sound
+    home.stop().await;
+    let heard = carol.tone_heard().unwrap().0;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(carol.tone_heard().unwrap().0 > heard + 20, "work's call lost its sound when home stopped");
+}
+
+/// An account that cannot start stops no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_account_that_does_not_start_leaves_the_others_running() {
+    let net = Network::new();
+    let devices = dsip_app::Devices::open(Some(HostKind::Tone), None, &(None, None)).expect("the tone host");
+    let cfg = |name: &str| {
+        let mut cfg = Config::new(net.identity(name), net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = Some(HostKind::Tone);
+        cfg
+    };
+    let label = |id: &str| dsip_app::accounts::Label { id: id.into(), ..Default::default() };
+    let all = dsip_app::accounts::Accounts::start(devices, vec![
+        (label("a"), Ok(cfg("Home"))),
+        (label("b"), Err(dsip_app::Error::Keys("gone".into()))),
+        (label("c"), Ok(cfg("Work"))),
+    ])
+    .await;
+    assert_eq!(all.running().iter().map(|(l, _)| l.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    assert_eq!(all.failed().iter().map(|(l, _)| l.id.as_str()).collect::<Vec<_>>(), ["b"]);
+    assert_ne!(all.get("a").unwrap().state().me.identity, all.get("c").unwrap().state().me.identity);
+    all.stop().await;
 }

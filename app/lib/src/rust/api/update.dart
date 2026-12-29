@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `private_folder`, `updater`
+// These functions are ignored because they are not marked as `pub`: `causes`, `private_folder`, `reaching`, `updater`
 
 /// This copy's version (the release's: the `dsip-app` crate's).
 String appVersion() => RustLib.instance.api.crateApiUpdateAppVersion();

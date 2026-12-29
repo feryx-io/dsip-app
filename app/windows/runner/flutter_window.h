@@ -37,6 +37,10 @@ class FlutterWindow : public Win32Window {
   // The app in the notification area: closing the window hides it there
   // (tray.cpp).
   std::unique_ptr<Tray> tray_;
+
+  // Whether the window has been put where it was left: from then on, where it
+  // is moved to is kept.
+  bool placed_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

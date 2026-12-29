@@ -1,9 +1,11 @@
-//! The running app, one per process: started from [`dsip_app::Settings`], driven by [`dsip_app::Command`]s, watched
-//! through [`updates`]. Every value crosses as JSON, as on the control socket.
+//! The running accounts, one set per process: started from the settings file ([`dsip_app::accounts::Install`]), driven
+//! by [`dsip_app::Command`]s, watched through [`updates`]. Every value crosses as JSON, as on the control socket, with
+//! the account it is of beside it.
 
 use std::sync::{Mutex, OnceLock};
 
-use dsip_app::{App, Command, Response, Settings};
+use dsip_app::accounts::{Accounts, Install};
+use dsip_app::{App, Command, Response};
 
 use crate::frb_generated::StreamSink;
 
@@ -13,12 +15,12 @@ pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("dsip-app").build().expect("a runtime"))
 }
 
-pub(crate) fn running() -> &'static Mutex<Option<App>> {
-    static APP: Mutex<Option<App>> = Mutex::new(None);
-    &APP
+pub(crate) fn running() -> &'static Mutex<Option<Accounts>> {
+    static ACCOUNTS: Mutex<Option<Accounts>> = Mutex::new(None);
+    &ACCOUNTS
 }
 
-pub(crate) fn current() -> Option<App> {
+pub(crate) fn current() -> Option<Accounts> {
     running().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -287,11 +289,26 @@ pub fn system_audio() -> anyhow::Result<String> {
     Ok(serde_json::to_string(&audio.view())?)
 }
 
-/// Start the app from `settings` ([`dsip_app::Settings`] as JSON): the identity bound to its relay, its mailbox when
-/// it has one. One running already is left running: on a phone, a push may have started it before the screen did
-/// (`system.rs`).
+/// Delete the identity in `dir` from this device: its keys, its messages and everything else in the folder. Only once
+/// its account is stopped.
+pub fn delete_identity(dir: String) -> anyhow::Result<()> {
+    dsip_app::keys::use_system_store();
+    Ok(dsip_app::keys::delete_identity(std::path::Path::new(&dir))?)
+}
+
+/// What the user calls account `account` and whether it is muted, changed while it runs: the system's call screen and
+/// notifications say the new name, and a muted account makes no sound and shows no notification.
+pub async fn label_account(account: String, label: String, muted: bool) -> anyhow::Result<()> {
+    let all = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    crate::system::label(&all, dsip_app::accounts::Label { id: account, label, colour: 0, muted }).await
+}
+
+/// Start every account of `settings` (the settings file, [`dsip_app::accounts::Install`] as JSON): each identity bound to
+/// its relay, and to its mailbox when it has one. An error only when none starts; one that does not is said by
+/// [`updates`]. Accounts running already are left running: on a phone, a push may have started them before the screen
+/// did (`system.rs`).
 pub async fn start(settings: String) -> anyhow::Result<()> {
-    let settings: Settings = serde_json::from_str(&settings)?;
+    let settings = Install::parse(&settings)?;
     // the log says when a start began, and how it ended: what is asked for when the app "did not start"
     tracing::info!("starting");
     let began = std::time::Instant::now();
@@ -308,17 +325,35 @@ pub async fn start(settings: String) -> anyhow::Result<()> {
     started
 }
 
-/// Do `command` ([`dsip_app::Command`] as JSON); the [`dsip_app::Response`] as JSON.
+/// Do `command` ([`dsip_app::Command`] as JSON), as the account its `account` names (none: the first); the
+/// [`dsip_app::Response`] as JSON.
 pub async fn command(command: String) -> String {
-    let response = match (current(), serde_json::from_str::<Command>(&command)) {
+    let response = match (current(), read_command(&command)) {
         (None, _) => Response::error("the app is not running"),
         (_, Err(e)) => Response::error(format!("not a command: {e}")),
-        (Some(app), Ok(cmd)) => match runtime().spawn(async move { app.command(cmd).await }).await {
-            Ok(r) => r,
-            Err(e) => Response::error(e.to_string()),
+        (Some(all), Ok((account, cmd))) => match app_of(&all, account.as_deref()) {
+            None => Response::error("this account is not running"),
+            Some(app) => match runtime().spawn(async move { app.command(cmd).await }).await {
+                Ok(r) => r,
+                Err(e) => Response::error(e.to_string()),
+            },
         },
     };
     serde_json::to_string(&response).unwrap_or_default()
+}
+
+/// The account a command from Dart is for, and the command.
+fn read_command(json: &str) -> serde_json::Result<(Option<String>, Command)> {
+    #[derive(serde::Deserialize)]
+    struct For {
+        #[serde(default)]
+        account: Option<String>,
+    }
+    Ok((serde_json::from_str::<For>(json)?.account, serde_json::from_str(json)?))
+}
+
+fn app_of(all: &Accounts, account: Option<&str>) -> Option<App> {
+    account.map_or_else(|| all.first(), |id| all.get(id)).cloned()
 }
 
 /// One line from Dart for the app's log: what the screens did (a setting changed, the app asked to stop), which the
@@ -329,15 +364,32 @@ pub fn log_line(line: String) {
     tracing::info!("app: {line}");
 }
 
-/// Every change, until the app stops: one JSON object per change, `{"state": …, "change": …}`, the whole
-/// [`dsip_app::State`] after the [`dsip_app::Change`] (so Dart never applies a change itself), the first with no
-/// change.
+/// Every change, until the accounts stop: one JSON object per change, `{"account": …, "state": …, "change": …}`, the
+/// account's id and its whole [`dsip_app::State`] after the [`dsip_app::Change`] (so Dart never applies a change
+/// itself), each account's first with no change. An account that did not start: `{"account": …, "failed": why}`.
 pub fn updates(sink: StreamSink<String>) -> anyhow::Result<()> {
-    let app = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    let all = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    let sink = std::sync::Arc::new(sink);
+    // kept for an account that starts later; the stream ends when [`stop`] and the last account's task let go of it
+    *SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink.clone());
+    for (label, why) in all.failed() {
+        let _ = sink.add(serde_json::json!({"account": label.id, "failed": why}).to_string());
+    }
+    for (label, app) in all.running() {
+        send_updates(label.id.clone(), app.clone(), sink.clone());
+    }
+    Ok(())
+}
+
+/// Where [`updates`] go, while someone listens.
+static SINK: Mutex<Option<std::sync::Arc<StreamSink<String>>>> = Mutex::new(None);
+
+/// Send every change of account `id` until it stops.
+fn send_updates(id: String, app: App, sink: std::sync::Arc<StreamSink<String>>) {
     runtime().spawn(async move {
         let mut changes = app.subscribe();
         let send = |change: Option<&dsip_app::Change>| {
-            let update = serde_json::json!({"state": app.state(), "change": change});
+            let update = serde_json::json!({"account": id, "state": app.state(), "change": change});
             sink.add(update.to_string()).is_ok()
         };
         if !send(None) {
@@ -361,17 +413,46 @@ pub fn updates(sink: StreamSink<String>) -> anyhow::Result<()> {
             }
         }
     });
-    Ok(())
 }
 
-/// Stop the app: calls still up end, its relay and mailbox are left.
+/// Account `id` of `all`, which had not started, was tried again: who listens hears how it went.
+pub(crate) fn tried_again(all: &Accounts, id: &str) {
+    let Some(sink) = SINK.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    if let Some(app) = all.get(id) {
+        send_updates(id.into(), app.clone(), sink);
+    } else if let Some((_, why)) = all.failed().iter().find(|(l, _)| l.id == id) {
+        let _ = sink.add(serde_json::json!({"account": id, "failed": why}).to_string());
+    }
+}
+
+/// Try again the accounts that did not start, leaving the others as they are; [`updates`] says how it went.
+pub async fn retry_accounts() -> anyhow::Result<()> {
+    crate::system::retry().await
+}
+
+/// Stop every account: calls still up end, their relays and mailboxes are left.
 pub async fn stop() {
     crate::system::stopped();
-    let app = running().lock().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(app) = app {
+    *SINK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let all = running().lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(all) = all {
         tracing::info!("stopping");
         let began = std::time::Instant::now();
-        let _ = runtime().spawn(async move { app.stop().await }).await;
+        let _ = runtime().spawn(async move { all.stop().await }).await;
         tracing::info!("stopped in {} ms", began.elapsed().as_millis());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_says_which_account_it_is_for() {
+        let read = |json| read_command(json).unwrap();
+        let (account, cmd) = read(r#"{"command": "answer", "call": 7, "account": "b2"}"#);
+        assert!(account.as_deref() == Some("b2") && matches!(cmd, Command::Answer { call: Some(7) }));
+        let (account, cmd) = read(r#"{"command": "reconnect"}"#);
+        assert!(account.is_none() && matches!(cmd, Command::Reconnect));
     }
 }

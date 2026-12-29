@@ -33,6 +33,28 @@ class FakeClient implements Client {
   void push(Map<String, dynamic> state, [Map<String, dynamic>? change]) =>
       _updates.add(Update.fromJson({'state': state, 'change': change}));
 
+  /// Send account [id]'s update, as the bridge does with several.
+  void pushOf(String id, Map<String, dynamic> state, [Map<String, dynamic>? change]) =>
+      _updates.add(Update.fromJson({'account': id, 'state': state, 'change': change}));
+
+  /// Say that account [id] did not start, and why.
+  void pushFailed(String id, String why) => _updates.add(Update.fromJson({'account': id, 'failed': why}));
+
+  /// The accounts named and muted while they ran; the folders deleted, and whether the app was stopped then; how often
+  /// the accounts that did not start were tried again.
+  final labelled = <(String, String, bool)>[];
+  final deleted = <String>[];
+  int retries = 0;
+
+  @override
+  Future<void> retryAccounts() async => retries++;
+
+  @override
+  Future<void> labelAccount(String id, String label, {required bool muted}) async => labelled.add((id, label, muted));
+
+  @override
+  Future<void> deleteIdentity(String dir) async => deleted.add(dir);
+
   @override
   Future<String> initIdentity(String dir, String displayName) async {
     identities.add((dir, displayName));

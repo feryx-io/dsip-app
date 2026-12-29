@@ -426,6 +426,18 @@ abstract class Strings {
   /// **'Answer'**
   String get callAnswer;
 
+  /// Button for a call ringing in while the user is on another: that one ends, and this one is answered.
+  ///
+  /// In en, this message translates to:
+  /// **'End call & answer'**
+  String get callEndAndAnswer;
+
+  /// Under the name of someone who calls while the user is on another call.
+  ///
+  /// In en, this message translates to:
+  /// **'Answering ends the call you are on.'**
+  String get callSecond;
+
   /// No description provided for @callAnswerVideo.
   ///
   /// In en, this message translates to:
@@ -1891,6 +1903,12 @@ abstract class Strings {
   /// **'Could not update: {reason}'**
   String updateFailed(String reason);
 
+  /// No description provided for @updateUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach the update server. Check your connection and try again.'**
+  String get updateUnreachable;
+
   /// No description provided for @updateInstall.
   ///
   /// In en, this message translates to:
@@ -2160,6 +2178,12 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'The names you gave people, and who you follow, are not in the code. Copy the backup with names, keep that text with the code, and restore from it to bring them back.'**
   String get backupContactsBody;
+
+  /// In the recovery code dialog, for an identity on a domain (did:web).
+  ///
+  /// In en, this message translates to:
+  /// **'Your identity is on your own domain. The backup does not hold that: once restored, open Settings, Your own domain, and move it to {did} again. What the domain serves stays as it is.'**
+  String backupWebBody(String did);
 
   /// Copies the whole backup text (the code, and the names and followed identities sealed under the same passphrase).
   ///
@@ -2665,6 +2689,36 @@ abstract class Strings {
   /// **'Leave a voicemail? Up to {time}.'**
   String voicemailOfferBody(String time);
 
+  /// Above the offer of a voicemail: why the call ended, one of the reason… texts, as a sentence.
+  ///
+  /// In en, this message translates to:
+  /// **'{reason}.'**
+  String voicemailOfferWhy(String reason);
+
+  /// Said in passing when a call the user placed ended without an answer: who, and one of the reason… texts.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: {reason}'**
+  String callUnanswered(String name, String reason);
+
+  /// No description provided for @notAcceptedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} hasn\'t accepted you yet'**
+  String notAcceptedTitle(String name);
+
+  /// No description provided for @notAcceptedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'They only take calls from people they have accepted. Introduce yourself, and call again once they accept.'**
+  String get notAcceptedBody;
+
+  /// No description provided for @notAcceptedWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'You have introduced yourself. You can call once they accept.'**
+  String get notAcceptedWaiting;
+
   /// No description provided for @voicemailRecord.
   ///
   /// In en, this message translates to:
@@ -2676,12 +2730,6 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Voicemail sent.'**
   String get voicemailSent;
-
-  /// Heading over the calls made today in the call history.
-  ///
-  /// In en, this message translates to:
-  /// **'Today'**
-  String get dayToday;
 
   /// Heading over the calls made yesterday in the call history.
   ///
@@ -2778,6 +2826,234 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'An identity (did:…) or an invitation link'**
   String get introduceToHint;
+
+  /// Heading in Settings: the identities this app runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts'**
+  String get accountsTitle;
+
+  /// Under the Accounts heading while there is only one.
+  ///
+  /// In en, this message translates to:
+  /// **'Use more than one identity in this app, one for work for example. All of them are online at once.'**
+  String get accountsIntro;
+
+  /// Under the list of accounts: what does and does not keep them apart.
+  ///
+  /// In en, this message translates to:
+  /// **'Your accounts have separate keys, and your contacts are not told that they belong together. But a server that two of them use sees that both come from one internet address, and the service that wakes a phone sees one phone. Use a separate device for an account that nobody may link to the others.'**
+  String get accountsPrivacy;
+
+  /// Button in Settings, and the title of the page it opens: adds another identity to the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Add an account'**
+  String get accountAdd;
+
+  /// At the top of the page that adds an account.
+  ///
+  /// In en, this message translates to:
+  /// **'Its calls, messages and contacts are kept apart from those of your other accounts, and shown in the same lists.'**
+  String get accountAddIntro;
+
+  /// Field: what the user calls an account.
+  ///
+  /// In en, this message translates to:
+  /// **'Account name'**
+  String get accountLabel;
+
+  /// Under the field for an account's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Only you see it: Work, for example'**
+  String get accountLabelHint;
+
+  /// The account's name was left empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a name for the account.'**
+  String get accountLabelNeeded;
+
+  /// An account with no name of its own, by its place in the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Account {number}'**
+  String accountUnnamed(int number);
+
+  /// In an account's menu, and the title of the dialog it opens.
+  ///
+  /// In en, this message translates to:
+  /// **'Name and colour'**
+  String get accountChange;
+
+  /// Over the colours an account can have in the lists.
+  ///
+  /// In en, this message translates to:
+  /// **'Colour'**
+  String get accountColour;
+
+  /// Said for one of the colours to choose from.
+  ///
+  /// In en, this message translates to:
+  /// **'Colour {number}'**
+  String accountColourNumber(int number);
+
+  /// Button on an account: its calls and messages make no sound and show no alert.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get accountMute;
+
+  /// What muting an account does.
+  ///
+  /// In en, this message translates to:
+  /// **'No sound and no alerts for its calls and messages. They still show in the app.'**
+  String get accountMuteHint;
+
+  /// On an account that is muted.
+  ///
+  /// In en, this message translates to:
+  /// **'Muted'**
+  String get accountMuted;
+
+  /// In an account's menu, and the button that does it.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get accountRemove;
+
+  /// Title of the dialog before an account is removed from this device.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {account}?'**
+  String accountRemoveTitle(String account);
+
+  /// What is lost when an account is removed from this device.
+  ///
+  /// In en, this message translates to:
+  /// **'Its calls and messages no longer arrive on this device, and its contacts and history are no longer shown here.'**
+  String get accountRemoveBody;
+
+  /// Before an account is removed: its identity should be backed up.
+  ///
+  /// In en, this message translates to:
+  /// **'If its key is only on this device, make a backup first. Without one, the identity cannot be brought back.'**
+  String get accountRemoveBackup;
+
+  /// Before an account is removed that this device joined from another.
+  ///
+  /// In en, this message translates to:
+  /// **'Its key is on another of your devices, which can add this one again.'**
+  String get accountRemoveElsewhere;
+
+  /// Checkbox when an account is removed: its files go too.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete its keys and messages from this device'**
+  String get accountRemoveDelete;
+
+  /// Under that checkbox: what happens when it is not ticked.
+  ///
+  /// In en, this message translates to:
+  /// **'Otherwise they stay in this folder, and the account can be added again from it: {folder}'**
+  String accountRemoveKept(String folder);
+
+  /// When an account is removed whose folder the user made: the app does not delete it.
+  ///
+  /// In en, this message translates to:
+  /// **'Its folder is left as it is: {folder}'**
+  String accountRemoveUntouched(String folder);
+
+  /// Button before an account is removed: opens the backup of its identity.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up first'**
+  String get accountBackUpFirst;
+
+  /// Why no account can be added.
+  ///
+  /// In en, this message translates to:
+  /// **'This app runs {max} accounts at most.'**
+  String accountsFull(int max);
+
+  /// Why no account can be added or removed now.
+  ///
+  /// In en, this message translates to:
+  /// **'You can add or remove an account once your call is over.'**
+  String get accountsInCall;
+
+  /// An account that did not start, and why.
+  ///
+  /// In en, this message translates to:
+  /// **'{account} did not start: {reason}'**
+  String accountFailed(String account, String reason);
+
+  /// An account could not be added: the identity folder is in use by another.
+  ///
+  /// In en, this message translates to:
+  /// **'This folder is already one of your accounts.'**
+  String get accountFolderTaken;
+
+  /// The first choice of the filter at the top of the lists: every account.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get accountFilterAll;
+
+  /// Beside the account a new call or message goes from.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get accountFrom;
+
+  /// In place of an account's name until the user has picked which one calls or writes.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an account'**
+  String get accountFromChoose;
+
+  /// On a call coming in: which of the user's accounts is called.
+  ///
+  /// In en, this message translates to:
+  /// **'For {account}'**
+  String accountFor(String account);
+
+  /// The call button, with the account that calls.
+  ///
+  /// In en, this message translates to:
+  /// **'Call as {account}'**
+  String callButtonAs(String account);
+
+  /// In the empty message field: which account writes.
+  ///
+  /// In en, this message translates to:
+  /// **'Message as {account}'**
+  String messageHintAs(String account);
+
+  /// Before the call history is cleared, with several accounts shown.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete the call history of all your accounts on this device?'**
+  String get callsClearConfirmAll;
+
+  /// Before the call history of one account is cleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete the call history of {account} on this device?'**
+  String callsClearConfirmOf(String account);
+
+  /// Heading in Settings over what belongs to one account; the account is chosen under it.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings of an account'**
+  String get settingsOfAccount;
+
+  /// Heading in Settings over what is the same for all accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings of the app, for every account'**
+  String get settingsOfApp;
 }
 
 class _StringsDelegate extends LocalizationsDelegate<Strings> {

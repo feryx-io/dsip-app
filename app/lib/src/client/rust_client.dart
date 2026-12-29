@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show AnyhowException;
+
 import '../rust/api/app.dart' as bridge;
 import '../rust/api/update.dart' as update;
 import 'client.dart';
@@ -114,6 +116,16 @@ class RustClient implements Client {
   Future<void> stop() => bridge.stop();
 
   @override
+  Future<void> retryAccounts() => bridge.retryAccounts();
+
+  @override
+  Future<void> labelAccount(String id, String label, {required bool muted}) =>
+      bridge.labelAccount(account: id, label: label, muted: muted);
+
+  @override
+  Future<void> deleteIdentity(String dir) => bridge.deleteIdentity(dir: dir);
+
+  @override
   void log(String line) => bridge.logLine(line: line);
 
   @override
@@ -121,13 +133,22 @@ class RustClient implements Client {
 
   @override
   Future<UpdateInfo?> checkForUpdate() async {
-    final j = jsonDecode(await update.checkForUpdate());
+    final j = jsonDecode(await _updating(update.checkForUpdate));
     return j == null ? null : UpdateInfo.fromJson(j as Map<String, dynamic>);
   }
 
   @override
-  Future<void> downloadUpdate() => update.downloadUpdate();
+  Future<void> downloadUpdate() => _updating(update.downloadUpdate);
 
   @override
-  Future<void> installUpdate() => update.installUpdate();
+  Future<void> installUpdate() => _updating(update.installUpdate);
+
+  /// [ask] of the updater, its failure as one the screens can say.
+  static Future<T> _updating<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on AnyhowException catch (e) {
+      throw UpdateFailure.told(e.message);
+    }
+  }
 }

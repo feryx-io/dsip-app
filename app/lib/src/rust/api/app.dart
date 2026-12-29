@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current`, `init_logging`, `invite`, `running`, `runtime`
+// These functions are ignored because they are not marked as `pub`: `app_of`, `current`, `init_logging`, `invite`, `read_command`, `running`, `runtime`, `send_updates`, `tried_again`
 
 /// Make an identity in `dir` (a controller key, a device key and the delegation between them); its DID.
 Future<String> initIdentity({
@@ -162,13 +162,32 @@ Future<String> webMove({required String dir, required String plan}) =>
 /// JVM `MainActivity` hands over).
 Future<String> systemAudio() => RustLib.instance.api.crateApiAppSystemAudio();
 
-/// Start the app from `settings` ([`dsip_app::Settings`] as JSON): the identity bound to its relay, its mailbox when
-/// it has one. One running already is left running: on a phone, a push may have started it before the screen did
-/// (`system.rs`).
+/// Delete the identity in `dir` from this device: its keys, its messages and everything else in the folder. Only once
+/// its account is stopped.
+Future<void> deleteIdentity({required String dir}) =>
+    RustLib.instance.api.crateApiAppDeleteIdentity(dir: dir);
+
+/// What the user calls account `account` and whether it is muted, changed while it runs: the system's call screen and
+/// notifications say the new name, and a muted account makes no sound and shows no notification.
+Future<void> labelAccount({
+  required String account,
+  required String label,
+  required bool muted,
+}) => RustLib.instance.api.crateApiAppLabelAccount(
+  account: account,
+  label: label,
+  muted: muted,
+);
+
+/// Start every account of `settings` (the settings file, [`dsip_app::accounts::Install`] as JSON): each identity bound to
+/// its relay, and to its mailbox when it has one. An error only when none starts; one that does not is said by
+/// [`updates`]. Accounts running already are left running: on a phone, a push may have started them before the screen
+/// did (`system.rs`).
 Future<void> start({required String settings}) =>
     RustLib.instance.api.crateApiAppStart(settings: settings);
 
-/// Do `command` ([`dsip_app::Command`] as JSON); the [`dsip_app::Response`] as JSON.
+/// Do `command` ([`dsip_app::Command`] as JSON), as the account its `account` names (none: the first); the
+/// [`dsip_app::Response`] as JSON.
 Future<String> command({required String command}) =>
     RustLib.instance.api.crateApiAppCommand(command: command);
 
@@ -178,10 +197,13 @@ Future<String> command({required String command}) =>
 void logLine({required String line}) =>
     RustLib.instance.api.crateApiAppLogLine(line: line);
 
-/// Every change, until the app stops: one JSON object per change, `{"state": …, "change": …}`, the whole
-/// [`dsip_app::State`] after the [`dsip_app::Change`] (so Dart never applies a change itself), the first with no
-/// change.
+/// Every change, until the accounts stop: one JSON object per change, `{"account": …, "state": …, "change": …}`, the
+/// account's id and its whole [`dsip_app::State`] after the [`dsip_app::Change`] (so Dart never applies a change
+/// itself), each account's first with no change. An account that did not start: `{"account": …, "failed": why}`.
 Stream<String> updates() => RustLib.instance.api.crateApiAppUpdates();
 
-/// Stop the app: calls still up end, its relay and mailbox are left.
+/// Try again the accounts that did not start, leaving the others as they are; [`updates`] says how it went.
+Future<void> retryAccounts() => RustLib.instance.api.crateApiAppRetryAccounts();
+
+/// Stop every account: calls still up end, their relays and mailboxes are left.
 Future<void> stop() => RustLib.instance.api.crateApiAppStop();

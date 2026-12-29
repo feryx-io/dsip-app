@@ -16,9 +16,14 @@ enum Origin { make, folder, restore, join }
 /// The first run: make an identity, restore one from its recovery code (A6b), join one as another device (A6c), or
 /// name a folder holding one; and say where its servers are: a domain listing them ([defaultServer]), or by hand its
 /// relay, and its mailbox and a hints node if it has them.
+///
+/// The same ways add an account to an app that has one ([adding]): a page of its own then, which asks what to call it.
 class FirstRun extends StatefulWidget {
-  const FirstRun({super.key, required this.controller});
+  const FirstRun({super.key, required this.controller, this.adding});
   final Controller controller;
+
+  /// The id of the account being added; null on the first run.
+  final String? adding;
 
   @override
   State<FirstRun> createState() => _FirstRunState();
@@ -26,7 +31,15 @@ class FirstRun extends StatefulWidget {
 
 class _FirstRunState extends State<FirstRun> {
   final _form = GlobalKey<FormState>();
+  /// What the user calls the account being added.
+  final _label = TextEditingController();
   final _name = TextEditingController();
+
+  /// Where an identity made here goes.
+  String get _dir => switch (widget.adding) {
+    final id? => widget.controller.store.identityOf(id),
+    null => widget.controller.store.defaultIdentity,
+  };
   final _folder = TextEditingController();
   final _relay = TextEditingController();
   final _mailbox = TextEditingController();
@@ -65,7 +78,7 @@ class _FirstRunState extends State<FirstRun> {
   @override
   void dispose() {
     _stopListening();
-    for (final c in [_name, _folder, _relay, _mailbox, _mailboxDid, _hints, _server, _code, _passphrase, _welcome, _invite]) {
+    for (final c in [_label, _name, _folder, _relay, _mailbox, _mailboxDid, _hints, _server, _code, _passphrase, _welcome, _invite]) {
       c.dispose();
     }
     super.dispose();
@@ -74,7 +87,7 @@ class _FirstRunState extends State<FirstRun> {
   Future<void> _startJoin() async {
     try {
       final client = widget.controller.client;
-      final dir = widget.controller.store.defaultIdentity;
+      final dir = _dir;
       final codes = await client.pairingStart(dir, await widget.controller.deviceName());
       if (!mounted) return;
       setState(() => _join = codes);
@@ -104,7 +117,7 @@ class _FirstRunState extends State<FirstRun> {
       _failed = null;
     });
     try {
-      final got = await widget.controller.client.pairingAsk(widget.controller.store.defaultIdentity, _invite.text.trim());
+      final got = await widget.controller.client.pairingAsk(_dir, _invite.text.trim());
       if (!mounted) return;
       setState(() {
         _welcome.text = got.welcome;
@@ -133,7 +146,7 @@ class _FirstRunState extends State<FirstRun> {
       _busy = true;
       _failed = null;
     });
-    final identity = _origin == Origin.folder ? _text(_folder)! : widget.controller.store.defaultIdentity;
+    final identity = _origin == Origin.folder ? _text(_folder)! : _dir;
     // a welcome code that was pasted: whose it is is said first, and the next press joins
     if (_origin == Origin.join && _received == null) {
       try {
@@ -187,12 +200,24 @@ class _FirstRunState extends State<FirstRun> {
       }
     }
     try {
-      await widget.controller.setUp(
-        settings: settings,
-        displayName: _origin == Origin.folder || _origin == Origin.join ? null : _text(_name),
-        restore: _origin == Origin.restore ? (_code.text.trim(), _passphrase.text) : null,
-        joinWelcome: _origin == Origin.join ? _welcome.text.trim() : null,
-      );
+      final displayName = _origin == Origin.folder || _origin == Origin.join ? null : _text(_name);
+      final restore = _origin == Origin.restore ? (_code.text.trim(), _passphrase.text) : null;
+      final joinWelcome = _origin == Origin.join ? _welcome.text.trim() : null;
+      if (widget.adding case final id?) {
+        // a call that came meanwhile is not ended for it
+        if (!widget.controller.canChangeAccounts) throw s.accountsInCall;
+        await widget.controller.addAccount(
+          id: id,
+          label: _text(_label)!,
+          settings: settings,
+          displayName: displayName,
+          restore: restore,
+          joinWelcome: joinWelcome,
+        );
+        if (mounted) Navigator.pop(context);
+      } else {
+        await widget.controller.setUp(settings: settings, displayName: displayName, restore: restore, joinWelcome: joinWelcome);
+      }
     } catch (e) {
       if (mounted) setState(() => _failed = Strings.of(context).firstRunFailed('$e'));
     } finally {
@@ -218,6 +243,7 @@ class _FirstRunState extends State<FirstRun> {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     return Scaffold(
+      appBar: widget.adding == null ? null : AppBar(title: Text(s.accountAdd)),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -228,9 +254,20 @@ class _FirstRunState extends State<FirstRun> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(s.firstRunTitle, style: Theme.of(context).textTheme.headlineMedium),
-                  const SizedBox(height: 8),
-                  Text(s.firstRunIntro),
+                  if (widget.adding == null) ...[
+                    Text(s.firstRunTitle, style: Theme.of(context).textTheme.headlineMedium),
+                    const SizedBox(height: 8),
+                    Text(s.firstRunIntro),
+                  ] else ...[
+                    Text(s.accountAddIntro),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      key: const Key('new-account-label'),
+                      controller: _label,
+                      decoration: InputDecoration(labelText: s.accountLabel, helperText: s.accountLabelHint),
+                      validator: (v) => (v ?? '').trim().isEmpty ? s.accountLabelNeeded : null,
+                    ),
+                  ],
                   if (widget.controller.setUpAgain) ...[
                     const SizedBox(height: 12),
                     Semantics(
@@ -312,7 +349,7 @@ class _FirstRunState extends State<FirstRun> {
                         icon: const Icon(Icons.copy_outlined),
                         label: Text(_joinCopied ? s.firstRunJoinCopied : s.firstRunJoinCopy),
                         onPressed: () async {
-                          final text = await widget.controller.client.pairingPaste(widget.controller.store.defaultIdentity, code);
+                          final text = await widget.controller.client.pairingPaste(_dir, code);
                           await Clipboard.setData(ClipboardData(text: text));
                           if (mounted) setState(() => _joinCopied = true);
                         },
@@ -414,7 +451,7 @@ class _FirstRunState extends State<FirstRun> {
                     Text(_failed!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                     const SizedBox(height: 12),
                   ],
-                  FilledButton(onPressed: _busy ? null : _start, child: Text(s.firstRunStart)),
+                  FilledButton(onPressed: _busy ? null : _start, child: Text(widget.adding == null ? s.firstRunStart : s.accountAdd)),
                 ],
               ),
             ),

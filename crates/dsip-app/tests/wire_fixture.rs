@@ -77,6 +77,7 @@ fn state() -> State {
             members: vec!["did:key:z6MkAlice".into(), "did:key:z6MkBob".into()],
             pending: 1,
             unread: 0,
+            last_at: Some(1_790_000_000),
         }],
     });
     s.apply(&Change::Requests { requests: vec![RequestView { id: "01M6EKRTVG3C55DFMQ401G3MB0".into(), from: "did:key:z6MkCarol".into(), name: Some("Carol".into()),

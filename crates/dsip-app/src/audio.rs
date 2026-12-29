@@ -64,6 +64,25 @@ fn ring_sample(n: u64) -> i16 {
     (v * 0.4 * i16::MAX as f32) as i16
 }
 
+/// The beep of a call waiting while another is up: its length and the silence after it, milliseconds.
+pub const BEEP_CADENCE_MS: (u64, u64) = (180, 3_820);
+
+/// One sample of that beep, `n` samples after it began: 440 Hz, quieter than a voice, with soft edges.
+fn beep_sample(n: u64) -> i16 {
+    let rate = FORMAT.sample_rate as u64;
+    let (tone, gap) = (BEEP_CADENCE_MS.0 * rate / 1000, BEEP_CADENCE_MS.1 * rate / 1000);
+    let at = n % (tone + gap);
+    if at >= tone {
+        return 0;
+    }
+    let edge = (rate / 50) as f32; // 20 ms
+    let soft = (at as f32 / edge).min((tone - at) as f32 / edge).min(1.0);
+    ((2.0 * std::f32::consts::PI * 440.0 * at as f32 / rate as f32).sin() * soft * 0.08 * i16::MAX as f32) as i16
+}
+
+/// The call that has the devices, and its tasks.
+type Active = Arc<std::sync::Mutex<Option<(u64, Vec<JoinHandle<()>>)>>>;
+
 /// Which audio host the app uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HostKind {
@@ -92,7 +111,7 @@ pub struct Audio {
     feed_rx: dsip_media::Feed,
     heard: Arc<Mutex<mpsc::UnboundedReceiver<Bytes>>>,
     tap: mpsc::UnboundedSender<Bytes>,
-    active: std::sync::Mutex<Option<(u64, Vec<JoinHandle<()>>)>>,
+    active: Active,
     /// The tone a caller hears before the answer, playing, and for which call.
     before: std::sync::Mutex<Option<(u64, Before, JoinHandle<()>)>>,
     /// The ring playing, and for which call.
@@ -153,7 +172,7 @@ impl Audio {
         };
         let (feed, feed_rx) = dsip_media::Feed::channel();
         let (tap, heard) = mpsc::unbounded_channel();
-        Ok(Audio { host, kind, feed, feed_rx, heard: Arc::new(Mutex::new(heard)), tap, active: std::sync::Mutex::new(None),
+        Ok(Audio { host, kind, feed, feed_rx, heard: Arc::new(Mutex::new(heard)), tap, active: Default::default(),
                    before: std::sync::Mutex::new(None), ring: std::sync::Mutex::new(None), recording: std::sync::Mutex::new(None),
                    playing: std::sync::Mutex::new(None), tone, counters: Arc::default() })
     }
@@ -289,11 +308,13 @@ impl Audio {
         }
     }
 
-    /// Ring on the speaker for call `id`, ringing here: the chime of [`RING_HZ`] in [`RING_CADENCE_MS`], until
-    /// [`Audio::stop_ring`], or a call's [`Audio::start`]. Not while a call has the devices (the user is in it, and
-    /// sees the new call), and one ring at a time: a second call ringing in leaves the first's ring as it is.
-    pub fn ring(&self, id: u64) -> Result<(), String> {
-        if self.active.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+    /// Sound call `id`, ringing here, until [`Audio::stop_ring`], or a call's [`Audio::start`]. With no call on the
+    /// devices it is the chime of [`RING_HZ`] in [`RING_CADENCE_MS`], when `aloud` (a phone's system rings for it); in a
+    /// call, a soft beep in the ear (`beep_sample`), whoever rings, as a call waiting. It changes from one to the
+    /// other as the call ends. One at a time: a second call ringing in leaves the first's as it is.
+    pub fn ring(&self, id: u64, aloud: bool) -> Result<(), String> {
+        let in_call = |active: &Active| active.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if !aloud && !in_call(&self.active) {
             return Ok(());
         }
         let mut ring = self.ring.lock().unwrap_or_else(|e| e.into_inner());
@@ -301,13 +322,24 @@ impl Audio {
             return Ok(());
         }
         let mut playback = self.host.make_playback(FORMAT).map_err(|e| e.to_string())?;
-        let counters = self.counters.clone();
+        let (counters, active) = (self.counters.clone(), self.active.clone());
         let task = tokio::spawn(async move {
-            let mut n: u64 = 0; // samples since the ring began
+            let mut n: u64 = 0; // samples since this sound began
+            let mut waiting = in_call(&active);
             let mut clock = tokio::time::interval(std::time::Duration::from_millis(20));
             loop {
                 clock.tick().await;
-                let samples: Vec<i16> = (0..FRAME_SAMPLES as u64).map(|i| ring_sample(n + i)).collect();
+                let now = in_call(&active);
+                if now != waiting {
+                    (waiting, n) = (now, 0);
+                }
+                let samples: Vec<i16> = (0..FRAME_SAMPLES as u64)
+                    .map(|i| match (waiting, aloud) {
+                        (true, _) => beep_sample(n + i),
+                        (false, true) => ring_sample(n + i),
+                        (false, false) => 0,
+                    })
+                    .collect();
                 n += FRAME_SAMPLES as u64;
                 if let Err(e) = playback.write_frame(&AudioFrame { samples, format: FORMAT }).await {
                     Counters::set(&counters.speaker_error, format!("ring: {e}"));

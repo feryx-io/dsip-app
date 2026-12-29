@@ -44,6 +44,12 @@ pub fn prepare(dir: &Path, did: &str, relay: &str, mailbox: Option<(&str, &str)>
     let mut id = crate::keys::load_identity(dir)?;
     id.meta.identity = did.to_string();
     let mut document = id.did_web_document(Some(relay), mailbox, &[])?;
+    // what a `did:dsip`'s hint says of its mailbox and of what it takes, a `did:web`'s document says (§8.1): voicemail
+    // (M§4.2, M§13), and profile cards (§19.4, spec-gap 189)
+    for service in document["service"].as_array_mut().into_iter().flatten().filter(|s| s["type"] == "DSIPMailbox") {
+        service["serviceEndpoint"]["voicemail"] = serde_json::json!({"max_duration_s": crate::messaging::VOICEMAIL_MAX_S});
+    }
+    document["dsipExtensions"] = serde_json::json!([dsip_core::profile_card::PROFILE_CARD_EXT]);
     // §7.4: a `did:web`'s revocations are in its document
     for r in crate::devices::revocations(dir) {
         dsip_core::did::add_revocation(&mut document, &r);
@@ -81,7 +87,8 @@ pub async fn check(plan: &Plan, ca: Option<&Path>) -> Result<Vec<String>, Error>
         differs.push(format!("its DSIPSignaling service is not {}", want.signaling_uri().unwrap_or_default()));
     }
     let mailbox = |d: &dsip_core::did::DidDocument| {
-        d.service.iter().find(|s| s.service_type == "DSIPMailbox").map(|s| s.service_endpoint.clone())
+        // which mailbox and where: one published before it named voicemail is still this identity's
+        d.service.iter().find(|s| s.service_type == "DSIPMailbox").map(|s| (s.service_endpoint["mailbox"].clone(), s.service_endpoint["uri"].clone()))
     };
     if mailbox(&served) != mailbox(&want) {
         differs.push("its DSIPMailbox service is not this identity's mailbox".into());

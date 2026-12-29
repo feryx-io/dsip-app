@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 
-use dsip_app::{App, CallState, CallView, Change, Command, Direction, Settings, State};
+use dsip_app::accounts::{self, Accounts};
+use dsip_app::{App, CallState, CallView, Change, Command, Direction, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::app::{current, running, runtime};
@@ -59,15 +60,18 @@ pub(crate) struct PushToken {
 }
 
 impl PushToken {
-    fn command(&self) -> Command {
+    /// The token as an account is given it. A `muted` one takes none for messages alone: the system itself would show
+    /// what comes by it.
+    fn command(&self, muted: bool) -> Command {
+        let message_token = self.message_token.clone().filter(|_| !muted);
         let calls = !self.token.is_empty();
         Command::Push {
             provider: Some(self.provider.clone()),
             app: calls.then(|| self.app.clone()),
             token: calls.then(|| self.token.clone()),
             environment: self.environment.clone(),
-            message_app: self.message_token.as_ref().and(self.message_app.clone()),
-            message_token: self.message_token.clone(),
+            message_app: message_token.as_ref().and(self.message_app.clone()),
+            message_token,
         }
     }
 
@@ -113,67 +117,178 @@ pub(crate) fn save_push(dir: &Path, token: Option<&PushToken>) -> anyhow::Result
     Ok(())
 }
 
-/// The system's call screen following the running app (Android, iOS).
-static FOLLOWER: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
+/// The running accounts' names and whether they are muted, as they are now: the user may change them while they run.
+static LABELS: Mutex<Vec<accounts::Label>> = Mutex::new(Vec::new());
 
-/// Start the app from `settings`, or leave the one running (a push may have started it before the screen did, or the
+/// What account `id` is called beside a caller's or a sender's name (none with one account, or while it has no name),
+/// and whether it is muted.
+fn label_of(id: &str) -> (Option<String>, bool) {
+    let labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(l) = labels.iter().find(|l| l.id == id) else { return (None, false) };
+    ((labels.len() > 1 && !l.label.is_empty()).then(|| l.label.clone()), l.muted)
+}
+
+/// Account `new.id` of `all` is called `new.label` from now on, and is muted or not.
+pub(crate) async fn label(all: &Accounts, new: accounts::Label) -> anyhow::Result<()> {
+    let app = all.get(&new.id).cloned().ok_or_else(|| anyhow::anyhow!("this account is not running"))?;
+    let muted = new.muted;
+    let was = {
+        let mut labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+        let l = labels.iter_mut().find(|l| l.id == new.id).ok_or_else(|| anyhow::anyhow!("no such account"))?;
+        std::mem::replace(l, new).muted
+    };
+    if was == muted {
+        return Ok(());
+    }
+    let push = INSTALL.get().and_then(|i| load_push(&i.dir)).filter(|p| p.message_token.is_some());
+    runtime()
+        .spawn(async move {
+            app.command(Command::Quiet { on: muted }).await;
+            if let Some(push) = push {
+                app.command(push.command(muted)).await;
+            }
+        })
+        .await?;
+    Ok(())
+}
+
+/// The system's call screen following the running accounts (Android, iOS), a task each.
+static FOLLOWERS: Mutex<Vec<tokio::task::JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// One start at a time: a push and the screen may both ask.
+static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The settings the accounts running were started from: what one that did not start is tried again with.
+static STARTED: Mutex<Option<accounts::Install>> = Mutex::new(None);
+
+/// Give account `label` the push token saved, when there is a gateway to enrol it at.
+fn enrol(label: &accounts::Label, app: &App, settings: &accounts::Install) {
+    let Some(push) = INSTALL.get().and_then(|i| load_push(&i.dir)).filter(|_| settings.first.push_gateway.is_some()) else { return };
+    let (id, app, command) = (label.id.clone(), app.clone(), push.command(label.muted));
+    runtime().spawn(async move {
+        if let dsip_app::Response::Error { message } = app.command(command).await {
+            tracing::warn!(%message, "account {id}: the push token was not taken");
+        }
+    });
+}
+
+/// Try again the accounts that did not start while others run: those that start now are followed like the others. The
+/// others are not touched.
+pub(crate) async fn retry() -> anyhow::Result<()> {
+    let _one = STARTING.lock().await;
+    let settings = STARTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (Some(before), Some(settings)) = (current(), settings) else { return Ok(()) };
+    let failed: Vec<_> = before.failed().iter().map(|(l, _)| l.id.clone()).collect();
+    for id in failed {
+        let Some((label, cfg)) = settings.configs().into_iter().find(|(l, _)| l.id == id) else { continue };
+        let Some(all) = current() else { return Ok(()) };
+        let all = runtime().spawn(async move { all.again(label, cfg).await }).await?;
+        // stopped meanwhile: what started stops too
+        let stopped = {
+            let mut now = running().lock().unwrap_or_else(|e| e.into_inner());
+            match now.is_some() {
+                true => {
+                    *now = Some(all.clone());
+                    false
+                }
+                false => true,
+            }
+        };
+        let app = all.running().iter().find(|(l, _)| l.id == id).cloned();
+        if stopped {
+            if let Some((_, app)) = app {
+                runtime().spawn(async move { app.stop().await }).await?;
+            }
+            return Ok(());
+        }
+        if let Some((label, app)) = &app {
+            enrol(label, app, &settings);
+            if cfg!(any(target_os = "android", target_os = "ios")) {
+                let _guard = runtime().enter();
+                FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()).push(follow(all.clone(), id.clone()));
+            }
+        }
+        crate::api::app::tried_again(&all, &id);
+    }
+    Ok(())
+}
+
+/// Start the accounts of `settings`, or leave those running (a push may have started them before the screen did, or the
 /// other way round): the build's push gateway when the settings name none, the push token saved, and on a phone the
-/// system's call screen following its calls.
-pub(crate) async fn start(mut settings: Settings) -> anyhow::Result<()> {
-    // One start at a time: a push and the screen may both ask.
-    static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// system's call screen following their calls. An error when none starts.
+pub(crate) async fn start(mut settings: accounts::Install) -> anyhow::Result<()> {
     let _one = STARTING.lock().await;
     if current().is_some() {
         return Ok(());
     }
     // The keys in the system's store (A6a): an identity made before they were is moved in now.
     dsip_app::keys::use_system_store();
-    let identity = settings.identity.clone();
-    runtime().spawn_blocking(move || dsip_app::keys::ready_identity(&identity)).await?;
+    let folders: Vec<_> = settings.each().into_iter().map(|a| a.settings.identity).collect();
+    runtime().spawn_blocking(move || folders.iter().for_each(|f| dsip_app::keys::ready_identity(f))).await?;
     let install = INSTALL.get();
-    if settings.push_gateway.is_none() {
-        settings.push_gateway = install.and_then(|i| i.gateway.clone());
+    if settings.first.push_gateway.is_none() {
+        settings.first.push_gateway = install.and_then(|i| i.gateway.clone());
     }
-    let push = install.and_then(|i| load_push(&i.dir));
-    let cfg = settings.config()?;
-    let app = runtime().spawn(App::start(cfg)).await??;
+    let all = runtime().spawn(Accounts::open(settings.configs())).await??;
+    if all.running().is_empty() {
+        // with one account, why is all there is to say
+        let why: Vec<_> = all.failed().iter().map(|(_, why)| why.as_str()).collect();
+        anyhow::bail!(why.join("; "));
+    }
+    *LABELS.lock().unwrap_or_else(|e| e.into_inner()) = settings.each().into_iter().map(|a| a.label).collect();
     if cfg!(any(target_os = "android", target_os = "ios")) {
         let _guard = runtime().enter();
-        *FOLLOWER.lock().unwrap_or_else(|e| e.into_inner()) = Some(follow(app.clone()));
+        let tasks = all.running().iter().map(|(l, _)| follow(all.clone(), l.id.clone())).collect();
+        *FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()) = tasks;
     }
-    if let (Some(push), true) = (push, settings.push_gateway.is_some()) {
-        let app = app.clone();
-        runtime().spawn(async move {
-            if let dsip_app::Response::Error { message } = app.command(push.command()).await {
-                tracing::warn!(%message, "the push token was not taken");
-            }
-        });
+    // each account has a wake key and handle of its own at the gateway, all for the one token
+    for (label, app) in all.running() {
+        enrol(label, app, &settings);
     }
-    *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(app);
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(settings);
+    *running().lock().unwrap_or_else(|e| e.into_inner()) = Some(all);
     Ok(())
 }
 
-/// The app stopped: the system's call screen ends every call it was showing.
+/// The accounts stopped: the system's call screen ends every call it was showing.
 pub(crate) fn stopped() {
-    if let Some(follower) = FOLLOWER.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        follower.abort();
+    let followers = std::mem::take(&mut *FOLLOWERS.lock().unwrap_or_else(|e| e.into_inner()));
+    if !followers.is_empty() {
+        followers.iter().for_each(|f| f.abort());
         say(vec![SystemEvent::Reset]);
     }
 }
 
-/// Native code's way to the app, woken by a push: start it from the settings saved, unless it runs. One that runs
-/// may have lost its connections while the system kept the network from it, and be waiting out a backoff: it dials
-/// now (its binding then comes back by itself, W§5.4).
+/// `command` done by every account running, at once: what went wrong at each that did not.
+async fn tell_all(all: &Accounts, command: impl Fn(&str) -> Command) -> Vec<String> {
+    let asked: Vec<_> = all.running().iter().map(|(l, app)| (app.clone(), command(&l.id))).collect();
+    let asked: Vec<_> = asked.into_iter().map(|(app, c)| runtime().spawn(async move { app.command(c).await })).collect();
+    let mut wrong = vec![];
+    for a in asked {
+        match a.await {
+            Ok(dsip_app::Response::Error { message }) => wrong.push(message),
+            Ok(_) => {}
+            Err(e) => wrong.push(e.to_string()),
+        }
+    }
+    wrong
+}
+
+/// Native code's way to the app, woken by a push: start the accounts from the settings saved, unless they run. Those
+/// that run may have lost their connections while the system kept the network from them, and be waiting out a backoff:
+/// they dial now (their bindings then come back by themselves, W§5.4).
+///
+/// Impl: a push says which session or message it is for and not which account, so every account wakes.
 pub(crate) async fn wake() -> anyhow::Result<()> {
-    if let Some(app) = current() {
+    if let Some(all) = current() {
         tracing::info!("woken while running: connections that were lost are dialled now");
-        let _ = runtime().spawn(async move { app.command(Command::Reconnect).await }).await;
-        return Ok(());
+        let _ = tell_all(&all, |_| Command::Reconnect).await;
+        return retry().await;
     }
     let install = INSTALL.get().ok_or_else(|| anyhow::anyhow!("not installed"))?;
     let text = std::fs::read_to_string(install.dir.join("settings.json"))
         .map_err(|e| anyhow::anyhow!("no settings to start from: {e}"))?;
-    start(serde_json::from_str(&text)?).await
+    start(accounts::Install::parse(&text)?).await
 }
 
 /// Which of an install's tokens native code gives.
@@ -206,18 +321,10 @@ pub(crate) async fn set_push(which: Tokens, provider: &str, app: &str, token: &s
     let install = INSTALL.get().ok_or_else(|| anyhow::anyhow!("not installed"))?;
     let token = with_token(load_push(&install.dir), which, provider, app, token, environment);
     save_push(&install.dir, token.as_ref())?;
-    if let Some(running) = current() {
-        let command = token.as_ref().map(PushToken::command).unwrap_or(Command::Push {
-            provider: None,
-            app: None,
-            token: None,
-            environment: None,
-            message_app: None,
-            message_token: None,
-        });
-        if let dsip_app::Response::Error { message } = runtime().spawn(async move { running.command(command).await }).await? {
-            anyhow::bail!(message);
-        }
+    if let Some(all) = current() {
+        let none = Command::Push { provider: None, app: None, token: None, environment: None, message_app: None, message_token: None };
+        let wrong = tell_all(&all, |id| token.as_ref().map(|t| t.command(label_of(id).1)).unwrap_or(none.clone())).await;
+        anyhow::ensure!(wrong.is_empty(), wrong.join("; "));
     }
     Ok(())
 }
@@ -266,7 +373,7 @@ pub(crate) enum SystemEvent {
     /// A message from someone else arrived: for the system to tell of while no screen of the app is there to (a
     /// phone woken by a push runs the core alone; found on a real device: the message synced and nothing said so).
     Message {
-        /// The conversation's group id.
+        /// The conversation, as [`Accounts::conversation_name`] names it: opaque to the system.
         conversation: String,
         /// The message's id.
         message: String,
@@ -280,12 +387,14 @@ pub(crate) enum SystemEvent {
     },
 }
 
-/// What the system is told of a message that arrived, if it is someone else's.
-pub(crate) fn message_event(message: &dsip_app::MessageView, state: &State) -> Option<SystemEvent> {
+/// What the system is told of a message that arrived, if it is someone else's; `account`: what the account it is for is
+/// called.
+pub(crate) fn message_event(message: &dsip_app::MessageView, state: &State, account: Option<&str>) -> Option<SystemEvent> {
     if message.mine {
         return None;
     }
     let name = state.names.get(&message.from).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| short_did(&message.from));
+    let name = with_account(name, account);
     Some(SystemEvent::Message { conversation: message.conversation.clone(), message: message.id.clone(), name, text: message.text.clone(), what: message.kind.clone() })
 }
 
@@ -293,6 +402,8 @@ pub(crate) fn message_event(message: &dsip_app::MessageView, state: &State) -> O
 #[derive(Default)]
 pub(crate) struct SystemCalls {
     told: BTreeMap<u64, bool>,
+    /// The calls of a muted account that ring in the app alone, not told of unless they are answered.
+    unheard: std::collections::BTreeSet<u64>,
 }
 
 fn answered(call: &CallView) -> bool {
@@ -305,14 +416,28 @@ fn ended(call: &CallView) -> bool {
 
 impl SystemCalls {
     /// What the screen needs to hear to show the app's calls as `state` has them (as Dart's `SystemCalls.sync`).
-    pub(crate) fn sync(&mut self, state: &State) -> Vec<SystemEvent> {
+    /// `account`: what the account is called, said beside who calls. A `muted` account's call does not ring there: one
+    /// a push has ringing stops, and the app shows it.
+    pub(crate) fn sync(&mut self, state: &State, account: Option<&str>, muted: bool) -> Vec<SystemEvent> {
         let mut said = Vec::new();
+        self.unheard.retain(|id| state.calls.get(id).is_some_and(|c| !ended(c)));
         let live: Vec<&CallView> = state.calls.values().filter(|c| !ended(c)).collect();
         for call in &live {
             let up = answered(call);
             match self.told.get_mut(&call.id) {
                 None => {
-                    let (id, name, address) = (call.id, name_for(call), call.peer.clone());
+                    let ringing_in = call.direction == Direction::Incoming && call.state == CallState::Ringing;
+                    if muted && ringing_in {
+                        if self.unheard.insert(call.id) {
+                            said.push(SystemEvent::Refused { session: call.session.clone() });
+                        }
+                        continue;
+                    }
+                    // one the user let ring in the app alone goes on there when the account is no longer muted
+                    if ringing_in && self.unheard.contains(&call.id) {
+                        continue;
+                    }
+                    let (id, name, address) = (call.id, with_account(name_for(call), account), call.peer.clone());
                     if call.direction == Direction::Incoming && call.state == CallState::Ringing {
                         said.push(SystemEvent::Incoming { id, name, address, session: call.session.clone() });
                     } else {
@@ -336,6 +461,14 @@ impl SystemCalls {
             said.push(SystemEvent::Ended { id });
         }
         said
+    }
+}
+
+/// `name`, and which account of several it is for.
+fn with_account(name: String, account: Option<&str>) -> String {
+    match account {
+        Some(a) => format!("{name} · {a}"),
+        None => name,
     }
 }
 
@@ -384,18 +517,26 @@ pub(crate) fn next_event(within: Duration) -> Option<String> {
     queue().1.lock().unwrap_or_else(|e| e.into_inner()).recv_timeout(within).ok()
 }
 
-/// Follow `app`'s calls for the system's call screen until aborted.
-fn follow(app: App) -> tokio::task::JoinHandle<()> {
+/// Follow the calls and messages of account `id` for the system until aborted.
+fn follow(all: Accounts, id: String) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        let Some(app) = all.get(&id) else { return };
         let mut changes = app.subscribe();
         let mut calls = SystemCalls::default();
-        say(calls.sync(&app.state()));
+        let (name, muted) = label_of(&id);
+        say(calls.sync(&app.state(), name.as_deref(), muted));
         loop {
-            match changes.recv().await {
+            let change = changes.recv().await;
+            let (account, muted) = label_of(&id);
+            match change {
                 Ok(Change::Stopped) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 Ok(Change::CallRefused { session }) => say(vec![SystemEvent::Refused { session }]),
-                Ok(Change::Message { message }) => say(message_event(&message, &app.state()).into_iter().collect()),
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => say(calls.sync(&app.state())),
+                Ok(Change::Message { mut message }) => {
+                    message.conversation = all.conversation_name(&id, &message.conversation);
+                    let told = message_event(&message, &app.state(), account.as_deref()).filter(|_| !muted);
+                    say(told.into_iter().collect());
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => say(calls.sync(&app.state(), account.as_deref(), muted)),
             }
         }
     })
@@ -443,6 +584,23 @@ pub(crate) enum MessageAction {
 }
 
 impl MessageAction {
+    fn conversation(&self) -> &str {
+        match self {
+            MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => conversation,
+        }
+    }
+
+    /// The account it is for, and it with the group id that account knows its conversation by.
+    fn of(mut self, all: &Accounts) -> anyhow::Result<(App, MessageAction)> {
+        let (account, group) = all.conversation_of(self.conversation());
+        let app = all.get(account).cloned().ok_or_else(|| anyhow::anyhow!("this account is not running"))?;
+        let group = group.to_string();
+        match &mut self {
+            MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => *conversation = group,
+        }
+        Ok((app, self))
+    }
+
     /// The commands it is, in order.
     pub(crate) fn commands(self) -> Vec<Command> {
         let read = |conversation, message| Command::Read { conversation, through: Some(message) };
@@ -466,12 +624,10 @@ pub(crate) async fn act_on_message(json: &str) -> anyhow::Result<()> {
     if current().is_none() {
         wake().await?;
     }
-    let app = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    let (app, action) = action.of(&current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?)?;
     runtime()
         .spawn(async move {
-            let conversation = match &action {
-                MessageAction::Read { conversation, .. } | MessageAction::Reply { conversation, .. } => conversation.clone(),
-            };
+            let conversation = action.conversation().to_string();
             for command in action.commands() {
                 if let dsip_app::Response::Error { message } = app.command(command).await {
                     anyhow::bail!(message);
@@ -490,7 +646,9 @@ pub(crate) async fn act_on_message(json: &str) -> anyhow::Result<()> {
 /// Carry out what the user did at the system's call screen (`json` an [`Action`]).
 pub(crate) async fn act(json: &str) -> anyhow::Result<()> {
     let action: Action = serde_json::from_str(json)?;
-    let app = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    let all = current().ok_or_else(|| anyhow::anyhow!("the app is not running"))?;
+    // a call that is gone: nothing to do, as when it has ended
+    let Some(app) = all.of_call(action.id).cloned() else { return Ok(()) };
     if let Some(command) = command_for(&action, &app.state()) {
         if let dsip_app::Response::Error { message } = runtime().spawn(async move { app.command(command).await }).await? {
             anyhow::bail!(message);
@@ -546,7 +704,7 @@ mod tests {
         let mut calls = SystemCalls::default();
         let mut c = call(7, Direction::Incoming, CallState::Ringing);
         assert_eq!(
-            calls.sync(&state(vec![c.clone()])),
+            calls.sync(&state(vec![c.clone()]), None, false),
             vec![SystemEvent::Incoming {
                 id: 7,
                 name: "Ann".into(),
@@ -554,12 +712,34 @@ mod tests {
                 session: "01K8S0E8M3000000000INVITE07".into()
             }]
         );
-        assert!(calls.sync(&state(vec![c.clone()])).is_empty(), "told once");
+        assert!(calls.sync(&state(vec![c.clone()]), None, false).is_empty(), "told once");
         c.state = up();
-        assert_eq!(calls.sync(&state(vec![c.clone()])), vec![SystemEvent::Connected { id: 7 }]);
+        assert_eq!(calls.sync(&state(vec![c.clone()]), None, false), vec![SystemEvent::Connected { id: 7 }]);
         c.state = CallState::Ended { reason: "user.hangup".into() };
-        assert_eq!(calls.sync(&state(vec![c])), vec![SystemEvent::Ended { id: 7 }], "an ended call is over");
-        assert!(calls.sync(&state(vec![])).is_empty());
+        assert_eq!(calls.sync(&state(vec![c]), None, false), vec![SystemEvent::Ended { id: 7 }], "an ended call is over");
+        assert!(calls.sync(&state(vec![]), None, false).is_empty());
+    }
+
+    #[test]
+    fn a_call_and_a_message_say_which_account_of_several_they_are_for() {
+        let ringing = state(vec![call(7, Direction::Incoming, CallState::Ringing)]);
+        let said = SystemCalls::default().sync(&ringing, Some("Work"), false);
+        assert!(matches!(&said[..], [SystemEvent::Incoming { name, .. }] if name == "Ann · Work"), "{said:?}");
+
+        // muted: a push that has it ringing is told to stop, once, and nothing rings; answered in the app, it is a call
+        // like any other
+        let mut calls = SystemCalls::default();
+        let said = calls.sync(&ringing, Some("Work"), true);
+        assert!(matches!(&said[..], [SystemEvent::Refused { session }] if session.ends_with('7')), "{said:?}");
+        assert!(calls.sync(&ringing, Some("Work"), true).is_empty());
+        assert!(calls.sync(&ringing, Some("Work"), false).is_empty(), "no longer muted: it rings on in the app");
+        let answered = state(vec![call(7, Direction::Incoming, up())]);
+        let said = calls.sync(&answered, Some("Work"), true);
+        assert!(matches!(&said[..], [SystemEvent::Outgoing { id: 7, .. }, SystemEvent::Connected { id: 7 }]), "{said:?}");
+
+        // and no alert token of its own: the system would show a message that came by it
+        let token = PushToken { provider: "apns".into(), app: "v".into(), token: "t".into(), message_app: Some("a".into()), message_token: Some("m".into()), ..Default::default() };
+        assert!(matches!(token.command(true), Command::Push { token: Some(_), message_app: None, message_token: None, .. }));
     }
 
     #[test]
@@ -568,7 +748,7 @@ mod tests {
         let mut c = call(3, Direction::Incoming, up());
         c.peer_name = None;
         assert_eq!(
-            calls.sync(&state(vec![c])),
+            calls.sync(&state(vec![c]), None, false),
             vec![
                 SystemEvent::Outgoing { id: 3, name: "did:key:z6MkhaXg…2doK".into(), address: ANN.into() },
                 SystemEvent::Connected { id: 3 },
@@ -616,7 +796,7 @@ mod tests {
         let token = PushToken { provider: "fcm".into(), app: "dsip-test".into(), token: "token-1".into(), ..Default::default() };
         save_push(&dir, Some(&token)).unwrap();
         assert_eq!(load_push(&dir), Some(token.clone()));
-        assert!(matches!(token.command(), Command::Push { token: Some(t), .. } if t == "token-1"));
+        assert!(matches!(token.command(false), Command::Push { token: Some(t), .. } if t == "token-1"));
         save_push(&dir, None).unwrap();
         save_push(&dir, None).unwrap();
         assert_eq!(load_push(&dir), None);
@@ -625,7 +805,7 @@ mod tests {
         // kept before APNs' environment was: read as production
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(push_path(&dir), r#"{"provider":"apns","app":"com.feryx.dsip.voip","token":"ab12"}"#).unwrap();
-        assert!(matches!(load_push(&dir).unwrap().command(), Command::Push { environment: None, .. }));
+        assert!(matches!(load_push(&dir).unwrap().command(false), Command::Push { environment: None, .. }));
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 
@@ -636,18 +816,18 @@ mod tests {
 
         // the alert token may come first: messages alone
         let t = alert(None, "alert-1").unwrap();
-        let Command::Push { token, message_app, message_token, .. } = t.command() else { panic!() };
+        let Command::Push { token, message_app, message_token, .. } = t.command(false) else { panic!() };
         assert_eq!((token, message_app.as_deref(), message_token.as_deref()), (None, Some("com.feryx.dsip"), Some("alert-1")));
 
         // then PushKit's: both, in one command
         let t = voip(Some(t), "voip-1").unwrap();
-        let Command::Push { app, token, environment, message_token, .. } = t.command() else { panic!() };
+        let Command::Push { app, token, environment, message_token, .. } = t.command(false) else { panic!() };
         assert_eq!((app.as_deref(), token.as_deref(), environment.as_deref(), message_token.as_deref()),
                    (Some("com.feryx.dsip.voip"), Some("voip-1"), Some("sandbox"), Some("alert-1")));
 
         // a token gone leaves the other; both gone, nothing
         let t = alert(Some(t), "").unwrap();
-        assert!(matches!(t.command(), Command::Push { token: Some(_), message_token: None, message_app: None, .. }));
+        assert!(matches!(t.command(false), Command::Push { token: Some(_), message_token: None, message_app: None, .. }));
         assert_eq!(voip(Some(t), ""), None);
 
         // another provider's token replaces what was kept
@@ -664,16 +844,16 @@ mod tests {
         }))
         .unwrap();
         let mut s = state(vec![]);
-        let told = message_event(&message, &s).unwrap();
+        let told = message_event(&message, &s, None).unwrap();
         assert_eq!(
             serde_json::to_value(&told).unwrap(),
             serde_json::json!({"kind": "message", "conversation": "G1", "message": "M1", "name": "did:key:z6MkhaXg…2doK", "text": "are you there?", "what": "text"})
         );
         s.names.insert(message.from.clone(), "Carol".into());
-        assert!(matches!(message_event(&message, &s), Some(SystemEvent::Message { name, .. }) if name == "Carol"));
+        assert!(matches!(message_event(&message, &s, None), Some(SystemEvent::Message { name, .. }) if name == "Carol"));
         // one's own, synced from another device, is not told
         let mine = dsip_app::MessageView { mine: true, ..message };
-        assert_eq!(message_event(&mine, &s), None);
+        assert_eq!(message_event(&mine, &s, None), None);
     }
 
     #[test]
