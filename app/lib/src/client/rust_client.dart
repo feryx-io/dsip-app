@@ -114,6 +114,16 @@ class RustClient implements Client {
   Future<void> stop() => bridge.stop();
 
   @override
+  Future<void> retryAccounts() => bridge.retryAccounts();
+
+  @override
+  Future<void> labelAccount(String id, String label, {required bool muted}) =>
+      bridge.labelAccount(account: id, label: label, muted: muted);
+
+  @override
+  Future<void> deleteIdentity(String dir) => bridge.deleteIdentity(dir: dir);
+
+  @override
   void log(String line) => bridge.logLine(line: line);
 
   @override

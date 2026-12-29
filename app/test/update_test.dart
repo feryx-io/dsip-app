@@ -57,6 +57,8 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('DSIP 0.1.0'), 300, scrollable: settingsList());
+    await tester.ensureVisible(find.byKey(const Key('check-updates')));
+    await tester.pumpAndSettle();
     expect(find.text('DSIP 0.1.0'), findsOneWidget);
     expect(find.byKey(const Key('update-banner')), findsNothing);
 

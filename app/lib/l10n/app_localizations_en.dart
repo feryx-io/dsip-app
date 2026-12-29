@@ -1597,6 +1597,153 @@ class StringsEn extends Strings {
 
   @override
   String get introduceToHint => 'An identity (did:…) or an invitation link';
+
+  @override
+  String get accountsTitle => 'Accounts';
+
+  @override
+  String get accountsIntro =>
+      'Use more than one identity in this app, one for work for example. All of them are online at once.';
+
+  @override
+  String get accountsPrivacy =>
+      'Your accounts have separate keys, and your contacts are not told that they belong together. But a server that two of them use sees that both come from one internet address, and the service that wakes a phone sees one phone. Use a separate device for an account that nobody may link to the others.';
+
+  @override
+  String get accountAdd => 'Add an account';
+
+  @override
+  String get accountAddIntro =>
+      'Its calls, messages and contacts are kept apart from those of your other accounts, and shown in the same lists.';
+
+  @override
+  String get accountLabel => 'Account name';
+
+  @override
+  String get accountLabelHint => 'Only you see it: Work, for example';
+
+  @override
+  String get accountLabelNeeded => 'Enter a name for the account.';
+
+  @override
+  String accountUnnamed(int number) {
+    return 'Account $number';
+  }
+
+  @override
+  String get accountChange => 'Name and colour';
+
+  @override
+  String get accountColour => 'Colour';
+
+  @override
+  String accountColourNumber(int number) {
+    return 'Colour $number';
+  }
+
+  @override
+  String get accountMute => 'Mute';
+
+  @override
+  String get accountMuteHint =>
+      'No sound and no alerts for its calls and messages. They still show in the app.';
+
+  @override
+  String get accountMuted => 'Muted';
+
+  @override
+  String get accountRemove => 'Remove';
+
+  @override
+  String accountRemoveTitle(String account) {
+    return 'Remove $account?';
+  }
+
+  @override
+  String get accountRemoveBody =>
+      'Its calls and messages no longer arrive on this device, and its contacts and history are no longer shown here.';
+
+  @override
+  String get accountRemoveBackup =>
+      'If its key is only on this device, make a backup first. Without one, the identity cannot be brought back.';
+
+  @override
+  String get accountRemoveElsewhere =>
+      'Its key is on another of your devices, which can add this one again.';
+
+  @override
+  String get accountRemoveDelete =>
+      'Delete its keys and messages from this device';
+
+  @override
+  String accountRemoveKept(String folder) {
+    return 'Otherwise they stay in this folder, and the account can be added again from it: $folder';
+  }
+
+  @override
+  String accountRemoveUntouched(String folder) {
+    return 'Its folder is left as it is: $folder';
+  }
+
+  @override
+  String get accountBackUpFirst => 'Back up first';
+
+  @override
+  String accountsFull(int max) {
+    return 'This app runs $max accounts at most.';
+  }
+
+  @override
+  String get accountsInCall =>
+      'You can add or remove an account once your call is over.';
+
+  @override
+  String accountFailed(String account, String reason) {
+    return '$account did not start: $reason';
+  }
+
+  @override
+  String get accountFolderTaken =>
+      'This folder is already one of your accounts.';
+
+  @override
+  String get accountFilterAll => 'All';
+
+  @override
+  String get accountFrom => 'From';
+
+  @override
+  String get accountFromChoose => 'Choose an account';
+
+  @override
+  String accountFor(String account) {
+    return 'For $account';
+  }
+
+  @override
+  String callButtonAs(String account) {
+    return 'Call as $account';
+  }
+
+  @override
+  String messageHintAs(String account) {
+    return 'Message as $account';
+  }
+
+  @override
+  String get callsClearConfirmAll =>
+      'Delete the call history of all your accounts on this device?';
+
+  @override
+  String callsClearConfirmOf(String account) {
+    return 'Delete the call history of $account on this device?';
+  }
+
+  @override
+  String get settingsOfAccount => 'Settings of an account';
+
+  @override
+  String get settingsOfApp => 'Settings of the app, for every account';
 }
 
 /// The translations for English (`en_XA`).
@@ -3209,4 +3356,152 @@ class StringsEnXa extends StringsEn {
   @override
   String get introduceToHint =>
       '[Àñ íđéñţíţý (đíđ:…) óŕ àñ íñṽíţàţíóñ ĺíñķ one two t]';
+
+  @override
+  String get accountsTitle => '[Àççóúñţš o]';
+
+  @override
+  String get accountsIntro =>
+      '[Úšé ɱóŕé ţĥàñ óñé íđéñţíţý íñ ţĥíš àþþ, óñé ƒóŕ ŵóŕķ ƒóŕ éẋàɱþĺé. Àĺĺ óƒ ţĥéɱ àŕé óñĺíñé àţ óñçé. one two three four five ]';
+
+  @override
+  String get accountsPrivacy =>
+      '[Ýóúŕ àççóúñţš ĥàṽé šéþàŕàţé ķéýš, àñđ ýóúŕ çóñţàçţš àŕé ñóţ ţóĺđ ţĥàţ ţĥéý ƀéĺóñĝ ţóĝéţĥéŕ. Ɓúţ à šéŕṽéŕ ţĥàţ ţŵó óƒ ţĥéɱ úšé šééš ţĥàţ ƀóţĥ çóɱé ƒŕóɱ óñé íñţéŕñéţ àđđŕéšš, àñđ ţĥé šéŕṽíçé ţĥàţ ŵàķéš à þĥóñé šééš óñé þĥóñé. Úšé à šéþàŕàţé đéṽíçé ƒóŕ àñ àççóúñţ ţĥàţ ñóƀóđý ɱàý ĺíñķ ţó ţĥé óţĥéŕš. one two three four five six seven eight nine ten]';
+
+  @override
+  String get accountAdd => '[Àđđ àñ àççóúñţ one]';
+
+  @override
+  String get accountAddIntro =>
+      '[Íţš çàĺĺš, ɱéššàĝéš àñđ çóñţàçţš àŕé ķéþţ àþàŕţ ƒŕóɱ ţĥóšé óƒ ýóúŕ óţĥéŕ àççóúñţš, àñđ šĥóŵñ íñ ţĥé šàɱé ĺíšţš. one two three four five six ]';
+
+  @override
+  String get accountLabel => '[Àççóúñţ ñàɱé on]';
+
+  @override
+  String get accountLabelHint => '[Óñĺý ýóú šéé íţ: Ŵóŕķ, ƒóŕ éẋàɱþĺé one two]';
+
+  @override
+  String get accountLabelNeeded => '[Éñţéŕ à ñàɱé ƒóŕ ţĥé àççóúñţ. one tw]';
+
+  @override
+  String accountUnnamed(int number) {
+    return '[Àççóúñţ $number one]';
+  }
+
+  @override
+  String get accountChange => '[Ñàɱé àñđ çóĺóúŕ one]';
+
+  @override
+  String get accountColour => '[Çóĺóúŕ o]';
+
+  @override
+  String accountColourNumber(int number) {
+    return '[Çóĺóúŕ $number one]';
+  }
+
+  @override
+  String get accountMute => '[Ḿúţé ]';
+
+  @override
+  String get accountMuteHint =>
+      '[Ñó šóúñđ àñđ ñó àĺéŕţš ƒóŕ íţš çàĺĺš àñđ ɱéššàĝéš. Ţĥéý šţíĺĺ šĥóŵ íñ ţĥé àþþ. one two three four ]';
+
+  @override
+  String get accountMuted => '[Ḿúţéđ ]';
+
+  @override
+  String get accountRemove => '[Ŕéɱóṽé o]';
+
+  @override
+  String accountRemoveTitle(String account) {
+    return '[Ŕéɱóṽé $account? one]';
+  }
+
+  @override
+  String get accountRemoveBody =>
+      '[Íţš çàĺĺš àñđ ɱéššàĝéš ñó ĺóñĝéŕ àŕŕíṽé óñ ţĥíš đéṽíçé, àñđ íţš çóñţàçţš àñđ ĥíšţóŕý àŕé ñó ĺóñĝéŕ šĥóŵñ ĥéŕé. one two three four five six ]';
+
+  @override
+  String get accountRemoveBackup =>
+      '[Íƒ íţš ķéý íš óñĺý óñ ţĥíš đéṽíçé, ɱàķé à ƀàçķúþ ƒíŕšţ. Ŵíţĥóúţ óñé, ţĥé íđéñţíţý çàññóţ ƀé ƀŕóúĝĥţ ƀàçķ. one two three four five si]';
+
+  @override
+  String get accountRemoveElsewhere =>
+      '[Íţš ķéý íš óñ àñóţĥéŕ óƒ ýóúŕ đéṽíçéš, ŵĥíçĥ çàñ àđđ ţĥíš óñé àĝàíñ. one two three fo]';
+
+  @override
+  String get accountRemoveDelete =>
+      '[Đéĺéţé íţš ķéýš àñđ ɱéššàĝéš ƒŕóɱ ţĥíš đéṽíçé one two thr]';
+
+  @override
+  String accountRemoveKept(String folder) {
+    return '[Óţĥéŕŵíšé ţĥéý šţàý íñ ţĥíš ƒóĺđéŕ, àñđ ţĥé àççóúñţ çàñ ƀé àđđéđ àĝàíñ ƒŕóɱ íţ: $folder one two three four fiv]';
+  }
+
+  @override
+  String accountRemoveUntouched(String folder) {
+    return '[Íţš ƒóĺđéŕ íš ĺéƒţ àš íţ íš: $folder one two ]';
+  }
+
+  @override
+  String get accountBackUpFirst => '[Ɓàçķ úþ ƒíŕšţ on]';
+
+  @override
+  String accountsFull(int max) {
+    return '[Ţĥíš àþþ ŕúñš $max àççóúñţš àţ ɱóšţ. one two ]';
+  }
+
+  @override
+  String get accountsInCall =>
+      '[Ýóú çàñ àđđ óŕ ŕéɱóṽé àñ àççóúñţ óñçé ýóúŕ çàĺĺ íš óṽéŕ. one two three]';
+
+  @override
+  String accountFailed(String account, String reason) {
+    return '[$account đíđ ñóţ šţàŕţ: $reason one two]';
+  }
+
+  @override
+  String get accountFolderTaken =>
+      '[Ţĥíš ƒóĺđéŕ íš àĺŕéàđý óñé óƒ ýóúŕ àççóúñţš. one two thr]';
+
+  @override
+  String get accountFilterAll => '[Àĺĺ ]';
+
+  @override
+  String get accountFrom => '[Ƒŕóɱ ]';
+
+  @override
+  String get accountFromChoose => '[Çĥóóšé àñ àççóúñţ one ]';
+
+  @override
+  String accountFor(String account) {
+    return '[Ƒóŕ $account on]';
+  }
+
+  @override
+  String callButtonAs(String account) {
+    return '[Çàĺĺ àš $account one]';
+  }
+
+  @override
+  String messageHintAs(String account) {
+    return '[Ḿéššàĝé àš $account one ]';
+  }
+
+  @override
+  String get callsClearConfirmAll =>
+      '[Đéĺéţé ţĥé çàĺĺ ĥíšţóŕý óƒ àĺĺ ýóúŕ àççóúñţš óñ ţĥíš đéṽíçé? one two three f]';
+
+  @override
+  String callsClearConfirmOf(String account) {
+    return '[Đéĺéţé ţĥé çàĺĺ ĥíšţóŕý óƒ $account óñ ţĥíš đéṽíçé? one two thre]';
+  }
+
+  @override
+  String get settingsOfAccount => '[Šéţţíñĝš óƒ àñ àççóúñţ one t]';
+
+  @override
+  String get settingsOfApp =>
+      '[Šéţţíñĝš óƒ ţĥé àþþ, ƒóŕ éṽéŕý àççóúñţ one two t]';
 }

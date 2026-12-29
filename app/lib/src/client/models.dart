@@ -319,6 +319,17 @@ class ConversationView {
   /// Messages of others not read yet, on any of this identity's devices.
   final int unread;
 
+  /// It, called [group] here.
+  ConversationView called(String group) => ConversationView(
+    group: group,
+    conversation: conversation,
+    kind: kind,
+    peer: peer,
+    members: members,
+    pending: pending,
+    unread: unread,
+  );
+
   factory ConversationView.fromJson(Map<String, dynamic> j) => ConversationView(
     group: j['group'] as String,
     conversation: j['conversation'] as String,
@@ -437,6 +448,18 @@ class Messaging {
   /// The introductions sent, oldest first.
   final List<Introduced> introduced;
 
+  /// This, with [conversations] in place of its own.
+  Messaging withConversations(List<ConversationView> conversations) => Messaging(
+    mailbox: mailbox,
+    connected: connected,
+    conversations: conversations,
+    requests: requests,
+    introduced: introduced,
+    admission: admission,
+    deviceExpires: deviceExpires,
+    deviceRemoved: deviceRemoved,
+  );
+
   factory Messaging.fromJson(Map<String, dynamic> j) => Messaging(
     mailbox: j['mailbox'] as String?,
     connected: j['connected'] as bool? ?? false,
@@ -554,7 +577,40 @@ class AppState {
     this.profile = const Profile(),
     this.cards = const {},
     this.devices = const [],
+    this.account = '',
+    this.prefix,
   });
+
+  /// The account of this install it is the state of; empty where nobody said.
+  final String account;
+
+  /// What this account's conversations are named with here; null for the first account's, named by their group alone.
+  final String? prefix;
+
+  /// [id] of this account's, told from another account's of the same id: two accounts may have one group, one contact
+  /// or both ends of one call.
+  String own(String id) => prefix == null ? id : '$prefix/$id';
+
+  /// This as [account]'s: its conversations are named `prefix/group` when there is a [prefix], as the bridge names them.
+  AppState of(String account, {String? prefix}) => AppState(
+    me: me,
+    relay: relay,
+    calls: calls,
+    audio: audio,
+    messaging: prefix == null
+        ? messaging
+        : messaging.withConversations([for (final c in messaging.conversations) c.called('$prefix/${c.group}')]),
+    presence: presence,
+    video: video,
+    names: names,
+    history: history,
+    voice: voice,
+    profile: profile,
+    cards: cards,
+    devices: devices,
+    account: account,
+    prefix: prefix,
+  );
 
   /// This identity's other devices, the one added last first; only where [Me.holdsKey].
   final List<DeviceView> devices;
@@ -658,18 +714,52 @@ class Recording {
   );
 }
 
-/// One update from the app: the state, after the change it names (none for the first).
+/// [json], a change or a response of an account's, with its conversations named `prefix/group`, as [AppState.of] does.
+Map<String, dynamic> withPrefix(Map<String, dynamic> json, String prefix) {
+  Map<String, dynamic> named(Map<String, dynamic> j) =>
+      j['conversation'] is String ? {...j, 'conversation': '$prefix/${j['conversation']}'} : j;
+  return {
+    ...named(json),
+    if (json['message'] case final Map<String, dynamic> m) 'message': named(m),
+    if (json['messages'] case final List all) 'messages': [for (final m in all) named(m as Map<String, dynamic>)],
+  };
+}
+
+/// One update from the app: an account's state, after the change it names (none for the first); or that the account did
+/// not start.
 class Update {
-  const Update(this.state, this.change);
-  final AppState state;
+  const Update(AppState this._state, this.change, {this.account}) : failed = null;
+  const Update._failed(this.account, String this.failed) : _state = null, change = null;
+  final AppState? _state;
+
+  /// The state; none of an account that [failed].
+  AppState get state => _state!;
+
+  /// The account it is of; null where the app named none (the only one).
+  final String? account;
+
+  /// Why the account did not start; null when it did.
+  final String? failed;
 
   /// The change's JSON (`{"change": "call_added", …}`), or null.
   final Map<String, dynamic>? change;
 
   String? get kind => change?['change'] as String?;
 
-  factory Update.fromJson(Map<String, dynamic> j) =>
-      Update(AppState.fromJson(j['state'] as Map<String, dynamic>), j['change'] as Map<String, dynamic>?);
+  /// This as [account]'s, its conversations named with [prefix] ([AppState.of]).
+  Update of(String account, {String? prefix}) => Update(
+    state.of(account, prefix: prefix),
+    prefix == null || change == null ? change : withPrefix(change!, prefix),
+    account: account,
+  );
+
+  factory Update.fromJson(Map<String, dynamic> j) => j['failed'] is String
+      ? Update._failed(j['account'] as String?, j['failed'] as String)
+      : Update(
+          AppState.fromJson(j['state'] as Map<String, dynamic>),
+          j['change'] as Map<String, dynamic>?,
+          account: j['account'] as String?,
+        );
 }
 
 /// A message in a conversation.

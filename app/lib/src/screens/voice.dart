@@ -142,20 +142,20 @@ class _VoicemailDialogState extends State<VoicemailDialog> {
   @override
   void dispose() {
     // closed without sending: nothing is left behind
-    if (_started && !_sending) c.run({'command': 'cancel_recording'});
+    if (_started && !_sending) c.run({'command': 'cancel_recording'}, account: widget.offer.account);
     c.recordingFor = null;
     super.dispose();
   }
 
   Future<void> _record() async {
     c.recordingFor = VoicemailOffer.target;
-    final r = await c.run({'command': 'record', 'max_s': widget.offer.maxS});
+    final r = await c.run({'command': 'record', 'max_s': widget.offer.maxS}, account: widget.offer.account);
     if (mounted && r['response'] == 'ok') setState(() => _started = true);
   }
 
   Future<void> _send() async {
     setState(() => _sending = true);
-    final ok = await c.sendRecording(widget.offer.peer, purpose: 'voicemail', session: widget.offer.session);
+    final ok = await c.sendRecording(widget.offer.peer, purpose: 'voicemail', session: widget.offer.session, account: widget.offer.account);
     if (!mounted) return;
     Navigator.pop(context);
     if (ok) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Strings.of(context).voicemailSent)));
@@ -168,10 +168,11 @@ class _VoicemailDialogState extends State<VoicemailDialog> {
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
-        final recording = c.state?.voice.recording;
+        final state = c.stateOf(o.account);
+        final recording = state?.voice.recording;
         return AlertDialog(
           key: const Key('voicemail-offer'),
-          title: Text(s.voicemailOfferTitle(c.state?.nameOf(o.peer) ?? shortDid(o.peer))),
+          title: Text(s.voicemailOfferTitle(state?.nameOf(o.peer) ?? shortDid(o.peer))),
           content: _started && recording != null
               ? RecorderBar(
                   recording: recording,

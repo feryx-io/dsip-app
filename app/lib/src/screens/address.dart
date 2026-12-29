@@ -24,9 +24,9 @@ Future<Uint8List?> Function() pickPicture = () async {
 };
 
 /// Call [to], with video when [video] (asking for the camera first on a phone). When the key the call would be sealed to
-/// is not found, the user is asked what to do; nothing is chosen for them, and the choice is for this call alone. The
-/// last command's response.
-Future<Map<String, dynamic>> placeCall(BuildContext context, Controller controller, String to, {bool video = false}) async {
+/// is not found, the user is asked what to do; nothing is chosen for them, and the choice is for this call alone. It is
+/// [account] that calls. The last command's response.
+Future<Map<String, dynamic>> placeCall(BuildContext context, Controller controller, String to, {bool video = false, required String account}) async {
   final s = Strings.of(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (video) await controller.mobile?.requestCamera();
@@ -38,7 +38,7 @@ Future<Map<String, dynamic>> placeCall(BuildContext context, Controller controll
       messenger?.showSnackBar(SnackBar(content: Text(s.callLookingUp), duration: const Duration(seconds: 20)));
     });
     try {
-      return await controller.run({'command': command, 'to': did, if (video) 'video': true});
+      return await controller.run({'command': command, 'to': did, if (video) 'video': true}, account: account);
     } finally {
       if (said.isActive) {
         said.cancel();
@@ -51,7 +51,7 @@ Future<Map<String, dynamic>> placeCall(BuildContext context, Controller controll
   var r = await run('call');
   while (r['response'] == 'key_not_found') {
     if (!context.mounted) return r;
-    final choice = await _askKeyNotFound(context, controller.state?.nameOf(did) ?? shortDid(did));
+    final choice = await _askKeyNotFound(context, controller.stateOf(account)?.nameOf(did) ?? shortDid(did));
     if (choice == null) return r;
     r = await run(choice);
   }

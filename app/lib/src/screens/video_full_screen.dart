@@ -65,7 +65,7 @@ class _VideoFullScreenState extends State<VideoFullScreen> {
   static const _selfSide = 160.0;
 
   CallView? get _view =>
-      widget.controller.state?.calls.where((c) => c.id == widget.call && !c.state.ended).firstOrNull;
+      widget.controller.calls.where((c) => c.id == widget.call && !c.state.ended).firstOrNull;
 
   void _leave() {
     if (_left || !mounted) return;

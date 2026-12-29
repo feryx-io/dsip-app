@@ -5,7 +5,7 @@ import '../client/models.dart';
 import '../controller.dart';
 import 'form_dialog.dart';
 
-/// Ask the user what to call [did], starting from the name they gave it, and keep it on this device (`set_name`); an
+/// Ask the user what to call [did], a contact of the account [state] is of, starting from the name they gave it, and keep it on this device (`set_name`); an
 /// empty name takes it away.
 Future<void> editName(BuildContext context, Controller controller, AppState state, String did) async {
   final s = Strings.of(context);
@@ -21,5 +21,5 @@ Future<void> editName(BuildContext context, Controller controller, AppState stat
     ),
   );
   if (v == null) return;
-  await controller.run({'command': 'set_name', 'identity': did, if (v[0].isNotEmpty) 'name': v[0]});
+  await controller.run({'command': 'set_name', 'identity': did, if (v[0].isNotEmpty) 'name': v[0]}, account: state.account);
 }

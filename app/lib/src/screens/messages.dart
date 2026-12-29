@@ -6,6 +6,7 @@ import '../client/models.dart';
 import '../controller.dart';
 import '../theme.dart';
 import '../when.dart';
+import 'accounts.dart';
 import 'address.dart';
 import 'attachments.dart';
 import 'avatar.dart';
@@ -23,9 +24,8 @@ const voiceMaxS = 300;
 /// (introduce yourself), a new message to someone who accepted you, a new group. A message, or a conversation, is
 /// deleted on this device from its long press (a right click on a desktop).
 class MessagesScreen extends StatefulWidget {
-  const MessagesScreen({super.key, required this.controller, required this.state});
+  const MessagesScreen({super.key, required this.controller});
   final Controller controller;
-  final AppState state;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -34,8 +34,9 @@ class MessagesScreen extends StatefulWidget {
 class _MessagesScreenState extends State<MessagesScreen> {
   String? _open;
 
-  /// Someone to write to who has no conversation with this one yet (an introduction just accepted): its identity.
-  String? _draft;
+  /// Someone to write to who has no conversation with this one yet (an introduction just accepted): the
+  /// account that writes, and their identity.
+  (String, String)? _draft;
 
   Controller get c => widget.controller;
 
@@ -47,26 +48,27 @@ class _MessagesScreenState extends State<MessagesScreen> {
     await c.openThread(group);
   }
 
-  /// The direct conversation with [peer], if there is one.
-  ConversationView? _directWith(String peer) => widget.state.messaging.conversations
-      .where((x) => x.kind != 'group' && _peer(x, widget.state.me.identity) == peer)
-      .firstOrNull;
+  /// [account]'s direct conversation with [peer], if there is one.
+  ConversationView? _directWith(String account, String peer) {
+    final a = c.stateOf(account);
+    return a?.messaging.conversations.where((x) => x.kind != 'group' && _peer(x, a.me.identity) == peer).firstOrNull;
+  }
 
-  /// Go to the conversation with [peer], an introduction between you accepted: the one there is, or a new one, made
+  /// Go to [account]'s conversation with [peer], an introduction between you accepted: the one there is, or a new one, made
   /// by the first message; its introduction ([text], [theirs] or this one's) on top.
-  Future<void> _startWith(String peer, String? text, {required bool theirs}) async {
-    if (text != null && text.isNotEmpty) c.introductions[peer] = (text: text, theirs: theirs);
-    final existing = _directWith(peer);
+  Future<void> _startWith(String account, String peer, String? text, {required bool theirs}) async {
+    if (text != null && text.isNotEmpty) c.introductions[(account, peer)] = (text: text, theirs: theirs);
+    final existing = _directWith(account, peer);
     if (existing != null) return _select(existing.group);
     setState(() {
       _open = null;
-      _draft = peer;
+      _draft = (account, peer);
     });
   }
 
-  Future<void> _accept(RequestView r) async {
-    final response = await c.run({'command': 'accept_request', 'id': r.id});
-    if (response['response'] == 'ok' && mounted) await _startWith(r.from, r.purpose, theirs: true);
+  Future<void> _accept(AppState a, RequestView r) async {
+    final response = await c.run({'command': 'accept_request', 'id': r.id}, account: a.account);
+    if (response['response'] == 'ok' && mounted) await _startWith(a.account, r.from, r.purpose, theirs: true);
   }
 
   @override
@@ -109,10 +111,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final s = Strings.of(context);
     final v = await showDialog<List<String>>(
       context: context,
-      builder: (_) => FormDialog(title: s.actionNewMessage, fields: [s.newMessageTo, s.messageHint], action: s.send),
+      builder: (_) => FormDialog(title: s.actionNewMessage, fields: [s.newMessageTo, s.messageHint], action: s.send, accounts: c),
     );
     if (v == null) return;
-    final r = await c.run({'command': 'message', 'to': identityIn(v[0]), 'text': v[1]});
+    final r = await c.run({'command': 'message', 'to': identityIn(v[0]), 'text': v[1]}, account: c.from);
     if (r['response'] == 'conversation') await _select(r['conversation'] as String);
   }
 
@@ -120,23 +122,28 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final s = Strings.of(context);
     final v = await showDialog<List<String>>(
       context: context,
-      builder: (_) => FormDialog(title: s.actionNewGroup, fields: [s.newGroupMembers], hints: [s.newGroupHint], lines: 4),
+      builder: (_) => FormDialog(title: s.actionNewGroup, fields: [s.newGroupMembers], hints: [s.newGroupHint], lines: 4, accounts: c),
     );
     if (v == null) return;
     final members = v[0].split(RegExp(r'\s+')).where((m) => m.isNotEmpty).toList();
-    final r = await c.run({'command': 'create_group', 'members': members});
+    final r = await c.run({'command': 'create_group', 'members': members}, account: c.from);
     if (r['response'] == 'conversation') await _select(r['conversation'] as String);
   }
 
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final m = widget.state.messaging;
-    if (m.mailbox == null) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(s.messagingOff)));
-    final open = m.conversations.where((x) => x.group == _open).firstOrNull;
+    // the accounts the list is of that have a mailbox: without one there are no messages
+    final shown = [for (final a in c.shown) if (a.messaging.mailbox != null) a];
+    if (shown.isEmpty && !c.several) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(s.messagingOff)));
+    // the conversation open stays, whichever account the list is of
+    final found = c.conversation(_open);
+    final open = found?.$2;
+    // one account of several is said to be the one a banner is about
+    String about(AppState a, String text) => c.several ? '${c.labelOf(a.account)}: $text' : text;
     // the draft's conversation made (by either side): it, from now on
-    if (_draft case final peer? when _directWith(peer) != null) {
-      final group = _directWith(peer)!.group;
+    if (_draft case (final account, final peer) when _directWith(account, peer) != null) {
+      final group = _directWith(account, peer)!.group;
       WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _select(group) : null);
     }
     // no alert for a message in the conversation being read
@@ -144,28 +151,35 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if ((open?.unread ?? 0) > 0) WidgetsBinding.instance.addPostFrameCallback((_) => c.readShown());
     final list = ListView(
             children: [
-              if (m.deviceRemoved)
-                MaterialBanner(
-                  key: const Key('device-removed'),
-                  leading: const Icon(Icons.block),
-                  content: Text(s.deviceRemovedHere),
-                  actions: const [SizedBox.shrink()],
-                )
-              else if (m.admission case final why?)
-                AdmissionBanner(why: why, controller: c)
-              else if (!m.connected)
-                MaterialBanner(content: Text(s.messagingOffline), actions: const [SizedBox.shrink()]),
-              if (m.deviceExpires case final at?)
-                MaterialBanner(
-                  key: const Key('device-expires'),
-                  leading: const Icon(Icons.warning_amber_outlined),
-                  content: Text(
-                    at * 1000 <= DateTime.now().millisecondsSinceEpoch
-                        ? s.deviceExpired
-                        : s.deviceExpires(MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(at * 1000))),
+              AccountFilter(controller: c, padding: const EdgeInsets.fromLTRB(8, 8, 8, 0)),
+              for (final a in shown) ...[
+                if (a.messaging.deviceRemoved)
+                  MaterialBanner(
+                    key: Key(a.own('device-removed')),
+                    leading: const Icon(Icons.block),
+                    content: Text(about(a, s.deviceRemovedHere)),
+                    actions: const [SizedBox.shrink()],
+                  )
+                else if (a.messaging.admission case final why?)
+                  AdmissionBanner(key: ValueKey(a.own('admission-banner')), why: why, controller: c, state: a)
+                else if (!a.messaging.connected)
+                  MaterialBanner(content: Text(about(a, s.messagingOffline)), actions: const [SizedBox.shrink()]),
+                if (a.messaging.deviceExpires case final at?)
+                  MaterialBanner(
+                    key: Key(a.own('device-expires')),
+                    leading: const Icon(Icons.warning_amber_outlined),
+                    content: Text(
+                      about(
+                        a,
+                        at * 1000 <= DateTime.now().millisecondsSinceEpoch
+                            ? s.deviceExpired
+                            : s.deviceExpires(MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(at * 1000))),
+                      ),
+                    ),
+                    actions: const [SizedBox.shrink()],
                   ),
-                  actions: const [SizedBox.shrink()],
-                ),
+              ],
+              if (shown.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(s.messagingOff)),
               Padding(
                 padding: const EdgeInsets.all(8),
                 child: Wrap(
@@ -178,17 +192,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   ],
                 ),
               ),
-              if (m.requests.isNotEmpty) ...[
+              if (shown.any((a) => a.messaging.requests.isNotEmpty)) ...[
                 _Heading(s.requestsTitle),
-                for (final r in m.requests)
+                for (final (a, r) in [for (final a in shown) for (final r in a.messaging.requests) (a, r)])
                   ListTile(
-                    key: Key('request-${r.id}'),
-                    isThreeLine: r.purpose != null || r.card != null,
+                    key: Key('request-${a.own(r.id)}'),
+                    isThreeLine: r.purpose != null || r.card != null || c.several,
                     // the card they sent with it, shown here only (core §19.4), and said below to be unverified
                     leading: r.card == null
                         ? null
                         : Avatar(controller: c, did: r.from, name: r.card!.name ?? r.name, cardPicture: r.card!.picture, claimBeside: true),
-                    title: Text(switch ((widget.state.names[r.from], r.name)) {
+                    title: Text(switch ((a.names[r.from], r.name)) {
                       (final String mine, _) => mine,
                       (null, final String offered) => s.requestFrom(offered),
                       _ => shortDid(r.from),
@@ -197,6 +211,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // which of the user's identities they ask
+                        if (c.several) AccountTag(controller: c, account: a.account, text: s.accountFor(c.labelOf(a.account))),
                         if (r.purpose != null) Text(r.purpose!, key: Key('request-purpose-${r.id}')),
                         SelectableText(r.from, style: Theme.of(context).textTheme.bodySmall),
                         if (r.card != null)
@@ -213,39 +229,49 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         IconButton(
                           tooltip: s.requestAccept,
                           icon: const Icon(Icons.check),
-                          onPressed: () => _accept(r),
+                          onPressed: () => _accept(a, r),
                         ),
                         IconButton(
                           tooltip: s.requestDecline,
                           icon: const Icon(Icons.close),
-                          onPressed: () => c.run({'command': 'decline_request', 'id': r.id}),
+                          onPressed: () => c.run({'command': 'decline_request', 'id': r.id}, account: a.account),
                         ),
                       ],
                     ),
                   ),
               ],
               _Heading(s.conversationsTitle),
-              if (m.conversations.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(s.conversationsNone)),
-              for (final x in m.conversations)
+              if (shown.every((a) => a.messaging.conversations.isEmpty)) Padding(padding: const EdgeInsets.all(16), child: Text(s.conversationsNone)),
+              for (final (a, x) in [for (final a in shown) for (final x in a.messaging.conversations) (a, x)])
                 ListTile(
                   key: Key('conversation-${x.group}'),
                   selected: x.group == _open,
                   // someone: their picture or initials, as on Contacts; a group: a group
-                  leading: switch (_peer(x, widget.state.me.identity)) {
+                  leading: switch (_peer(x, a.me.identity)) {
                     final String peer => Avatar(
                       controller: c,
                       did: peer,
-                      name: widget.state.names[peer],
-                      cardPicture: widget.state.cards[peer]?.picture,
+                      name: a.names[peer],
+                      cardPicture: a.cards[peer]?.picture,
                     ),
                     null => Icon(x.kind == 'group' ? Icons.group_outlined : Icons.person_outline),
                   },
                   title: Text(
-                    _title(s, x, widget.state),
+                    _title(s, x, a),
                     style: x.unread > 0 ? const TextStyle(fontWeight: FontWeight.bold) : null,
                   ),
                   // waiting here to be sent: the mailbox is out of reach
-                  subtitle: x.pending > 0 ? Signal(icon: Icons.schedule_outlined, label: s.conversationPending(x.pending)) : null,
+                  subtitle: switch ((c.several, x.pending > 0)) {
+                    (false, false) => null,
+                    (false, true) => Signal(icon: Icons.schedule_outlined, label: s.conversationPending(x.pending)),
+                    (true, final waits) => Wrap(
+                      spacing: 10,
+                      children: [
+                        AccountTag(controller: c, account: a.account),
+                        if (waits) Signal(icon: Icons.schedule_outlined, label: s.conversationPending(x.pending)),
+                      ],
+                    ),
+                  },
                   onTap: () => _select(x.group),
                   onLongPress: () => _deleteConversation(x),
                   trailing: Row(
@@ -266,25 +292,25 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ],
                   ),
                 ),
-              if (m.introduced.isNotEmpty) ...[
+              if (shown.any((a) => a.messaging.introduced.isNotEmpty)) ...[
                 _Heading(s.introducedTitle),
-                for (final i in m.introduced.reversed)
+                for (final (a, i) in [for (final a in shown) for (final i in a.messaging.introduced.reversed) (a, i)])
                   ListTile(
-                    key: Key('introduced-${i.to}'),
+                    key: Key('introduced-${a.own(i.to)}'),
                     // accepted: write to them
-                    onTap: i.accepted ? () => _startWith(i.to, i.purpose, theirs: false) : null,
+                    onTap: i.accepted ? () => _startWith(a.account, i.to, i.purpose, theirs: false) : null,
                     leading: Icon(i.accepted ? Icons.check_circle_outline : Icons.hourglass_empty),
-                    title: Text(widget.state.names[i.to] ?? i.name ?? shortDid(i.to), overflow: TextOverflow.ellipsis),
+                    title: Text(a.names[i.to] ?? i.name ?? shortDid(i.to), overflow: TextOverflow.ellipsis),
                     subtitle: Text(
-                      '${i.accepted ? s.introducedAccepted : s.introducedWaiting} · ${i.purpose}',
+                      [if (c.several) c.labelOf(a.account), i.accepted ? s.introducedAccepted : s.introducedWaiting, i.purpose].join(' · '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: IconButton(
-                      key: Key('introduced-forget-${i.to}'),
+                      key: Key('introduced-forget-${a.own(i.to)}'),
                       tooltip: s.introducedForget,
                       icon: const Icon(Icons.close),
-                      onPressed: () => c.run({'command': 'forget_introduction', 'to': i.to}),
+                      onPressed: () => c.run({'command': 'forget_introduction', 'to': i.to}, account: a.account),
                     ),
                   ),
               ],
@@ -295,18 +321,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
       key: ValueKey(open.group),
       controller: c,
       conversation: open,
-      state: widget.state,
+      state: found!.$1,
       onLeft: () => setState(() => _open = null),
       onBack: narrow ? () => setState(() => _open = null) : null,
       onDelete: () => _deleteConversation(open),
     );
-    final draft = _draft == null || open != null
+    final writes = c.stateOf(_draft?.$1 ?? '');
+    final draft = writes == null || open != null
         ? null
         : _Draft(
             key: ValueKey('draft-$_draft'),
             controller: c,
-            peer: _draft!,
-            state: widget.state,
+            peer: _draft!.$2,
+            state: writes,
             onBack: narrow ? () => setState(() => _draft = null) : null,
             onMade: _select,
           );
@@ -381,7 +408,7 @@ class _ThreadState extends State<_Thread> {
   Future<void> _send() async {
     final text = _text.text.trim();
     if (text.isEmpty) return;
-    final r = await widget.controller.run({'command': 'message', 'to': group, 'text': text});
+    final r = await widget.controller.run({'command': 'message', 'to': group, 'text': text}, account: widget.state.account);
     if (r['response'] == 'conversation') _text.clear();
   }
 
@@ -394,7 +421,7 @@ class _ThreadState extends State<_Thread> {
     final (path, name) = picked;
     setState(() => _sending = name);
     try {
-      await widget.controller.run({'command': 'send_file', 'to': group, 'path': path, 'name': name});
+      await widget.controller.run({'command': 'send_file', 'to': group, 'path': path, 'name': name}, account: widget.state.account);
     } finally {
       if (mounted) setState(() => _sending = null);
     }
@@ -403,7 +430,7 @@ class _ThreadState extends State<_Thread> {
   /// Record a voice message for this conversation (up to [voiceMaxS]); sent from the bar that shows it.
   Future<void> _record() async {
     widget.controller.recordingFor = group;
-    final r = await widget.controller.run({'command': 'record', 'max_s': voiceMaxS});
+    final r = await widget.controller.run({'command': 'record', 'max_s': voiceMaxS}, account: widget.state.account);
     if (r['response'] != 'ok') widget.controller.recordingFor = null;
     if (mounted) setState(() {});
   }
@@ -411,7 +438,7 @@ class _ThreadState extends State<_Thread> {
   Future<void> _sendRecording() async {
     setState(() => _sending = Strings.of(context).voiceMessage);
     try {
-      await widget.controller.sendRecording(group);
+      await widget.controller.sendRecording(group, account: widget.state.account);
     } finally {
       if (mounted) setState(() => _sending = null);
     }
@@ -419,7 +446,7 @@ class _ThreadState extends State<_Thread> {
 
   Future<void> _dropRecording() async {
     widget.controller.recordingFor = null;
-    await widget.controller.run({'command': 'cancel_recording'});
+    await widget.controller.run({'command': 'cancel_recording'}, account: widget.state.account);
     if (mounted) setState(() {});
   }
 
@@ -451,9 +478,19 @@ class _ThreadState extends State<_Thread> {
 
   /// Call the one this conversation is with, and show the call.
   Future<void> _call(String peer, {bool video = false}) async {
-    final r = await placeCall(context, widget.controller, peer, video: video);
+    final r = await placeCall(context, widget.controller, peer, video: video, account: widget.state.account);
     if (r['response'] == 'call') widget.controller.showTab(Tabs.calls);
   }
+
+  Widget _withAccount(Widget signal) => !widget.controller.several
+      ? signal
+      : Wrap(
+          spacing: 10,
+          children: [
+            AccountTag(key: const Key('thread-account'), controller: widget.controller, account: widget.state.account),
+            signal,
+          ],
+        );
 
   /// [peer]'s presence as it is shown to us, when we follow them and their relay has said.
   String? _presenceOf(String peer) => widget.state.presence.following.where((f) => f.identity == peer).firstOrNull?.state;
@@ -512,7 +549,8 @@ class _ThreadState extends State<_Thread> {
           ),
           title: Text(_title(s, x, widget.state), key: const Key('thread-title'), maxLines: 1, overflow: TextOverflow.ellipsis),
           // every conversation is end-to-end encrypted (M§5); their presence, when it is shown to us
-          subtitle: Signal(
+          // with several accounts, which one it is of comes first
+          subtitle: _withAccount(Signal(
             key: const Key('thread-signal'),
             icon: Icons.lock_outline,
             good: true,
@@ -522,7 +560,7 @@ class _ThreadState extends State<_Thread> {
               if (peer != null && _presenceOf(peer) != null) presenceLabel(s, _presenceOf(peer), theirs: true),
               if (roomForVideoButton(context) || peer == null || _presenceOf(peer) == null) s.signalEncrypted,
             ].join(' · '),
-          ),
+          )),
           trailing: x.kind != 'group'
               ? Wrap(
                   spacing: 4,
@@ -696,7 +734,7 @@ class _ThreadState extends State<_Thread> {
                 child: TextField(
                   key: const Key('compose'),
                   controller: _text,
-                  decoration: composeDecoration(s.messageHint),
+                  decoration: composeDecoration(composeHint(s, widget.controller, widget.state)),
                   onSubmitted: (_) => _send(),
                 ),
               ),
@@ -708,6 +746,10 @@ class _ThreadState extends State<_Thread> {
     );
   }
 }
+
+/// What an empty message field says: with several accounts, as which one the user writes.
+String composeHint(Strings s, Controller c, AppState state) =>
+    c.several ? s.messageHintAs(c.labelOf(state.account)) : s.messageHint;
 
 /// The introduction a new contact came with, on top of the conversation with them.
 class _Introduction extends StatelessWidget {
@@ -722,7 +764,7 @@ class _Introduction extends StatelessWidget {
   final String name;
 
   /// [peer]'s introduction, if one was accepted this run.
-  static _Introduction? of(Controller c, AppState state, String peer) => switch (c.introductions[peer]) {
+  static _Introduction? of(Controller c, AppState state, String peer) => switch (c.introductions[(state.account, peer)]) {
     final i? => _Introduction(peer: peer, text: i.text, theirs: i.theirs, name: state.nameOf(peer)),
     null => null,
   };
@@ -772,13 +814,13 @@ class _DraftState extends State<_Draft> {
   Future<void> _send() async {
     final text = _text.text.trim();
     if (text.isEmpty) return;
-    final r = await widget.controller.run({'command': 'message', 'to': widget.peer, 'text': text});
+    final r = await widget.controller.run({'command': 'message', 'to': widget.peer, 'text': text}, account: widget.state.account);
     if (r['response'] == 'conversation') widget.onMade(r['conversation'] as String);
   }
 
   /// Call them, and show the call.
   Future<void> _call({bool video = false}) async {
-    final r = await placeCall(context, widget.controller, widget.peer, video: video);
+    final r = await placeCall(context, widget.controller, widget.peer, video: video, account: widget.state.account);
     if (r['response'] == 'call') widget.controller.showTab(Tabs.calls);
   }
 
@@ -829,7 +871,7 @@ class _DraftState extends State<_Draft> {
                   key: const Key('compose'),
                   controller: _text,
                   autofocus: true,
-                  decoration: composeDecoration(s.messageHint),
+                  decoration: composeDecoration(composeHint(s, widget.controller, widget.state)),
                   onSubmitted: (_) => _send(),
                 ),
               ),
@@ -843,8 +885,8 @@ class _DraftState extends State<_Draft> {
 }
 
 /// Ask to introduce the user to someone: the identity, why, and what to call them, each filled in with [initial]
-/// when it comes from a shared contact (the user never handles the DID then).
-Future<void> introduce(BuildContext context, Controller c, {List<String> initial = const []}) async {
+/// when it comes from a shared contact (the user never handles the DID then). As [account], or the one the user picks.
+Future<void> introduce(BuildContext context, Controller c, {List<String> initial = const [], String? account}) async {
   final s = Strings.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final v = await showDialog<List<String>>(
@@ -855,6 +897,8 @@ Future<void> introduce(BuildContext context, Controller c, {List<String> initial
       hints: [s.introduceToHint, s.introducePurposeHint, s.introduceNameHint],
       optionalFields: const {2},
       initial: initial,
+      accounts: c,
+      account: account,
       scanPrefix: inviteScanPrefix,
       scanLabel: s.inviteScan,
       onScan: (code) {
@@ -867,7 +911,7 @@ Future<void> introduce(BuildContext context, Controller c, {List<String> initial
   // an invitation link pasted where the identity goes: the identity it names, and its name unless one was typed
   final who = parseInvite(v[0]);
   final name = v[2].isNotEmpty ? v[2] : who?.name ?? '';
-  final response = await c.run({'command': 'introduce', 'to': who?.did ?? v[0], 'purpose': v[1], if (name.isNotEmpty) 'name': name});
+  final response = await c.run({'command': 'introduce', 'to': who?.did ?? v[0], 'purpose': v[1], if (name.isNotEmpty) 'name': name}, account: account ?? c.from);
   if (response['response'] == 'ok') messenger.showSnackBar(SnackBar(content: Text(s.introduceSent)));
 }
 
@@ -921,7 +965,7 @@ class _SharedContact extends StatelessWidget {
             padding: const EdgeInsets.only(top: 8, bottom: 2),
             child: FilledButton.tonalIcon(
               key: Key('shared-contact-introduce-${message.id}'),
-              onPressed: () => introduce(context, controller, initial: [did, s.sharedContactPurpose(from), message.name ?? '']),
+              onPressed: () => introduce(context, controller, account: state.account, initial: [did, s.sharedContactPurpose(from), message.name ?? '']),
               icon: const Icon(Icons.waving_hand_outlined),
               label: Text(s.actionIntroduce),
             ),
@@ -1055,11 +1099,14 @@ class _Bubble extends StatelessWidget {
 /// The mailbox enrols only by admission code and does not serve this identity yet (M§4.1, spec-gap 185): why, and a
 /// field for the code its operator gave when the user signed up. Until it is accepted nothing is sent or received.
 class AdmissionBanner extends StatefulWidget {
-  const AdmissionBanner({super.key, required this.why, required this.controller});
+  const AdmissionBanner({super.key, required this.why, required this.controller, required this.state});
 
   /// `required`, `refused`, `rate-limited` or `full`.
   final String why;
   final Controller controller;
+
+  /// The state of the account whose mailbox it is.
+  final AppState state;
 
   @override
   State<AdmissionBanner> createState() => _AdmissionBannerState();
@@ -1080,7 +1127,7 @@ class _AdmissionBannerState extends State<AdmissionBanner> {
     if (code.isEmpty || _busy) return;
     setState(() => _busy = true);
     // a refusal is said as every command's is, and the banner then says why (the state's `admission`)
-    await widget.controller.run({'command': 'admit', 'code': code});
+    await widget.controller.run({'command': 'admit', 'code': code}, account: widget.state.account);
     if (mounted) setState(() => _busy = false);
   }
 
@@ -1095,10 +1142,11 @@ class _AdmissionBannerState extends State<AdmissionBanner> {
     };
     final canTry = widget.why != 'full';
     return MaterialBanner(
-      key: const Key('admission'),
+      key: Key(widget.state.own('admission')),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.controller.several) AccountTag(controller: widget.controller, account: widget.state.account),
           Text(text),
           if (canTry) ...[
             const SizedBox(height: 8),

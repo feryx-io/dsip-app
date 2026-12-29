@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../controller.dart';
+import 'accounts.dart';
 import 'scan.dart';
 
 /// A dialog of text fields, answered with their values (trimmed) once every one is filled (or at once, when [optional]);
@@ -19,6 +21,8 @@ class FormDialog extends StatefulWidget {
     this.scanPrefix,
     this.scanLabel,
     this.onScan,
+    this.accounts,
+    this.account,
   });
   final String title;
   final List<String> fields;
@@ -45,6 +49,11 @@ class FormDialog extends StatefulWidget {
   /// What a scanned code puts in the fields, by index: null leaves a field as it is.
   final List<String?> Function(String code)? onScan;
 
+  /// Asks which account it is for too, when there are several: the answer is [Controller.from]. With [account], it is
+  /// for that one, and says so.
+  final Controller? accounts;
+  final String? account;
+
   @override
   State<FormDialog> createState() => _FormDialogState();
 }
@@ -63,8 +72,14 @@ class _FormDialogState extends State<FormDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.accounts == null
+      ? _build(context)
+      : ListenableBuilder(listenable: widget.accounts!, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
     final s = Strings.of(context);
+    final several = widget.accounts?.several ?? false;
+    final unpicked = several && widget.account == null && widget.accounts!.from == null;
     final values = [for (final c in _controllers) c.text.trim()];
     return AlertDialog(
       title: Text(widget.title),
@@ -73,6 +88,16 @@ class _FormDialogState extends State<FormDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (several)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: widget.account == null
+                    ? AccountFrom(controller: widget.accounts!)
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: AccountTag(controller: widget.accounts!, account: widget.account!),
+                      ),
+              ),
             for (var i = 0; i < widget.fields.length; i++)
               TextField(
                 key: Key('field-$i'),
@@ -111,7 +136,7 @@ class _FormDialogState extends State<FormDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
         FilledButton(
           // the fields as they are when pressed, not as they were drawn
-          onPressed: widget.optional || [for (var i = 0; i < values.length; i++) if (!widget.optionalFields.contains(i)) values[i]].every((v) => v.isNotEmpty)
+          onPressed: unpicked ? null : widget.optional || [for (var i = 0; i < values.length; i++) if (!widget.optionalFields.contains(i)) values[i]].every((v) => v.isNotEmpty)
               ? () => Navigator.pop(context, [for (final c in _controllers) c.text.trim()])
               : null,
           child: Text(widget.action ?? widget.title),

@@ -9,6 +9,7 @@ import '../alerts.dart';
 import '../client/models.dart';
 import '../controller.dart';
 import '../log_file.dart';
+import 'accounts.dart';
 import 'backup_file.dart';
 import 'first_run.dart' show hintsCheck;
 import 'update.dart';
@@ -26,14 +27,12 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final heading = Theme.of(context).textTheme.titleMedium;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    final sound = [
         // A phone's microphone and speaker follow the call's route (the call's screen), not a list here.
         if (controller.mobile == null) ...[
           Text(s.settingsSound, style: heading),
           const SizedBox(height: 8),
-          SoundSettings(controller: controller, audio: state.audio),
+          SoundSettings(controller: controller, audio: controller.audio ?? state.audio),
           const SizedBox(height: 8),
           // a call ringing here rings on the speaker (a phone's system rings for it: no switch there)
           SwitchListTile(
@@ -46,6 +45,9 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(height: 32),
         ],
+    ];
+    // what belongs to one identity: the account chosen
+    final own = [
         Text(s.settingsCalls, style: heading),
         // §19.4: off, a caller this identity has not accepted (and that has not accepted it) is refused and asked to
         // introduce itself; the app starts again to change it, so not while a call is up
@@ -71,7 +73,7 @@ class SettingsScreen extends StatelessWidget {
         const Divider(height: 32),
         Text(s.settingsConnection, style: heading),
         const SizedBox(height: 8),
-        ConnectionSettings(controller: controller),
+        ConnectionSettings(key: ValueKey('connection-${controller.chosen}'), controller: controller),
         const Divider(height: 32),
         Text(s.settingsBackup, style: heading),
         const SizedBox(height: 8),
@@ -85,6 +87,8 @@ class SettingsScreen extends StatelessWidget {
         const SizedBox(height: 8),
         WebSettings(controller: controller),
         const Divider(height: 32),
+    ];
+    final rest = [
         Text(s.settingsAlerts, style: heading),
         AlertsSettings(controller: controller),
         // the app's own log, to send when something goes wrong; only where the app keeps one
@@ -98,7 +102,30 @@ class SettingsScreen extends StatelessWidget {
         Text(s.settingsAbout, style: heading),
         const SizedBox(height: 8),
         AboutSettings(controller: controller),
-      ],
+    ];
+    final accounts = [
+      Text(s.accountsTitle, key: const Key('accounts'), style: heading),
+      const SizedBox(height: 8),
+      AccountsSettings(controller: controller),
+      const Divider(height: 32),
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: controller.several
+          ? [
+              ...accounts,
+              Text(s.settingsOfAccount, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              AccountChooser(controller: controller),
+              if (controller.failed.containsKey(controller.chosen)) AccountDown(controller: controller, account: controller.chosen),
+              ...own,
+              Text(s.settingsOfApp, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              ...sound,
+              ...rest,
+            ]
+          // with one, the way to a second is after everything that is its own
+          : [...sound, ...own, ...accounts, ...rest],
     );
   }
 }
@@ -189,7 +216,7 @@ class SoundSettings extends StatelessWidget {
         IconButton(
           tooltip: s.settingsSoundRefresh,
           icon: const Icon(Icons.refresh),
-          onPressed: () => controller.run({'command': 'audio_devices'}),
+          onPressed: () => controller.run({'command': 'audio_devices'}, account: controller.running.firstOrNull?.account),
         ),
       ],
     );
@@ -207,7 +234,7 @@ class ConnectionSettings extends StatefulWidget {
 
 class _ConnectionSettingsState extends State<ConnectionSettings> {
   final _form = GlobalKey<FormState>();
-  late final Map<String, dynamic> _saved = widget.controller.settings ?? {};
+  late final Map<String, dynamic> _saved = widget.controller.accountSettings ?? {};
   late final _relay = TextEditingController(text: _saved['relay'] as String? ?? '');
   late final _mailbox = TextEditingController(text: (_saved['mailbox'] as Map?)?['uri'] as String? ?? '');
   late final _mailboxDid = TextEditingController(text: (_saved['mailbox'] as Map?)?['did'] as String? ?? '');
@@ -230,7 +257,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
   /// The settings saved, with what this form edits replaced: the rest (identity, audio, ca, …) kept.
   Map<String, dynamic> _edited() {
     // the settings as they are now: the sound's choices on this screen save on their own, after this form was made
-    final s = {...(widget.controller.settings ?? _saved)}..removeWhere((k, _) => const {'relay', 'mailbox', 'hints_nodes', 'stun'}.contains(k));
+    final s = {...(widget.controller.accountSettings ?? _saved)}..removeWhere((k, _) => const {'relay', 'mailbox', 'hints_nodes', 'stun'}.contains(k));
     final mailbox = _text(_mailbox);
     final hints = _text(_hints);
     final stun = _text(_stun);
@@ -248,7 +275,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final s = Strings.of(context);
-    final busy = widget.controller.state?.calls.any((c) => !c.state.ended) ?? false;
+    final busy = widget.controller.inCall;
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -262,7 +289,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     );
     if (go != true) return;
     setState(() => _busy = true);
-    await widget.controller.restart(_edited());
+    await widget.controller.restartAccount(_edited());
     if (mounted) setState(() => _busy = false);
   }
 
@@ -348,7 +375,7 @@ class BackupSettings extends StatelessWidget {
           key: const Key('backup'),
           icon: const Icon(Icons.key_outlined),
           label: Text(s.settingsBackupMake),
-          onPressed: () => showDialog<void>(context: context, builder: (_) => BackupDialog(controller: controller)),
+          onPressed: () => showDialog<void>(context: context, builder: (_) => BackupDialog(controller: controller, settings: controller.accountSettings ?? const {})),
         ),
       ],
     );
@@ -357,8 +384,11 @@ class BackupSettings extends StatelessWidget {
 
 /// The passphrase twice, then the code.
 class BackupDialog extends StatefulWidget {
-  const BackupDialog({super.key, required this.controller});
+  const BackupDialog({super.key, required this.controller, required this.settings});
   final Controller controller;
+
+  /// The settings of the account backed up: its identity's folder, and the servers a backup keeps.
+  final Map<String, dynamic> settings;
 
   @override
   State<BackupDialog> createState() => _BackupDialogState();
@@ -389,11 +419,11 @@ class _BackupDialogState extends State<BackupDialog> {
       _failed = null;
     });
     try {
-      final dir = widget.controller.settings?['identity'] as String? ?? '';
+      final dir = widget.settings['identity'] as String? ?? '';
       final backup = await widget.controller.client.exportIdentity(
         dir,
         _passphrase.text,
-        settings: widget.controller.settings,
+        settings: widget.settings,
       );
       if (mounted) {
         setState(() {
@@ -564,7 +594,7 @@ class _WebDialogState extends State<WebDialog> {
 
   Future<void> _prepare() async {
     if (!_form.currentState!.validate()) return;
-    final settings = widget.controller.settings ?? const {};
+    final settings = widget.controller.accountSettings ?? const {};
     final mailbox = settings['mailbox'] as Map<String, dynamic>?;
     await _step(() async {
       final plan = await widget.controller.client.webPrepare(
@@ -750,7 +780,7 @@ class DevicesSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final state = controller.state;
+    final state = controller.stateOf(controller.chosen);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -789,7 +819,7 @@ class DevicesSettings extends StatelessWidget {
   Future<void> _remove(BuildContext context, DeviceView d) async {
     final s = Strings.of(context);
     final name = d.name ?? s.deviceUnnamed;
-    final web = controller.state?.me.identity.startsWith('did:web:') ?? false;
+    final web = controller.stateOf(controller.chosen)?.me.identity.startsWith('did:web:') ?? false;
     final reason = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -853,7 +883,7 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
   Future<void> _invite() async {
     final client = widget.controller.client;
     try {
-      final qr = await client.pairingInvite(widget.controller.settings?['identity'] as String? ?? '');
+      final qr = await client.pairingInvite(widget.controller.accountSettings?['identity'] as String? ?? '');
       if (!mounted || qr == null) return;
       setState(() => _inviteQr = qr);
       _inviting = true;
@@ -932,7 +962,7 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
       setState(() => _refused = true);
       return;
     }
-    final welcome = await client.pairingWelcome(widget.controller.settings?['identity'] as String? ?? '', join);
+    final welcome = await client.pairingWelcome(widget.controller.accountSettings?['identity'] as String? ?? '', join);
     await widget.controller.run({'command': 'device_added'});
     if (mounted) setState(() => _welcome = welcome);
     // scanned with where the new device listens: sent there, and shown in case it does not arrive

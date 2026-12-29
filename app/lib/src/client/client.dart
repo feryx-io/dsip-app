@@ -92,14 +92,25 @@ abstract class Client {
   /// Start the app from [settings] (`dsip-app`'s `Settings` as JSON).
   Future<void> start(Map<String, dynamic> settings);
 
-  /// Do [command] (`{"command": "call", "to": …}`); the response (`{"response": "ok"}`, `{"response": "error",
+  /// Do [command] (`{"command": "call", "to": …}`), as the account its `account` names (none: the first); the response (`{"response": "ok"}`, `{"response": "error",
   /// "message": …}`, …).
   Future<Map<String, dynamic>> command(Map<String, dynamic> command);
 
-  /// The state now, then after every change, until the app stops.
+  /// Each account's state now, then after every change, until the app stops; and each account that did not start.
   Stream<Update> updates();
 
   Future<void> stop();
+
+  /// Try again the accounts that did not start; [updates] says how it went. The others are not touched.
+  Future<void> retryAccounts();
+
+  /// The running account [id] is called [label] from now on, and is [muted] or not: what the system shows of its calls
+  /// and messages, and whether they make a sound.
+  Future<void> labelAccount(String id, String label, {required bool muted});
+
+  /// Delete the identity in [dir] from this device: its keys and everything in the folder. Only once its account is
+  /// stopped.
+  Future<void> deleteIdentity(String dir);
 
   /// One line for the app's log ([readLog]): what the screens did, beside what the core did.
   void log(String line);

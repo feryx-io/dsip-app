@@ -9,6 +9,7 @@ import 'tray.dart';
 import 'theme.dart';
 import 'screens/update.dart';
 import 'screens/voice.dart';
+import 'screens/accounts.dart';
 import 'screens/calls.dart';
 import 'screens/contacts.dart';
 import 'screens/first_run.dart';
@@ -144,12 +145,12 @@ class _HomeState extends State<Home> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
       });
-      return CallKeys(controller: widget.controller, state: widget.state, child: Scaffold(
+      return CallKeys(controller: widget.controller, child: Scaffold(
         key: const Key('locked'),
         body: SafeArea(
           child: Column(
             children: [
-              Expanded(child: LiveCalls(controller: widget.controller, state: widget.state)),
+              Expanded(child: LiveCalls(controller: widget.controller)),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: OutlinedButton.icon(
@@ -167,7 +168,9 @@ class _HomeState extends State<Home> {
     final error = widget.controller.takeError();
     final notice = widget.controller.takeNotice();
     final popup = widget.controller.takePopup();
-    String who(String did) => widget.controller.state?.nameOf(did) ?? shortDid(did);
+    // of one of the accounts: its names, and its own name after them when there are several
+    final account = notice?['account'] as String? ?? '';
+    String who(String did) => widget.controller.withAccountName(widget.controller.stateOf(account)?.nameOf(did) ?? shortDid(did), account);
     final told = switch (notice?['change']) {
       'granted' => s.noticeGranted(who(notice!['by'] as String)),
       'removed' => s.noticeRemoved(who(notice!['by'] as String)),
@@ -181,11 +184,14 @@ class _HomeState extends State<Home> {
     final invite = widget.controller.takeInvite();
     // an invitation the app was opened with: the user is asked, with who it names filled in; their own is passed
     // over, and one from somebody they already talk with opens that conversation, there being nothing to ask
-    if (invite != null && invite.did != widget.state.me.identity) {
+    if (invite != null && !widget.controller.running.any((a) => a.me.identity == invite.did)) {
       final me = widget.state.me.identity;
-      final known = widget.state.messaging.conversations
-          .where((x) => x.kind != 'group' && (x.peer ?? x.members.where((m) => m != me).firstOrNull) == invite.did)
-          .firstOrNull;
+      // with several accounts the user may know them as one and mean another: asked, which account it is for too
+      final known = widget.controller.several
+          ? null
+          : widget.state.messaging.conversations
+                .where((x) => x.kind != 'group' && (x.peer ?? x.members.where((m) => m != me).firstOrNull) == invite.did)
+                .firstOrNull;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (known != null) {
           widget.controller.showConversation(known.group);
@@ -214,7 +220,9 @@ class _HomeState extends State<Home> {
     }
     final state = widget.state;
     // what waits on Messages: requests to answer, and conversations with something unread
-    final waiting = state.messaging.requests.length + state.messaging.conversations.where((c) => c.unread > 0).length;
+    final waiting = [
+      for (final a in widget.controller.running) a.messaging.requests.length + a.messaging.conversations.where((c) => c.unread > 0).length,
+    ].fold(0, (a, b) => a + b);
     final destinations = <(Widget, String)>[
       (const Icon(Icons.call_outlined), s.navCalls),
       (
@@ -233,7 +241,8 @@ class _HomeState extends State<Home> {
     final lit = _tab == Tabs.settings ? Tabs.me : _tab;
     void select(int i) => setState(() => widget.controller.tab = i);
     // a call ringing here is answered from any tab: its own row, with the rest of it, is on the calls tab
-    final ringing = _tab == Tabs.calls ? null : state.live.where((c) => c.ringingHere).firstOrNull;
+    final ringing = _tab == Tabs.calls ? null : widget.controller.live.where((c) => c.ringingHere).firstOrNull;
+    final called = ringing == null ? null : widget.controller.ofCall(ringing.id)!;
     final body = Column(
       children: [
         UpdateBanner(controller: widget.controller),
@@ -243,8 +252,9 @@ class _HomeState extends State<Home> {
             leading: const Icon(Icons.ring_volume),
             content: Text(
               [
-                s.alertIncoming(state.nameOf(ringing.peer, offered: ringing.peerName)),
-                if (state.onAnother(ringing)) s.callSecond,
+                s.alertIncoming(called!.nameOf(ringing.peer, offered: ringing.peerName)),
+                if (widget.controller.several) s.accountFor(widget.controller.labelOf(called.account)),
+                if (widget.controller.onAnother(ringing)) s.callSecond,
               ].join('\n'),
             ),
             actions: [
@@ -259,7 +269,7 @@ class _HomeState extends State<Home> {
                   widget.controller.run({'command': 'answer', 'call': ringing.id});
                   select(Tabs.calls);
                 },
-                child: Text(state.onAnother(ringing) ? s.callEndAndAnswer : s.callAnswer),
+                child: Text(widget.controller.onAnother(ringing) ? s.callEndAndAnswer : s.callAnswer),
               ),
             ],
           ),
@@ -291,9 +301,17 @@ class _HomeState extends State<Home> {
           ),
         Expanded(
           child: switch (_tab) {
-            Tabs.calls => CallsScreen(controller: widget.controller, state: state),
-            Tabs.messages => MessagesScreen(controller: widget.controller, state: state),
-            Tabs.contacts => ContactsScreen(controller: widget.controller, state: state),
+            Tabs.calls => CallsScreen(controller: widget.controller),
+            Tabs.messages => MessagesScreen(controller: widget.controller),
+            Tabs.contacts => ContactsScreen(controller: widget.controller),
+            // these are of one account: the one chosen, or why it is not there
+            Tabs.presence || Tabs.me when widget.controller.failed.containsKey(widget.controller.chosen) => ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                AccountChooser(controller: widget.controller),
+                AccountDown(controller: widget.controller, account: widget.controller.chosen),
+              ],
+            ),
             Tabs.presence => PresenceScreen(controller: widget.controller, state: state),
             Tabs.me => MeScreen(controller: widget.controller, state: state),
             _ => Column(
@@ -313,7 +331,7 @@ class _HomeState extends State<Home> {
     );
     // A phone (or a narrow window): the tabs along the bottom, clear of the system's bars; else down the side.
     if (MediaQuery.sizeOf(context).width < 600) {
-      return CallKeys(controller: widget.controller, state: state, child: Scaffold(
+      return CallKeys(controller: widget.controller, child: Scaffold(
         body: SafeArea(bottom: false, child: body),
         bottomNavigationBar: NavigationBar(
           selectedIndex: lit,
@@ -322,7 +340,7 @@ class _HomeState extends State<Home> {
         ),
       ));
     }
-    return CallKeys(controller: widget.controller, state: state, child: Scaffold(
+    return CallKeys(controller: widget.controller, child: Scaffold(
       body: Row(
         children: [
           NavigationRail(
@@ -345,9 +363,8 @@ class _HomeState extends State<Home> {
 /// declines it or hangs up the call in progress, Ctrl+M mutes or unmutes it; Cmd in place of Ctrl on a Mac. A text
 /// field being typed in keeps its own keys (Ctrl+Backspace deletes a word there).
 class CallKeys extends StatelessWidget {
-  const CallKeys({super.key, required this.controller, required this.state, required this.child});
+  const CallKeys({super.key, required this.controller, required this.child});
   final Controller controller;
-  final AppState state;
   final Widget child;
 
   static final answer = [
@@ -365,7 +382,7 @@ class CallKeys extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final live = state.live;
+    final live = controller.live;
     final ringing = live.where((c) => c.ringingHere).firstOrNull;
     final up = live.where((c) => c.state.answered).firstOrNull;
     void run(String command, int call) => controller.run({'command': command, 'call': call});
