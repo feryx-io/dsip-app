@@ -325,6 +325,10 @@ async fn introduced_granted_messaged_and_answered_through_mailboxes_found_by_hin
     assert!(mine.mine && mine.path.is_some(), "the sender keeps a copy too");
     alice.command(Command::DeleteMessage { conversation: conversation.clone(), id: m.id.clone() }).await;
     bob.command(Command::DeleteMessage { conversation: conversation.clone(), id: m.id.clone() }).await;
+    for kept in [mine.path.as_deref().unwrap(), &path] {
+        assert!(!std::path::Path::new(kept).exists(), "a message deleted takes its file with it: {kept}");
+    }
+    assert!(file.exists(), "the file she sent it from is hers");
     let messages = thread(&alice, &conversation).await;
 
     // Alice deletes his message on her device; his thread still has it

@@ -390,3 +390,46 @@ async fn a_call_to_someone_on_another_relay_goes_through_theirs_and_carries_soun
     call_of(alice.command(Command::Hangup { call: Some(id) }).await);
     until(&bob, "ended at Bob", |s| s.calls.values().all(|c| c.state.ended())).await;
 }
+
+/// One call at a time has the microphone: answering a second ends the first, whose far end hears nothing of the second.
+#[tokio::test(flavor = "multi_thread")]
+async fn answering_a_second_call_ends_the_first() {
+    let net = Network::new();
+    let (alice, bob, carol) = (app(&net, "Alice").await, app(&net, "Bob").await, app(&net, "Carol").await);
+    let bobs = bob.state().me.identity;
+    let up = |s: &dsip_app::State| s.calls.values().any(|c| matches!(c.state, CallState::Answered { .. }) && c.media);
+    for a in [&alice, &carol] {
+        a.hold_key_records(net.key_records());
+    }
+    let first = call_of(alice.command(Command::Call { to: bobs.clone(), video: false }).await);
+    until(&bob, "the first rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    call_of(bob.command(Command::Answer { call: None }).await);
+    until(&alice, "the first is up", up).await;
+    until(&bob, "the first is up at Bob", up).await;
+
+    let second = call_of(carol.command(Command::Call { to: bobs, video: false }).await);
+    until(&bob, "the second rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    assert!(!alice.state().calls[&first].state.ended(), "a call only ringing ends nothing");
+    call_of(bob.command(Command::Answer { call: None }).await);
+    until(&carol, "the second is up", |s| s.calls.get(&second).is_some_and(|c| c.media)).await;
+    let heard = |a: &App, id: u64| a.state().calls.get(&id).and_then(|c| c.sound.as_ref().map(|n| n.heard)).unwrap_or(0);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let before = (heard(&alice, first), heard(&carol, second));
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let after = (heard(&alice, first), heard(&carol, second));
+    eprintln!("packets heard in 4 s: Alice {}, Carol {}", after.0 - before.0, after.1 - before.1);
+    until(&alice, "the first is over", |s| s.calls.get(&first).is_none_or(|c| c.state.ended())).await;
+    assert!(!carol.state().calls[&second].state.ended());
+
+    // on a call, none is placed; hung up, the next can be at once
+    let another = Command::Call { to: alice.state().me.identity, video: false };
+    assert!(matches!(bob.command(another.clone()).await, Response::Error { .. }), "a second call was placed beside the first");
+    call_of(bob.command(Command::Hangup { call: None }).await);
+    bob.hold_key_records(net.key_records());
+    let began = std::time::Instant::now();
+    while matches!(bob.command(another.clone()).await, Response::Error { .. }) {
+        assert!(began.elapsed() < Duration::from_secs(2), "still on the call hung up");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    eprintln!("free to call {} ms after hanging up", began.elapsed().as_millis());
+}
