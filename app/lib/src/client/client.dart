@@ -118,7 +118,7 @@ abstract class Client {
   /// This copy's version.
   String appVersion();
 
-  /// The latest release when it is newer than this copy; null when this is the latest.
+  /// The latest release when it is newer than this copy; null when this is the latest. Throws an [UpdateFailure].
   Future<UpdateInfo?> checkForUpdate();
 
   /// Fetch the release [checkForUpdate] found, checked against its signed manifest.
@@ -126,6 +126,26 @@ abstract class Client {
 
   /// Install the release fetched once this process has gone, and start the app again: the caller quits right after.
   Future<void> installUpdate();
+}
+
+/// Why a check for a newer release, or fetching it, failed.
+class UpdateFailure implements Exception {
+  const UpdateFailure(this.reason, {this.unreachable = false});
+
+  /// What the updater says of a failure. A server it never reached is marked in the text (`rust/src/api/update.rs`).
+  factory UpdateFailure.told(String text) => text.startsWith(_unreachable)
+      ? UpdateFailure(text.substring(_unreachable.length), unreachable: true)
+      : UpdateFailure(text);
+
+  static const _unreachable = 'unreachable: ';
+
+  final String reason;
+
+  /// The update server was not reached, after several attempts: a matter of the connection.
+  final bool unreachable;
+
+  @override
+  String toString() => reason;
 }
 
 /// A welcome code the new device received over the local network: the code, and the identity it is from.

@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use anvil_update::{App, Available, Install, Updater};
+use std::time::Duration;
+
+use anvil_update::{App, Available, Install, UpdateError, Updater};
 
 /// The app as the updater knows it: what each installer calls it, and where (`app/packaging`).
 pub const DSIP: App = App { name: "DSIP", windows_dir: "DSIP", mac_bundle: "DSIP.app", deb_prefix: "/opt/dsip" };
@@ -26,6 +28,48 @@ pub const UPDATE_KEY: [u8; 32] = [
 
 static AVAILABLE: Mutex<Option<Available>> = Mutex::new(None);
 static DOWNLOADED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// How an error begins when the update server was not reached; its cause follows. The screen says it in words of its
+/// own (`rust_client.dart`).
+const UNREACHABLE: &str = "unreachable: ";
+
+/// How long to wait before each further attempt at a server that was not reached.
+const WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+
+/// Do `ask`, and again after each of `waits` while the server is not reached: a connection that fails now and then
+/// (a computer just woken, a network just changed) is not worth telling the user of. An answer of any kind is taken as
+/// it is, and what took until its time limit is not begun again.
+async fn reaching<T, F>(waits: &[Duration], mut ask: impl FnMut() -> F) -> anyhow::Result<T>
+where
+    F: std::future::Future<Output = Result<T, UpdateError>>,
+{
+    let mut waits = waits.iter();
+    loop {
+        let e = match ask().await {
+            Ok(v) => return Ok(v),
+            Err(UpdateError::Http(e)) if e.status().is_none() && (e.is_connect() || e.is_request() || e.is_timeout()) => e,
+            Err(e) => return Err(e.into()),
+        };
+        match waits.next().filter(|_| !e.is_timeout()) {
+            Some(wait) => tokio::time::sleep(*wait).await,
+            None => anyhow::bail!("{UNREACHABLE}{}", causes(&e)),
+        }
+    }
+}
+
+/// `e` and what caused it, each once: reqwest's own text leaves out why.
+fn causes(e: &dyn std::error::Error) -> String {
+    let mut text = e.to_string();
+    let mut next = e.source();
+    while let Some(cause) = next {
+        let why = cause.to_string();
+        if !text.contains(&why) {
+            text = format!("{text}: {why}");
+        }
+        next = cause.source();
+    }
+    text
+}
 
 fn updater() -> anyhow::Result<&'static Updater> {
     static UPDATER: OnceLock<Updater> = OnceLock::new();
@@ -47,7 +91,7 @@ pub fn app_version() -> String {
 /// copy is the latest.
 pub async fn check_for_update() -> anyhow::Result<String> {
     let updater = updater()?;
-    let available = crate::api::app::runtime().spawn(async move { updater.check().await }).await??;
+    let available = crate::api::app::runtime().spawn(reaching(&WAITS, move || updater.check())).await??;
     let info = available.as_ref().map(|a| {
         let (reason, download) = match updater.install_kind() {
             Install::Manual { reason, target } => (
@@ -73,7 +117,7 @@ pub async fn download_update() -> anyhow::Result<()> {
     let updater = updater()?;
     let available = AVAILABLE.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| anyhow::anyhow!("no update has been found"))?;
     let dir = private_folder()?;
-    let path = crate::api::app::runtime().spawn(async move { updater.download(&available, &dir).await }).await??;
+    let path = crate::api::app::runtime().spawn(async move { reaching(&WAITS, || updater.download(&available, &dir)).await }).await??;
     *DOWNLOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
     Ok(())
 }
@@ -116,6 +160,51 @@ pub fn install_update() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// An updater whose server hangs up on the first `drops` connections and has no release for the later ones, and
+    /// how many connections it had.
+    async fn served(drops: usize) -> (Updater, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let feed = format!("http://{}/", tcp.local_addr().unwrap());
+        let had = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = had.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = tcp.accept().await {
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = s.read(&mut [0u8; 2048]).await;
+                if n >= drops {
+                    let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
+                }
+            }
+        });
+        (Updater::with_app(DSIP, "0.1.0", &feed, &UPDATE_KEY, Install::detect(&DSIP)).unwrap(), had)
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_fails_is_tried_again_and_an_answer_is_not() {
+        let (updater, had) = served(1).await;
+        let e = reaching(&[Duration::ZERO; 2], || updater.check()).await.unwrap_err().to_string();
+        assert!(e.contains("404") && !e.starts_with(UNREACHABLE), "{e}");
+        assert_eq!(had.load(std::sync::atomic::Ordering::SeqCst), 2, "dropped once, then answered");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_not_reached_is_said_with_the_cause() {
+        let (updater, had) = served(usize::MAX).await;
+        let e = reaching(&[Duration::ZERO; 2], || updater.check()).await.unwrap_err().to_string();
+        assert!(e.starts_with(UNREACHABLE), "{e}");
+        assert_eq!(had.load(std::sync::atomic::Ordering::SeqCst), 3, "three attempts in all");
+
+        // nobody listens: the system's reason is in the text, which reqwest's own leaves out
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let feed = format!("http://127.0.0.1:{port}/");
+        let updater = Updater::with_app(DSIP, "0.1.0", &feed, &UPDATE_KEY, Install::detect(&DSIP)).unwrap();
+        let e = reaching(&[], || updater.check()).await.unwrap_err().to_string();
+        assert!(e.starts_with(UNREACHABLE) && e.to_lowercase().contains("os error"), "{e}");
+    }
+
     /// The key built in is the one the release workflow checks signatures against.
     #[test]
     fn the_key_built_in_is_the_release_workflows() {

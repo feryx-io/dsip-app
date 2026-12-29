@@ -1903,6 +1903,12 @@ abstract class Strings {
   /// **'Could not update: {reason}'**
   String updateFailed(String reason);
 
+  /// No description provided for @updateUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach the update server. Check your connection and try again.'**
+  String get updateUnreachable;
+
   /// No description provided for @updateInstall.
   ///
   /// In en, this message translates to:

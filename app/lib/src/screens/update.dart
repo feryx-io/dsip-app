@@ -24,7 +24,7 @@ class UpdateBanner extends StatelessWidget {
       leading: const Icon(Icons.system_update),
       content: Text(switch ((downloading, failed, u.canInstall, controller.inCall)) {
         (true, _, _, _) => installing ? s.updateInstalling(u.version) : s.updateDownloading(u.version),
-        (_, true, _, _) => s.updateFailed(controller.updateError ?? ''),
+        (_, true, _, _) => _failed(s, controller),
         (_, _, false, _) => s.updateByHand(u.version, u.reason ?? ''),
         (_, _, true, true) => s.updateAfterCall(u.version),
         _ => s.updateAvailable(u.version),
@@ -61,7 +61,7 @@ class AboutSettings extends StatelessWidget {
       'latest' => s.updateLatest,
       'downloading' => s.updateDownloading(u?.version ?? ''),
       'installing' => s.updateInstalling(u?.version ?? ''),
-      'failed' => s.updateFailed(controller.updateError ?? ''),
+      'failed' => _failed(s, controller),
       _ => u == null ? null : s.updateAvailable(u.version),
     };
     return Column(
@@ -87,6 +87,15 @@ class AboutSettings extends StatelessWidget {
             if (status != null) Text(status, key: const Key('update-status')),
           ],
         ),
+        if (controller.updateStatus == 'failed' && controller.updateUnreachable)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: SelectableText(
+              controller.updateError ?? '',
+              key: const Key('update-detail'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         ],
         const SizedBox(height: 8),
         TextButton.icon(
@@ -99,3 +108,7 @@ class AboutSettings extends StatelessWidget {
     );
   }
 }
+
+/// Why updating failed: that the server was not reached in plain words, anything else as the updater says it.
+String _failed(Strings s, Controller controller) =>
+    controller.updateUnreachable ? s.updateUnreachable : s.updateFailed(controller.updateError ?? '');

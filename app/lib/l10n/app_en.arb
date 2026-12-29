@@ -690,6 +690,7 @@
       }
     }
   },
+  "updateUnreachable": "Could not reach the update server. Check your connection and try again.",
   "updateInstall": "Update and restart",
   "updateDownload": "Download",
   "updateLater": "Later",

@@ -1094,6 +1094,10 @@ class StringsEn extends Strings {
   }
 
   @override
+  String get updateUnreachable =>
+      'Could not reach the update server. Check your connection and try again.';
+
+  @override
   String get updateInstall => 'Update and restart';
 
   @override
@@ -2848,6 +2852,10 @@ class StringsEnXa extends StringsEn {
   String updateFailed(String reason) {
     return '[Çóúĺđ ñóţ úþđàţé: $reason one t]';
   }
+
+  @override
+  String get updateUnreachable =>
+      '[Çóúĺđ ñóţ ŕéàçĥ ţĥé úþđàţé šéŕṽéŕ. Çĥéçķ ýóúŕ çóññéçţíóñ àñđ ţŕý àĝàíñ. one two three four]';
 
   @override
   String get updateInstall => '[Úþđàţé àñđ ŕéšţàŕţ one ]';

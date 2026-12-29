@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dsip_app/src/app.dart';
+import 'package:dsip_app/src/client/client.dart';
 import 'package:dsip_app/src/client/models.dart';
 import 'package:dsip_app/src/controller.dart';
 import 'package:dsip_app/src/settings.dart';
@@ -161,6 +162,28 @@ void main() {
     await tester.tap(find.text('Later'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('update-banner')), findsNothing);
+  });
+
+  testWidgets('a server that is not reached is said in plain words, the cause under them; the next check clears it', (tester) async {
+    client.checkFails = UpdateFailure.told('unreachable: error sending request: dns error: no such host');
+    await open(tester);
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('check-updates')), 300, scrollable: settingsList());
+    await tester.ensureVisible(find.byKey(const Key('check-updates')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('check-updates')));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not reach the update server. Check your connection and try again.'), findsOneWidget);
+    expect(find.text('error sending request: dns error: no such host'), findsOneWidget);
+    expect(find.textContaining('unreachable:'), findsNothing);
+    client.checkFails = null;
+    await tester.tap(find.byKey(const Key('check-updates')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('update-detail')), findsNothing);
+    expect(find.textContaining('Could not reach'), findsNothing);
   });
 
   testWidgets('a check that fails says why', (tester) async {

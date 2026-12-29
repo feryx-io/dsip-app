@@ -300,6 +300,7 @@
   "updateInstalling": "[Íñšţàĺĺíñĝ ĐŠÍÞ {version}… one tw]",
   "updateDownloading": "[Ĝéţţíñĝ ĐŠÍÞ {version}… one t]",
   "updateFailed": "[Çóúĺđ ñóţ úþđàţé: {reason} one t]",
+  "updateUnreachable": "[Çóúĺđ ñóţ ŕéàçĥ ţĥé úþđàţé šéŕṽéŕ. Çĥéçķ ýóúŕ çóññéçţíóñ àñđ ţŕý àĝàíñ. one two three four]",
   "updateInstall": "[Úþđàţé àñđ ŕéšţàŕţ one ]",
   "updateDownload": "[Đóŵñĺóàđ o]",
   "updateLater": "[Ĺàţéŕ ]",

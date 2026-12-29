@@ -146,6 +146,9 @@ class Controller extends ChangeNotifier {
   /// Why the last check or update failed.
   String? updateError;
 
+  /// It failed because the update server was not reached: [updateError] is then a detail.
+  bool updateUnreachable = false;
+
   Timer? _updateTimer;
 
   /// The state of each account that runs, by its id.
@@ -1051,6 +1054,7 @@ class Controller extends ChangeNotifier {
     } catch (e) {
       updateStatus = 'failed';
       updateError = '$e';
+      updateUnreachable = e is UpdateFailure && e.unreachable;
     }
     notifyListeners();
   }
@@ -1090,6 +1094,7 @@ class Controller extends ChangeNotifier {
     } catch (e) {
       updateStatus = 'failed';
       updateError = '$e';
+      updateUnreachable = e is UpdateFailure && e.unreachable;
       notifyListeners();
       // the app stopped for an install that did not start: it runs again as it was
       if (stopped && settings != null) await _startOrSay(settings!);
