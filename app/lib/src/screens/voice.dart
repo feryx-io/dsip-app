@@ -44,7 +44,7 @@ class VoiceNote extends StatelessWidget {
           icon: Icon(playing ? Icons.stop : (message.voicemail ? Icons.voicemail : Icons.play_arrow)),
           onPressed: path == null
               ? null
-              : () => playing ? controller.run({'command': 'stop_playing'}) : controller.playVoice(path),
+              : () => playing ? controller.run({'command': 'stop_playing'}) : controller.playVoice(path, account: controller.conversation(message.conversation)?.$1.account),
         ),
         // on a phone: the speaker or the ear; with a headset there is nothing to choose
         if (playing && (controller.playingOn == PlayOn.speaker || controller.playingOn == PlayOn.earpiece))

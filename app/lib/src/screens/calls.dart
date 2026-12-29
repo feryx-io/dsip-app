@@ -200,7 +200,14 @@ class _CallsScreenState extends State<CallsScreen> {
           // a new address: which account calls is picked and shown here, and said on the button
           to,
           const SizedBox(height: 8),
-          Wrap(spacing: 12, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [AccountFrom(controller: controller), ...buttons]),
+          // on a phone the buttons are a line of their own, so that none is left alone on the next
+          if (!roomForVideoButton(context)) Align(alignment: AlignmentDirectional.centerStart, child: AccountFrom(controller: controller)),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [if (roomForVideoButton(context)) AccountFrom(controller: controller), ...buttons],
+          ),
         ],
         const SizedBox(height: 16),
         if (live.isEmpty && ended.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(s.callsNone)),
@@ -233,17 +240,24 @@ class _CallsScreenState extends State<CallsScreen> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          a.nameOf(c.peer, offered: c.peerName),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              a.nameOf(c.peer, offered: c.peerName),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: c.missed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+                            ),
+                            // a phone's line has no room for it beside the name
+                            if (controller.several && !roomForVideoButton(context)) AccountTag(controller: controller, account: a.account),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 12),
-                      if (controller.several) ...[
+                      if (controller.several && roomForVideoButton(context)) ...[
                         ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: roomForVideoButton(context) ? 160 : 84),
+                          constraints: const BoxConstraints(maxWidth: 160),
                           child: AccountTag(controller: controller, account: a.account),
                         ),
                         const SizedBox(width: 12),

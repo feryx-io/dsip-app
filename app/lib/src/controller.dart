@@ -826,10 +826,10 @@ class Controller extends ChangeNotifier {
   PlayOn? playingOn;
 
   /// Play the voice message at [path]: on a phone from its speaker, or a headset (the user may take it to the ear,
-  /// [setPlayingOn]).
-  Future<void> playVoice(String path) async {
+  /// [setPlayingOn]). It is of a conversation of [account]'s.
+  Future<void> playVoice(String path, {String? account}) async {
     await setPlayingOn(PlayOn.speaker);
-    final r = await run({'command': 'play', 'path': path});
+    final r = await run({'command': 'play', 'path': path}, account: account);
     if (errorOf(r) != null) await setPlayingOn(null);
   }
 

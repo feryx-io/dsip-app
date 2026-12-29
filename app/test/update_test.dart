@@ -171,6 +171,8 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('check-updates')), 300, scrollable: settingsList());
+    await tester.ensureVisible(find.byKey(const Key('check-updates')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('check-updates')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not update: Exception: no network'), findsOneWidget);
