@@ -101,6 +101,27 @@ void main() {
     expect(alerter.shown, isEmpty);
   });
 
+  testWidgets('what the app tells goes by itself, and the button of each of several works', (tester) async {
+    await open(tester);
+    await push(tester, message);
+    expect(find.byKey(const Key('alert')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('alert')), findsNothing, reason: 'it goes by itself');
+
+    await push(tester, message);
+    await push(tester, message);
+    final button = find.descendant(of: find.byType(SnackBar), matching: find.text('Open'));
+    for (var left = 1; left >= 0; left--) {
+      controller.showTab(Tabs.calls);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect((controller.tab, controller.visibleConversation), (Tabs.messages, group), reason: '$left left');
+      expect(find.byKey(const Key('alert')), findsNWidgets(left));
+    }
+  });
+
   testWidgets("a message while a phone's app is behind: the system's own notification where it has one, else the app's", (tester) async {
     final mobile = FakeMobile()..ownMessages = true;
     controller = Controller(client, SettingsStore(dir), alerter: alerter, mobile: mobile);

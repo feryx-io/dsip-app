@@ -219,8 +219,9 @@ class _HomeState extends State<Home> {
     if (popup != null) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          key: const Key('alert'),
-          content: Text('${popup.title}: ${popup.body}', maxLines: 3, overflow: TextOverflow.ellipsis),
+          // no key of its own: one with the key of the last would take over its button, pressed already
+          content: Text('${popup.title}: ${popup.body}', key: const Key('alert'), maxLines: 3, overflow: TextOverflow.ellipsis),
+          persist: false, // Flutter keeps one with a button until it is pressed
           action: SnackBarAction(label: s.alertOpen, onPressed: () => widget.controller.openAlert(popup.payload)),
         )),
       );
