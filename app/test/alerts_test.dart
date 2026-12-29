@@ -144,6 +144,26 @@ void main() {
     expect(reads(), hasLength(2));
   });
 
+  testWidgets('a request and a missed call already there with the update before their own are told, once', (tester) async {
+    // the core sends the state as it is when it sends, which may be ahead of the change it tells of
+    await open(tester);
+    controller.foreground = false;
+    final messaging = state['messaging'] as Map<String, dynamic>;
+    messaging['requests'] = [
+      ...messaging['requests'] as List,
+      {'id': '01M6EKRTVG3C55DFMQ401G3MB1', 'from': 'did:key:z6MkErin', 'name': 'Erin', 'purpose': 'about the band'},
+    ];
+    state['history'] = [
+      ...state['history'] as List,
+      {'session': 'S-missed', 'peer': 'did:key:z6MkErin', 'peer_name': 'Erin', 'direction': 'incoming', 'answered': false,
+       'reason': 'user.cancelled', 'ended_at': 1794200300},
+    ];
+    await push(tester, {'change': 'call_changed', 'call': (state['calls'] as List).first});
+    await push(tester, {'change': 'requests', 'requests': messaging['requests']});
+    await push(tester, {'change': 'history', 'history': state['history']});
+    expect(alerter.shown.map((x) => x.$2.title), ['Erin asks to message you', 'Missed call from Erin']);
+  });
+
   testWidgets('a request, a missed call, and a call ringing while a desktop app is behind', (tester) async {
     await open(tester);
     controller.foreground = false;

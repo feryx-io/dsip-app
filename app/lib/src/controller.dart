@@ -758,11 +758,9 @@ class Controller extends ChangeNotifier {
           _unpushed!.complete();
         case 'granted' || 'removed':
           notice = {...u.change!, 'account': id};
-        case 'history':
-          final known = {for (final c in before?.history ?? const <CallRecord>[]) c.session};
-          for (final c in u.state.history.where((c) => !known.contains(c.session))) {
-            if (before != null && c.direction == Direction.outgoing && !c.answered) _unanswered(id, c);
-          }
+      }
+      for (final c in _newCalls(before, u.state)) {
+        if (c.direction == Direction.outgoing && !c.answered) _unanswered(id, c);
       }
       notifyListeners();
     });
@@ -909,6 +907,15 @@ class Controller extends ChangeNotifier {
 
   /// Alert the user to what update [u] brought, as they asked ([alertSettings]): from the system while the app is not
   /// in front, else in the app, and not at all for a conversation they are reading.
+  /// The calls that ended between [before] and [now]. An update carries the state as it is when it is sent, not as its
+  /// change left it: a call's record is often there already with the update that says it ended, and the one that says
+  /// the history changed brings nothing new. So what is new is looked for in every update, whatever its change.
+  static Iterable<CallRecord> _newCalls(AppState? before, AppState now) {
+    if (before == null) return const [];
+    final known = {for (final c in before.history) c.session};
+    return now.history.where((c) => !known.contains(c.session));
+  }
+
   void _alertFor(Update u, AppState? before) {
     final (s, now, a) = (strings, u.state, alertSettings);
     // a ringing call's alert goes once the call stops ringing here: answered, declined, cancelled, on any screen
@@ -927,6 +934,19 @@ class Controller extends ChangeNotifier {
       }
     }
 
+    // new in the state, whichever change this update tells of ([_newCalls])
+    if (a.requests) {
+      final known = {for (final r in before.messaging.requests) r.id};
+      for (final r in now.messaging.requests.where((r) => !known.contains(r.id))) {
+        alert(1, Alert(say(s.alertRequest(now.names[r.from] ?? r.name ?? shortDid(r.from))), r.purpose ?? r.from, 'messages'));
+      }
+    }
+    if (a.calls) {
+      for (final c in _newCalls(before, now).where((c) => c.missed)) {
+        alert(3, Alert(say(s.alertMissed(now.nameOf(c.peer, offered: c.peerName))), shortDid(c.peer), 'calls'));
+      }
+    }
+
     switch (u.kind) {
       case 'message' when a.messages:
         final m = MessageView.fromJson(u.change!['message'] as Map<String, dynamic>);
@@ -942,19 +962,9 @@ class Controller extends ChangeNotifier {
             .tellMessage(conversation: m.conversation, message: m.id, name: told.title, text: told.body)
             .catchError((Object _) => false)
             .then((shown) => shown ? null : alert(id, told));
-      case 'requests' when a.requests:
-        final known = {for (final r in before.messaging.requests) r.id};
-        for (final r in now.messaging.requests.where((r) => !known.contains(r.id))) {
-          alert(1, Alert(say(s.alertRequest(now.names[r.from] ?? r.name ?? shortDid(r.from))), r.purpose ?? r.from, 'messages'));
-        }
       // told in the app already (a notice); from the system only while the app is not in front
       case 'granted' when a.requests && !foreground:
         alerter?.show(2, Alert(say(s.alertGranted(now.nameOf(u.change!['by'] as String))), s.alertGrantedBody, 'messages'));
-      case 'history' when a.calls:
-        final known = {for (final c in before.history) c.session};
-        for (final c in now.history.where((c) => c.missed && !known.contains(c.session))) {
-          alert(3, Alert(say(s.alertMissed(now.nameOf(c.peer, offered: c.peerName))), shortDid(c.peer), 'calls'));
-        }
       // a phone rings on its own call screen; a desktop's window may be behind others
       case 'call_added' when a.calls && mobile == null && !foreground:
         final c = CallView.fromJson(u.change!['call'] as Map<String, dynamic>);

@@ -258,6 +258,24 @@ void main() {
     expect(client.commands.last, {'command': 'introduce', 'to': 'did:key:z6MkDave', 'purpose': 'It is me', 'name': 'Dave'});
   });
 
+  testWidgets('a call refused at once says so, its record there with the update that ends it', (tester) async {
+    // the core sends the state as it is when it sends: "ended" already carries the history, and "history" nothing new
+    client.answer = (cmd) => cmd['command'] == 'voicemail_offer' ? {'response': 'voicemail', 'offer': false} : {'response': 'ok'};
+    await open(tester);
+    final s = copy(state);
+    s['history'] = [
+      ...s['history'] as List,
+      {'session': 'S', 'peer': 'did:key:z6MkDave', 'direction': 'outgoing', 'answered': false, 'reason': 'policy.first-contact-required',
+       'ended_at': 1794200500},
+    ];
+    client.push(s, {'change': 'call_changed', 'call': (s['calls'] as List).first});
+    client.push(s, {'change': 'history', 'history': s['history']});
+    await eventually(tester, () => shows(find.byKey(const Key('not-accepted'))), what: 'the box');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('not-accepted')), findsOneWidget);
+    expect(client.commands.where((c) => c['command'] == 'voicemail_offer').length, 1, reason: 'asked once');
+  });
+
   testWidgets('one who was asked and has yet to answer is not asked again', (tester) async {
     await refused(tester, 'policy.first-contact-required', introduced: [
       {'to': 'did:key:z6MkDave', 'name': 'Dave', 'purpose': 'hi', 'sent_at': 1794200000, 'accepted': false},
