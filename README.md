@@ -199,3 +199,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 ## License
 
 MIT or Apache-2.0, at your option.
+
+The Feryx emblem (`app/tool/emblem.png`) and the app icons made from it are not covered by these licenses: all rights in
+them are reserved. If you distribute a changed version of the app, replace them with an icon of your own
+(`app/tool/icons.py` makes every size from one picture).
