@@ -98,6 +98,26 @@ const FAR_VIDEO_GONE: Duration = Duration::from_millis(1500);
 /// The presence states a device may publish (the `dsip-presence-state` registry, P§5).
 pub const PRESENCE_STATES: &[&str] = &["available", "busy", "away", "dnd", "offline"];
 
+/// The file in the identity's folder with the presence state its user chose; none while it is automatic.
+pub const PRESENCE_FILE: &str = "presence";
+
+/// The state in [`PRESENCE_FILE`].
+fn kept_presence(dir: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(PRESENCE_FILE)).ok().map(|s| s.trim().to_string()).filter(|s| PRESENCE_STATES.contains(&s.as_str()))
+}
+
+/// Keep the state the user chose, so that an app started again, by a push too, does not show someone invisible as there.
+fn keep_presence(dir: &std::path::Path, state: Option<&str>) {
+    let path = dir.join(PRESENCE_FILE);
+    let done = match state {
+        Some(s) => std::fs::write(&path, s),
+        None => std::fs::remove_file(&path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    if let Err(e) = done {
+        tracing::warn!("presence: {}: {e}", path.display());
+    }
+}
+
 /// Ended calls kept in [`State::calls`], the most recent.
 pub const ENDED_KEPT: usize = 20;
 
@@ -362,8 +382,21 @@ pub(crate) struct Inner {
     pub(crate) hidden: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// The waking task, when the app has a push gateway.
     wake: std::sync::OnceLock<mpsc::UnboundedSender<wake::Kick>>,
-    /// Whether `busy` is published for a call while the user's presence is automatic ([`App::auto_presence`]).
-    auto_busy: AtomicBool,
+    /// What was last said of this device's presence ([`App::say_presence`]).
+    said: std::sync::Mutex<Said>,
+}
+
+/// What an app last said of its device's presence, and what that depends on besides the state.
+#[derive(Debug, Default)]
+struct Said {
+    /// The state published (`None`: no record).
+    state: Option<String>,
+    /// The state left with the relay to be shown while this device sleeps (P§13).
+    asleep: Option<String>,
+    /// The relay wakes this device for calls and keeps such a state.
+    woken: bool,
+    /// The user has the app in front ([`Command::InUse`]).
+    in_use: bool,
 }
 
 /// The running client. Cheap to clone; clones are the same app.
@@ -482,7 +515,7 @@ impl App {
                 identity_dir: identity_dir.clone(),
                 cards: std::sync::Mutex::new(cards),
                 wake: std::sync::OnceLock::new(),
-                auto_busy: AtomicBool::new(false),
+                said: std::sync::Mutex::default(),
             }),
         };
         app.inner.devices.apps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&app.inner));
@@ -564,6 +597,11 @@ impl App {
                 }
             }
         });
+        // the presence the user chose before the app was closed
+        if let Some(state) = kept_presence(&app.inner.identity_dir) {
+            app.publish(Change::MyPresence { state: Some(state) });
+            app.say_presence();
+        }
         // the followed identities' presence, as the phone shows it, into the state
         let (a, mut shown, mut stopped) = (app.clone(), app.inner.phone.presence(), app.inner.stopped.subscribe());
         tokio::spawn(async move {
@@ -862,15 +900,14 @@ impl App {
                 if let Some(s) = state.as_deref().filter(|s| !PRESENCE_STATES.contains(s)) {
                     return Response::error(format!("{s}: one of {}", PRESENCE_STATES.join(", ")));
                 }
-                let automatic = state.is_none();
-                if let Some(s) = state.as_deref() {
-                    self.inner.phone.set_presence(Some(s));
-                }
+                keep_presence(&self.inner.identity_dir, state.as_deref());
                 self.publish(Change::MyPresence { state });
-                self.inner.auto_busy.store(false, Ordering::SeqCst);
-                if automatic {
-                    self.say_automatic();
-                }
+                self.say_presence();
+                Response::Ok
+            }
+            Command::InUse { on } => {
+                self.inner.said.lock().unwrap_or_else(|e| e.into_inner()).in_use = on;
+                self.say_presence();
                 Response::Ok
             }
             Command::WatchPresence { identity } => {
@@ -1140,44 +1177,53 @@ impl App {
         }
         changed
     }
-
-    /// While the user's presence is automatic (no state of their own), the device says `busy` for as long as a call is
-    /// up, and `available` once none is. A state the user chose stays as chosen.
+    /// Say this device's presence as it is now, if that has changed: the state the user chose; else `busy` on a call; else
+    /// automatic, which is
     ///
-    /// Spec: P§3, P§5, P§8. Impl: automatic is this app's (no record: the relay says available while bound), so being
-    /// on a call has to be said by a record; and since a record outlives the call by up to its lifetime, the call's end
-    /// is said by another, `available`, kept fresh from then on. It shows as automatic does and is dropped at unbind
-    /// like any record. Withdrawing it at once instead would lose it to P§8's publish interval after a short call,
-    /// leaving `busy` shown for the lifetime.
-    fn auto_presence(&self) {
+    /// - on a device nobody wakes, no record (its relay says available while it is bound), or `available` once another
+    ///   state has been said: a record outlives what it said by up to its lifetime, and publishing nothing left it standing;
+    /// - on one that is woken for calls, `available` while the app is in use, since its relay no longer takes its binding for that.
+    ///   Out of use nothing more is said, or `reachable` where a call has just been said to be going on.
+    ///
+    /// Such a device also leaves what is shown of it while it sleeps: `reachable`, or the state the user chose.
+    ///
+    /// Spec: P§3, P§5, P§8; P§13.3 (2.0, spec-gap 275). Impl: out of use, `available` is left to lapse and not taken back at once, so that
+    /// a look at another app is not told to everyone.
+    pub(crate) fn say_presence(&self) {
         let (mine, on_call) = {
             let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            (st.presence.mine.is_some(), st.calls.values().any(|c| matches!(c.state, CallState::Answered { .. })))
+            (st.presence.mine.clone(), st.calls.values().any(|c| matches!(c.state, CallState::Answered { .. })))
         };
-        if mine {
-            self.inner.auto_busy.store(false, Ordering::SeqCst);
-            return;
+        let mut said = self.inner.said.lock().unwrap_or_else(|e| e.into_inner());
+        let now = match &mine {
+            Some(state) => Some(state.as_str()),
+            None if on_call => Some("busy"),
+            None if said.woken && said.in_use => Some("available"),
+            None if said.woken => said.state.as_deref().filter(|s| *s != "available").map(|_| "reachable"),
+            None => said.state.as_ref().map(|_| "available"),
+        };
+        if said.state.as_deref() != now {
+            self.inner.phone.set_presence(now);
+            said.state = now.map(String::from);
         }
-        match (self.inner.auto_busy.swap(on_call, Ordering::SeqCst), on_call) {
-            (false, true) => self.inner.phone.set_presence(Some("busy")),
-            (true, false) => self.inner.phone.set_presence(Some("available")),
-            _ => {}
+        let asleep = said.woken.then(|| mine.as_deref().filter(|s| *s != "available").unwrap_or("reachable"));
+        if said.asleep.as_deref() != asleep {
+            self.inner.phone.set_resting(asleep);
+            said.asleep = asleep.map(String::from);
         }
     }
 
-    /// Back to automatic from a state the user chose: say what automatic shows now, `busy` on a call and `available`
-    /// otherwise.
-    ///
-    /// Spec: P§3, P§8. Impl: found on devices: publishing nothing left the record of the state chosen standing for its
-    /// lifetime, so a watcher went on seeing it (invisible, most plainly). As after a call ([`Self::auto_presence`]),
-    /// automatic is said by a record.
-    fn say_automatic(&self) {
-        let on_call = {
-            let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            st.calls.values().any(|c| matches!(c.state, CallState::Answered { .. }))
-        };
-        self.inner.auto_busy.store(on_call, Ordering::SeqCst);
-        self.inner.phone.set_presence(Some(if on_call { "busy" } else { "available" }));
+    /// Whether our relay wakes this device for calls, and so keeps what is shown of it while it sleeps; `again`: it was
+    /// registered anew, and what was left before is left again. Spec: P§13.2.
+    pub(crate) fn woken_for_calls(&self, woken: bool, again: bool) {
+        {
+            let mut said = self.inner.said.lock().unwrap_or_else(|e| e.into_inner());
+            said.woken = woken && self.inner.phone.relay_keeps_resting();
+            if again {
+                said.asleep = None;
+            }
+        }
+        self.say_presence();
     }
 
     /// Start recording to a new file in [`RECORDINGS_DIR`]; a recording not taken before is dropped.
@@ -1544,7 +1590,7 @@ impl App {
                             quiet_until = None;
                         }
                         app.update(id, |v| { v.waiting &= calling; v.state = state; v.error = err; });
-                        app.auto_presence();
+                        app.say_presence();
                         // the caller hears it ring (§12.4: the callee's `ringing` progress), until the answer or the end
                         if let Some(a) = &app.inner.audio {
                             if ringing_there && !a.ringing_back(id) {

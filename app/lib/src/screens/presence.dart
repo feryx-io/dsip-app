@@ -162,6 +162,7 @@ String presenceLabel(Strings s, String? state, {bool theirs = false}) => switch 
   'away' => s.presenceAway,
   'dnd' => s.presenceDnd,
   'offline' => theirs ? s.presenceOfflineTheirs : s.presenceOffline,
+  'reachable' => s.presenceReachable,
   final other => other,
 };
 
@@ -184,10 +185,12 @@ class PresenceDot extends StatelessWidget {
       'available' => FeryxColors.of(context).online,
       'busy' || 'dnd' => FeryxColors.of(context).busy,
       'away' => FeryxColors.of(context).away,
+      'reachable' => FeryxColors.of(context).online,
       _ => Theme.of(context).colorScheme.outline,
     };
     return Icon(
-      state == null || state == 'offline' ? Icons.circle_outlined : Icons.circle,
+      // reachable: their app is closed, and a call still rings: available's colour, half full
+      state == 'reachable' ? Icons.contrast : state == null || state == 'offline' ? Icons.circle_outlined : Icons.circle,
       color: color,
       size: size,
       semanticLabel: state,

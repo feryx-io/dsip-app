@@ -56,6 +56,24 @@ void main() {
     expect(find.byKey(const Key('microphone-refused')), findsNothing);
   });
 
+  testWidgets('the app says when it is in front and when it is left, for whoever follows its user', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await open(tester, FakeMobile(client: client));
+    List<Object?> said() => [for (final c in client.commands) if (c['command'] == 'in_use') c['on']];
+    expect(said(), [true], reason: 'as the account comes up');
+    // the system's own screens over it for a moment change nothing
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(said(), [true]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    expect(said().last, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(said().last, isTrue);
+  });
+
   testWidgets('a refused microphone still starts the app, and says why', (tester) async {
     await open(tester, FakeMobile(allow: false));
     expect(client.started, isNotNull);

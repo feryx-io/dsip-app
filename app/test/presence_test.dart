@@ -109,6 +109,19 @@ void main() {
     expect(find.textContaining('Carol Jones has to introduce themselves to you again'), findsOneWidget);
   });
 
+  testWidgets('someone whose phone sleeps is reachable, neither available nor offline', (tester) async {
+    final state = presenceFixture();
+    ((state['following'] as List).first as Map<String, dynamic>)
+      ..['state'] = 'reachable'
+      ..['source'] = 'record';
+    await open(tester);
+    final full = fixture()['state'] as Map<String, dynamic>;
+    (full['presence'] as Map<String, dynamic>)['following'] = state['following'];
+    client.push(full);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Reachable'), findsOneWidget);
+  });
+
   testWidgets('my presence is set from the menu, automatic without a state', (tester) async {
     await open(tester);
     expect(find.textContaining('sealed so that only they can read it'), findsOneWidget);

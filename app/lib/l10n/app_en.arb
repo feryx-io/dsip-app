@@ -404,6 +404,10 @@
   "presenceBusy": "Busy",
   "presenceAway": "Away",
   "presenceDnd": "Do not disturb",
+  "presenceReachable": "Reachable",
+  "@presenceReachable": {
+    "description": "Someone else's presence state: their app is closed or their phone asleep, and a call to them should still ring."
+  },
   "presenceOffline": "Invisible",
   "presenceOfflineTheirs": "Offline",
   "@presenceOfflineTheirs": {
@@ -413,7 +417,7 @@
   "@presenceNotShared": {
     "description": "Beside a followed person's presence, when they hold no permission of ours: they cannot see our presence."
   },
-  "presenceAutomaticExplained": "Those who follow you see you available while this app is connected, and offline when it is not.",
+  "presenceAutomaticExplained": "Those who follow you see you available while you use this app, reachable while your phone sleeps and can still ring, and offline otherwise.",
   "presenceSetExplained": "Those who follow you see this, sealed so that only they can read it: not your relay.",
   "presenceOfflineExplained": "Those who follow you see you offline. Calls still reach you.",
   "presenceFollowing": "Following",
