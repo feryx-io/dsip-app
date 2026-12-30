@@ -29,6 +29,25 @@ pub const FORMAT: AudioFormat = AudioFormat { sample_rate: 48_000, channels: 1, 
 pub const RINGBACK_HZ: (f32, f32) = (440.0, 480.0);
 /// Its cadence: on, then off, milliseconds (2 s on, 4 s off).
 pub const RINGBACK_CADENCE_MS: (u64, u64) = (2_000, 4_000);
+/// How loud each of its two tones is.
+const RINGBACK_LEVEL: f32 = 0.15;
+/// How long after the answer the caller goes on hearing it, when no sound comes from the other side.
+pub const RINGBACK_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The `n`th 20 ms of a tone of two frequencies in a cadence.
+fn tone_frame(n: u64, hz: (f32, f32), cadence: (u64, u64), level: f32) -> Vec<i16> {
+    let (on, off) = (cadence.0 / 20, cadence.1 / 20);
+    if n % (on + off) >= on {
+        return vec![0; FRAME_SAMPLES];
+    }
+    (0..FRAME_SAMPLES as u64)
+        .map(|i| {
+            let t = (n * FRAME_SAMPLES as u64 + i) as f32 / FORMAT.sample_rate as f32;
+            let v = (2.0 * std::f32::consts::PI * hz.0 * t).sin() + (2.0 * std::f32::consts::PI * hz.1 * t).sin();
+            (v * level * i16::MAX as f32) as i16
+        })
+        .collect()
+}
 
 /// The tone while a call placed here still waits to reach the callee's phone: two notes, Hz (G4, C5), short, quiet and
 /// far apart, so that nobody takes it for ringing.
@@ -106,6 +125,8 @@ impl HostKind {
 
 /// The audio of the app's calls.
 pub struct Audio {
+    /// The frames the tone before the answer has played: a ringback goes on where it was after the answer.
+    tone_at: Arc<AtomicU64>,
     host: Arc<dyn AudioHost>,
     kind: HostKind,
     feed: mpsc::UnboundedSender<Bytes>,
@@ -173,7 +194,7 @@ impl Audio {
         };
         let (feed, feed_rx) = dsip_media::Feed::channel();
         let (tap, heard) = mpsc::unbounded_channel();
-        Ok(Audio { host, kind, feed, feed_rx, heard: Arc::new(Mutex::new(heard)), tap, active: Default::default(),
+        Ok(Audio { tone_at: Arc::default(), host, kind, feed, feed_rx, heard: Arc::new(Mutex::new(heard)), tap, active: Default::default(),
                    before: std::sync::Mutex::new(None), ring: std::sync::Mutex::new(None), recording: std::sync::Mutex::new(None),
                    playing: std::sync::Mutex::new(None), tone, counters: Arc::default() })
     }
@@ -261,29 +282,16 @@ impl Audio {
         let mut playback = self.host.make_playback(FORMAT).map_err(|e| e.to_string())?;
         let counters = self.counters.clone();
         let (hz, cadence, level) = match what {
-            Before::Ringback => (RINGBACK_HZ, RINGBACK_CADENCE_MS, 0.15),
+            Before::Ringback => (RINGBACK_HZ, RINGBACK_CADENCE_MS, RINGBACK_LEVEL),
             Before::Waiting => (WAITING_HZ, WAITING_CADENCE_MS, 0.05),
         };
+        let at = self.tone_at.clone();
+        at.store(0, Ordering::Relaxed);
         let task = tokio::spawn(async move {
-            let (on, off) = (cadence.0 / 20, cadence.1 / 20); // in 20 ms frames
-            let rate = FORMAT.sample_rate as f32;
-            let mut n: u64 = 0; // samples since the tone started
             let mut clock = tokio::time::interval(std::time::Duration::from_millis(20));
             loop {
                 clock.tick().await;
-                let frame_no = n / FRAME_SAMPLES as u64;
-                let sounding = frame_no % (on + off) < on;
-                let samples: Vec<i16> = (0..FRAME_SAMPLES as u64)
-                    .map(|i| {
-                        if !sounding {
-                            return 0;
-                        }
-                        let t = (n + i) as f32 / rate;
-                        let v = (2.0 * std::f32::consts::PI * hz.0 * t).sin() + (2.0 * std::f32::consts::PI * hz.1 * t).sin();
-                        (v * level * i16::MAX as f32) as i16
-                    })
-                    .collect();
-                n += FRAME_SAMPLES as u64;
+                let samples = tone_frame(at.fetch_add(1, Ordering::Relaxed), hz, cadence, level);
                 if let Err(e) = playback.write_frame(&AudioFrame { samples, format: FORMAT }).await {
                     Counters::set(&counters.speaker_error, format!("the tone before the answer: {e}"));
                     return;
@@ -382,7 +390,11 @@ impl Audio {
     /// Give the devices to call `id`, `muted` read for every frame, and `held` too: while the other side holds the call
     /// nothing is sent, and what the microphone gives is not kept. A call that had them stops, and so does `id`'s
     /// ringback tone.
-    pub fn start(&self, id: u64, muted: Arc<AtomicBool>, held: Arc<AtomicBool>) -> Result<(), String> {
+    ///
+    /// What the microphone hears before the call is `connected` is kept and sent then ([`crate::early`]). The caller
+    /// whose ringback plays goes on hearing it until the first sound of the other side, for [`RINGBACK_AFTER`] at most.
+    pub fn start(&self, id: u64, muted: Arc<AtomicBool>, held: Arc<AtomicBool>, connected: tokio::sync::watch::Receiver<bool>) -> Result<(), String> {
+        let ringing = self.ringing_back(id);
         self.stop_ringback(id);
         self.stop_any();
         // frames left over from a call before this one
@@ -400,6 +412,8 @@ impl Audio {
                 return;
             };
             let silence = vec![0i16; FRAME_SAMPLES];
+            let mut early = crate::early::Early::default();
+            let mut live = false;
             let mut out = vec![0u8; 1500];
             while let Some(frame) = capture.next_frame().await {
                 Counters::add(&counters.mic);
@@ -407,10 +421,20 @@ impl Audio {
                     continue; // the host gives 20 ms at 48 kHz mono, as asked
                 }
                 if held.load(Ordering::Relaxed) {
+                    early.clear();
                     continue;
                 }
-                let pcm = if muted.load(Ordering::Relaxed) { &silence } else { &frame.samples };
-                match enc.encode(pcm, &mut out) {
+                let mute = muted.load(Ordering::Relaxed);
+                if mute {
+                    // muted now: what was said before and has not gone out does not either
+                    early.clear();
+                }
+                let up = *connected.borrow();
+                if up && !std::mem::replace(&mut live, true) {
+                    tracing::info!("audio: the call is connected; {} ms said before it go out first", early.waiting_ms());
+                }
+                let Some(pcm) = early.next(if mute { &silence } else { &frame.samples }, up) else { continue };
+                match enc.encode(&pcm, &mut out) {
                     Ok(n) => {
                         if feed.send(Bytes::copy_from_slice(&out[..n])).is_err() {
                             return;
@@ -424,6 +448,7 @@ impl Audio {
         });
         let counters = self.counters.clone();
         let heard = self.heard.clone();
+        let tone_at = self.tone_at.clone();
         let play = tokio::spawn(async move {
             let Ok(mut dec) = audiopus::coder::Decoder::new(audiopus::SampleRate::Hz48000, audiopus::Channels::Mono) else {
                 tracing::warn!("audio: no Opus decoder");
@@ -432,7 +457,27 @@ impl Audio {
             let mut heard = heard.lock().await;
             while heard.try_recv().is_ok() {}
             let mut pcm = vec![0i16; FRAME_SAMPLES * 6]; // Opus frames are at most 120 ms
-            while let Some(packet) = heard.recv().await {
+            let mut ringing = ringing.then(|| tokio::time::Instant::now() + RINGBACK_AFTER);
+            let mut clock = tokio::time::interval(std::time::Duration::from_millis(20));
+            loop {
+                let packet = tokio::select! {
+                    biased;
+                    p = heard.recv() => match p {
+                        Some(p) => p,
+                        None => break,
+                    },
+                    _ = clock.tick(), if ringing.is_some() => {
+                        ringing = ringing.filter(|until| tokio::time::Instant::now() < *until);
+                        let samples = tone_frame(tone_at.fetch_add(1, Ordering::Relaxed), RINGBACK_HZ, RINGBACK_CADENCE_MS, RINGBACK_LEVEL);
+                        if let Err(e) = playback.write_frame(&AudioFrame { samples, format: FORMAT }).await {
+                            Counters::set(&counters.speaker_error, format!("speaker: {e}"));
+                            return;
+                        }
+                        Counters::add(&counters.ringback);
+                        continue;
+                    }
+                };
+                ringing = None;
                 Counters::add(&counters.heard);
                 let n = match (audiopus::packet::Packet::try_from(&packet[..]), audiopus::MutSignals::try_from(&mut pcm[..])) {
                     (Ok(p), Ok(s)) => dec.decode(Some(p), s, false).unwrap_or(0),
@@ -834,6 +879,45 @@ mod tests {
         if std::env::var_os("DSIP_KEEP_RECORDING").is_none() {
             let _ = std::fs::remove_file(path);
         }
+    }
+
+    #[tokio::test]
+    async fn an_answered_call_rings_on_and_keeps_what_is_said_until_it_is_connected() {
+        let a = Audio::new(HostKind::Tone).unwrap();
+        let count = |a: &Audio| (a.sound().mic, a.sound().sent, a.sound().ringback, a.sound().played);
+        let wait = || tokio::time::sleep(std::time::Duration::from_millis(400));
+        a.ringback(1).unwrap();
+        wait().await;
+        let (up, connected) = tokio::sync::watch::channel(false);
+        a.start(1, Arc::default(), Arc::default(), connected).unwrap();
+        let before = count(&a);
+        wait().await;
+        let now = count(&a);
+        assert!(now.0 > 5, "the microphone is on: {now:?}");
+        assert_eq!(now.1, 0, "and nothing of it goes out yet");
+        assert!(now.2 > before.2 + 5, "the caller still hears it ring: {before:?}, {now:?}");
+
+        up.send_replace(true);
+        wait().await;
+        assert!(count(&a).1 > 5, "connected: what was said goes out");
+        // the first sound of the other side ends the ringing
+        let mut sound = dsip_media::source::ToneEncoder::new(440.0).unwrap();
+        a.tap.send(sound.next_frame().unwrap()).unwrap();
+        wait().await;
+        let heard = count(&a);
+        assert_eq!(heard.3, 1);
+        wait().await;
+        assert_eq!(count(&a).2, heard.2, "no ringing under the other side's voice");
+        a.stop(1);
+    }
+
+    #[tokio::test]
+    async fn a_call_that_did_not_ring_is_quiet_until_the_other_side_is_heard() {
+        let a = Audio::new(HostKind::Tone).unwrap();
+        a.start(1, Arc::default(), Arc::default(), tokio::sync::watch::channel(false).1).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(a.sound().ringback, 0);
+        a.stop(1);
     }
 
     #[test]

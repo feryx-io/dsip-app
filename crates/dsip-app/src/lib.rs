@@ -29,6 +29,7 @@ mod command;
 pub mod holdmusic;
 pub mod control;
 mod devices;
+mod early;
 pub mod keys;
 pub mod messaging;
 pub mod pairing;
@@ -1597,7 +1598,8 @@ impl App {
                                 if let Err(e) = a.ringback(id) {
                                     tracing::warn!("call {id}: no ringback: {e}");
                                 }
-                            } else if !ringing_there && !calling {
+                            } else if !ringing_there && !calling && !answered {
+                                // answered, it goes on until the other side is heard ([`audio::Audio::start`])
                                 a.stop_ringback(id);
                             }
                             if ringing_here && !quiet() && !a.ringing(id) {
@@ -1610,11 +1612,15 @@ impl App {
                         }
                         if answered && !has_audio && !hold.borrow().ours {
                             if let Some(a) = &app.inner.audio {
-                                match a.start(id, muted.clone(), on_hold.clone()) {
+                                match a.start(id, muted.clone(), on_hold.clone(), call.connected()) {
                                     Ok(()) => has_audio = true,
                                     Err(e) => tracing::warn!("call {id}: no audio devices: {e}"),
                                 }
                             }
+                        }
+                        // on hold already, or without devices: nothing else ends the ringback
+                        if let Some(a) = app.inner.audio.as_ref().filter(|_| answered && !has_audio) {
+                            a.stop_ringback(id);
                         }
                         if ended {
                             if let Some(a) = &app.inner.audio {
@@ -1643,7 +1649,7 @@ impl App {
                             (has_audio, has_video) = (false, false);
                         } else if was_answered && !has_audio {
                             if let Some(a) = &app.inner.audio {
-                                match a.start(id, muted.clone(), on_hold.clone()) {
+                                match a.start(id, muted.clone(), on_hold.clone(), call.connected()) {
                                     Ok(()) => has_audio = true,
                                     Err(e) => tracing::warn!("call {id}: no audio devices: {e}"),
                                 }
@@ -1731,7 +1737,9 @@ impl App {
                             }
                             if counted.1.len() == 2 {
                                 // held by the other side, nothing is sent and nothing need come
-                                stalled = counted.1.pop_front().filter(|_| !hold.borrow().theirs).and_then(|b| now.stall(&b, has_audio, media)).map(String::from);
+                                stalled = counted.1.pop_front().filter(|_| !hold.borrow().theirs).and_then(|b| now.stall(&b, has_audio, media))
+                                    // what is said before the call is connected is kept, not sent: that is no stall
+                                    .filter(|stage| *stage != "sent" || *call.connected().borrow()).map(String::from);
                             }
                             counted.1.push_back(now.clone());
                             now.stalled = stalled.clone();
