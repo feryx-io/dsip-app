@@ -391,7 +391,7 @@ impl Audio {
     /// nothing is sent, and what the microphone gives is not kept. A call that had them stops, and so does `id`'s
     /// ringback tone.
     ///
-    /// What the microphone hears before the call is `connected` is kept and sent then ([`crate::early`]). The caller
+    /// What the microphone hears before the call is `connected` is kept and sent then. The caller
     /// whose ringback plays goes on hearing it until the first sound of the other side, for [`RINGBACK_AFTER`] at most.
     pub fn start(&self, id: u64, muted: Arc<AtomicBool>, held: Arc<AtomicBool>, connected: tokio::sync::watch::Receiver<bool>) -> Result<(), String> {
         let ringing = self.ringing_back(id);
