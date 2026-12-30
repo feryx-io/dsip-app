@@ -140,7 +140,7 @@ and plurals) and laid out right to left, at both sizes, without overflowing. On 
 pseudo-locale (developer options). A right-to-left pseudo-locale is not shipped, as it would need an Arabic base
 locale: the test lays the screens out right to left itself.
 
-The launcher icons are drawn by `tool/icons.py` with the desktop's.
+The launcher icons, and the notifications' one, are made by `tool/icons.py` with the desktop's.
 
 ## Releases
 
@@ -170,5 +170,5 @@ carries a new key.
 
 Nothing is code-signed yet, as Anvil's builds: A4c (Windows Authenticode, macOS Developer ID and notarization) waits
 for the certificates. Until then the first run warns: SmartScreen's "More info" → "Run anyway" on Windows; on macOS,
-System Settings → Privacy & Security → "Open Anyway" after the first try (right-click → Open before macOS 15). The icon is drawn by `tool/icons.py` (no dependencies):
+System Settings → Privacy & Security → "Open Anyway" after the first try (right-click → Open before macOS 15). The icon is made from the emblem in `tool/emblem.png` by `tool/icons.py` (no dependencies):
 `python3 tool/icons.py`.

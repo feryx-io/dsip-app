@@ -170,7 +170,7 @@ class CallService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val builder = NotificationCompat.Builder(context, if (ringing != null) RINGING else ONGOING)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_dsip)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setOngoing(true)
                 .setContentIntent(open)
@@ -214,7 +214,7 @@ class CallService : Service() {
     private fun placeholder(): Notification {
         channels(this)
         return NotificationCompat.Builder(this, ONGOING)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dsip)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentTitle(getString(R.string.app_name))
             .build()
