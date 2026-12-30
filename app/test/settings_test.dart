@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_client.dart';
+import 'package:dsip_app/src/screens/attachments.dart' show pickToSend;
 import 'package:dsip_app/src/screens/scan.dart';
 import 'package:dsip_app/src/screens/backup_file.dart';
 import 'eventually.dart';
@@ -40,7 +41,7 @@ void main() {
 
   /// The app started from the fixture's settings, on the Settings screen.
   Future<void> open(WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 1100));
+    await tester.binding.setSurfaceSize(const Size(1200, 1250));
     await tester.runAsync(() => SettingsStore(dir).save(saved));
     await tester.pumpWidget(DsipApp(controller: controller));
     await tester.runAsync(controller.load);
@@ -106,6 +107,43 @@ void main() {
     client.push(state);
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+  });
+
+  testWidgets('hold music: silence, the app\'s tune or a file, at once; what is wrong with a file is said', (tester) async {
+    state['hold_music'] = {'play': 'own'};
+    await open(tester);
+    client.push(state);
+    await tester.pumpAndSettle();
+    client.commands.clear();
+    final menu = find.byKey(const Key('hold-music'));
+    String shows() => tester.widget<TextField>(find.descendant(of: menu, matching: find.byType(TextField))).controller!.text;
+    Future<void> pick(String label) async {
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    expect(shows(), "DSIP's own tune");
+    final was = pickToSend;
+    addTearDown(() => pickToSend = was);
+    await pick('Silence');
+    pickToSend = () async => null;
+    await pick('Choose a file…');
+    expect(shows(), "DSIP's own tune", reason: 'what is');
+    pickToSend = () async => ('/m/evening.mp3', 'evening.mp3');
+    await pick('Choose a file…');
+    expect(client.commands, [
+      {'command': 'hold_music', 'on': false},
+      {'command': 'hold_music', 'on': true, 'path': '/m/evening.mp3'},
+    ], reason: 'going back from the picker changes nothing');
+    client.push({...state, 'hold_music': {'play': 'file', 'name': 'evening.mp3'}});
+    await tester.pumpAndSettle();
+    expect(shows(), 'evening.mp3');
+    client.answer = (_) => {'response': 'error', 'message': 'there is no sound in this file'};
+    await pick('Choose a file…');
+    expect(find.descendant(of: find.byType(HoldMusicSettings), matching: find.text('there is no sound in this file')), findsOneWidget);
   });
 
   testWidgets('a stranger is refused unless anyone may call: the switch starts the app again with the choice', (tester) async {

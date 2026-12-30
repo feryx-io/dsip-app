@@ -46,6 +46,9 @@ object CallSystem {
     /** A call: who it is with, and where it is. */
     class Call(var id: Long, var name: String, var address: String, val incoming: Boolean) {
         var connected = false
+
+        /** Held here. */
+        var held = false
         var connection: DsipConnection? = null
 
         /** The DSIP session, as a wake or the app named it. */
@@ -152,6 +155,7 @@ object CallSystem {
             "incoming" -> coreRinging(context, id, name, address, event.optString("session"))
             "outgoing" -> if (!calls.containsKey(id)) reportOutgoing(context, id, name, address)
             "connected" -> reportConnected(context, id)
+            "held" -> reportHeld(context, id, event.optBoolean("on"))
             "ended" -> reportEnded(context, id)
             // refused as it came: a push may have it ringing
             "refused" -> cancelPushed(context, event.optString("session"))
@@ -421,6 +425,13 @@ object CallSystem {
         CallService.update(context)
     }
 
+    fun reportHeld(context: Context, id: Long, on: Boolean) {
+        val call = calls[id] ?: return
+        call.held = on
+        call.connection?.let { if (on) it.setOnHold() else it.setActive() }
+        CallService.update(context)
+    }
+
     /** Calls ended while Telecom was still making their connection: told as shown when it comes, then ended. */
     private val endedUnattached = HashSet<Long>()
 
@@ -451,7 +462,7 @@ object CallSystem {
             return
         }
         call.connection = connection
-        if (call.connected) connection.setActive()
+        if (call.held) connection.setOnHold() else if (call.connected) connection.setActive()
         CallService.update(context)
         emit("shown", call.id)
     }

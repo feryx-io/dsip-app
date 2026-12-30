@@ -37,6 +37,10 @@ sit on:
   kept (`calls.json`, the latest 200), and so are the introductions you sent (`introductions.json`). A call, a
   contact, a message or a conversation is deleted on this device only; a deleted message is not shown again when its
   copy comes back from the archive.
+- **Hold:** any number of calls can be held while you talk on one (`dsip-app hold`, `resume`, `hold-and-answer`). A held
+  call neither hears you nor is heard. It hears the app's own tune, silence, or an audio file of yours (its first
+  five minutes, kept in the identity directory; `dsip-app hold-music`). A camera stays off after a hold until you
+  turn it on.
 - **Alerts:** the app tells you of a new message, a request to message you (or an answer to yours), and a missed
   call. It shows them inside the app while the app is in front, and through the system's notifications while it is
   not. On a desktop, a call ringing while the window is behind others is shown too. Alerts are on by default and can

@@ -432,6 +432,48 @@ abstract class Strings {
   /// **'End call & answer'**
   String get callEndAndAnswer;
 
+  /// Button for a call ringing in while the user is on another: that one is put on hold, and this one is answered.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold & answer'**
+  String get callHoldAndAnswer;
+
+  /// No description provided for @callHold.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold'**
+  String get callHold;
+
+  /// No description provided for @callResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get callResume;
+
+  /// Button on a held call while the user is on another: this one is resumed, and the other is put on hold.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to this call'**
+  String get callSwap;
+
+  /// No description provided for @callHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'On hold'**
+  String get callHeld;
+
+  /// No description provided for @callHeldByThem.
+  ///
+  /// In en, this message translates to:
+  /// **'They put you on hold'**
+  String get callHeldByThem;
+
+  /// No description provided for @callHeldBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'On hold, by both of you'**
+  String get callHeldBoth;
+
   /// Under the name of someone who calls while the user is on another call.
   ///
   /// In en, this message translates to:
@@ -1374,6 +1416,36 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.'**
   String get settingsCallsFromAnyoneHint;
+
+  /// No description provided for @settingsHoldMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold music'**
+  String get settingsHoldMusic;
+
+  /// No description provided for @settingsHoldMusicHint.
+  ///
+  /// In en, this message translates to:
+  /// **'What people hear while you have them on hold.'**
+  String get settingsHoldMusicHint;
+
+  /// No description provided for @holdMusicOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'DSIP\'s own tune'**
+  String get holdMusicOwn;
+
+  /// No description provided for @holdMusicNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Silence'**
+  String get holdMusicNone;
+
+  /// No description provided for @holdMusicFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a file…'**
+  String get holdMusicFile;
 
   /// No description provided for @settingsReadReceipts.
   ///

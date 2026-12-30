@@ -127,8 +127,8 @@ import UIKit
 
 /// The app's calls as CallKit knows them (app plan A5b, as Anvil's U4b): the Rust core tells of each call (`fromCore`,
 /// through `CoreLink`; A5d-3), the system's call screen rings for a call coming in (on the lock screen too), shows a
-/// call placed, and hands back what the user does there (answer, end, mute) to the core, and to Dart when it runs, as
-/// `callEvent`s on `dsip/mobile` (lib/src/mobile/platform.dart). DSIP's calls have no hold and no keys.
+/// call placed, and hands back what the user does there (answer, end, mute, hold) to the core, and to Dart when it runs,
+/// as `callEvent`s on `dsip/mobile` (lib/src/mobile/platform.dart). DSIP's calls have no keys.
 ///
 /// A call a push told of (the Wake Profile, W§5.4) rings at once, before the app has started and bound; the app's call,
 /// when the relay flushes its invite, takes its place: the one with the session the wake named.
@@ -141,6 +141,8 @@ final class CallSystem: NSObject, CXProviderDelegate {
   private var incoming: Set<Int64> = []
   /// Calls answered at the system's screen (not to be answered again).
   private var answered: Set<Int64> = []
+  /// Calls on hold, as the system's screen has them.
+  private var held: Set<Int64> = []
   /// Calls the system took as placed.
   private var started: [Int64: (name: String, address: String)] = [:]
   /// The DSIP session of a call ringing in, as a wake or the app named it.
@@ -197,6 +199,7 @@ final class CallSystem: NSObject, CXProviderDelegate {
     if let uuid = uuids.removeValue(forKey: id) { ids.removeValue(forKey: uuid) }
     incoming.remove(id)
     answered.remove(id)
+    held.remove(id)
     started.removeValue(forKey: id)
     sessions.removeValue(forKey: id)
     answerWhenReady.remove(id)
@@ -228,7 +231,7 @@ final class CallSystem: NSObject, CXProviderDelegate {
     update.remoteHandle = CXHandle(type: .generic, value: address)
     update.localizedCallerName = name.isEmpty ? address : name
     update.hasVideo = false
-    update.supportsHolding = false
+    update.supportsHolding = true
     update.supportsDTMF = false
     update.supportsGrouping = false
     update.supportsUngrouping = false
@@ -244,6 +247,7 @@ final class CallSystem: NSObject, CXProviderDelegate {
     case "incoming": coreRinging(id: id, name: name, address: address, session: event["session"] as? String ?? "")
     case "outgoing": if uuids[id] == nil { reportOutgoing(id: id, name: name, address: address) }
     case "connected": reportConnected(id: id)
+    case "held": reportHeld(id: id, on: event["on"] as? Bool ?? true)
     case "ended": reportEnded(id: id)
     // refused as it came: a push may have it ringing
     case "refused": if let from = pushed(event["session"] as? String ?? "") { reportEnded(id: from) }
@@ -381,6 +385,12 @@ final class CallSystem: NSObject, CXProviderDelegate {
     }
   }
 
+  /// Held or resumed in the app: the system's screen is told too. The core answers its own word with nothing.
+  func reportHeld(id: Int64, on: Bool) {
+    guard let uuid = uuids[id], held.contains(id) != on else { return }
+    controller.request(CXTransaction(action: CXSetHeldCallAction(call: uuid, onHold: on))) { _ in }
+  }
+
   func reportEnded(id: Int64, reason: CXCallEndedReason = .remoteEnded) {
     guard let uuid = uuids[id] else { return }
     forget(id)
@@ -435,6 +445,16 @@ final class CallSystem: NSObject, CXProviderDelegate {
     forget(id)
     action.fulfill()
     emit("end", id)
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
+    guard let id = ids[action.callUUID] else {
+      action.fail()
+      return
+    }
+    if action.isOnHold { held.insert(id) } else { held.remove(id) }
+    action.fulfill()
+    emit("hold", id, ["on": action.isOnHold])
   }
 
   func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {

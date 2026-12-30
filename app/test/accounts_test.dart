@@ -238,12 +238,27 @@ void main() {
     expect(client.commands.last, {'command': 'call', 'to': 'did:key:z6MkBob', 'account': 'b2'});
   });
 
-  testWidgets('answering ends a call of another account, and says so', (tester) async {
+  testWidgets('answering holds a call of another account, or ends it, and says so', (tester) async {
     await open(tester, 2);
     // Personal is on call 2; 13 rings at Work
     expect(controller.onAnother(controller.live.firstWhere((c) => c.id == 13)), isTrue);
     expect(controller.live.map((c) => c.id), [13, 3, 2], reason: 'the latest first, whichever account');
+    expect(find.byKey(const Key('waiting-13')), findsNothing, reason: 'nothing ends');
+    client.commands.clear();
+    await press(tester, 'end-and-answer-13');
+    await tester.tap(find.descendant(of: find.byKey(const Key('call-13')), matching: find.text('Hold & answer')));
+    await tester.pumpAndSettle();
+    expect(client.commands, [
+      {'command': 'answer', 'call': 13, 'account': 'b2'},
+      {'command': 'hold_and_answer', 'call': 13, 'account': 'b2'},
+    ]);
+    // one placed and not answered yet cannot be held: it would end, and that is said
+    final calling = stateOf(0);
+    (calling['calls'] as List).cast<Map<String, dynamic>>().firstWhere((c) => c['id'] == 2)['state'] = {'state': 'calling'};
+    client.pushOf(ids[0], calling);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('waiting-13')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('call-13')), matching: find.text('End call & answer')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('call-13')), matching: find.text('For Work')), findsOneWidget);
   });
 

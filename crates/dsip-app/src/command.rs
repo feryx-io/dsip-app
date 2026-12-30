@@ -49,7 +49,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         call: Option<u64>,
     },
-    /// Answer a call ringing here, the camera off; without `call`, the one ringing longest.
+    /// Answer a call ringing here, the camera off; without `call`, the one ringing longest. The call the user is on ends;
+    /// those held stay held.
     Answer {
         /// The app's call id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,6 +67,40 @@ pub enum Command {
         /// The app's call id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         call: Option<u64>,
+    },
+    /// Hold an answered call (§12.8 "Hold"): the microphone, the camera and the speaker leave it at once, and the other
+    /// side hears the hold music chosen ([`Command::HoldMusic`]); without `call`, the one that has the devices.
+    Hold {
+        /// The app's call id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<u64>,
+    },
+    /// Go on with a call held here, holding the one that has the devices; without `call`, the latest held. The camera
+    /// stays off until it is turned on.
+    Resume {
+        /// The app's call id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<u64>,
+    },
+    /// What the other side hears while this identity holds a call: silence (`on` false), the file at `path`, or the app's own
+    /// piece without one. The file is copied, made ready, and kept ([`State::hold_music`](crate::State)); an error says what
+    /// is wrong with it. For the calls held from then on.
+    HoldMusic {
+        /// Whether anything is played.
+        on: bool,
+        /// A sound file: MP3, M4A, FLAC, WAV, Ogg or Opus.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Hold the call the user is on and answer the one ringing here ([`Command::Answer`] ends it instead); without
+    /// `call`, the one ringing longest. Refused while a call placed here waits for its answer: that one cannot be held.
+    HoldAndAnswer {
+        /// The app's call id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<u64>,
+        /// With this side's camera too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        video: bool,
     },
     /// Stop sending the microphone on a call; without `call`, the latest one not ended.
     Mute {

@@ -256,3 +256,44 @@ async fn video_asked_and_never_answered_is_not_taken_when_the_asking_lapses() {
     assert_eq!(alice.video_frames().unwrap().0, 0, "no camera frame was sent");
     alice.command(Command::Hangup { call: Some(id) }).await;
 }
+
+/// A held video call gives its camera and picture up to the next one; resumed, its camera is off until its user turns it
+/// on. Spec: §12.8 "Hold".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_video_call_frees_the_camera_and_starts_it_again_only_when_asked() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let net = Network::new();
+    let (alice, bob, carol) = (app(&net, "Alice").await, app(&net, "Bob").await, app(&net, "Carol").await);
+    for a in [&alice, &bob, &carol] {
+        a.hold_key_records(net.key_records());
+    }
+    let bobs = bob.state().me.identity;
+    let at_alice = call_of(alice.command(Command::Call { to: bobs.clone(), video: true }).await);
+    until("Bob's call rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
+    let first = call_of(bob.command(Command::AnswerVideo { call: None }).await);
+    let at = |app: &App, id: u64| app.state().calls[&id].clone();
+    until("pictures both ways", || at(&alice, at_alice).far_video && at(&bob, first).far_video).await;
+
+    let at_carol = call_of(carol.command(Command::Call { to: bobs, video: true }).await);
+    until("Carol's rings", || bob.state().calls.values().any(|c| c.state == CallState::Ringing)).await;
+    let second = call_of(bob.command(Command::HoldAndAnswer { call: None, video: true }).await);
+    until("pictures both ways with Carol", || at(&carol, at_carol).far_video && at(&bob, second).far_video && at(&bob, second).camera).await;
+    until("Alice is held, no camera at either end", || {
+        let (a, b) = (at(&alice, at_alice), at(&bob, first));
+        a.held_by_them && !a.camera && !a.far_video && b.held && !b.camera && !b.far_video
+    })
+    .await;
+    assert!(matches!(bob.command(Command::Camera { call: Some(first), on: true }).await, Response::Error { .. }), "a held call takes no camera");
+
+    // back to Alice: her sound, and no camera yet
+    call_of(bob.command(Command::Resume { call: None }).await);
+    until("Alice is up again", || !at(&alice, at_alice).held_by_them && !at(&bob, first).held && at(&carol, at_carol).held_by_them).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!at(&bob, first).camera && !at(&alice, at_alice).camera && !at(&carol, at_carol).camera);
+    // Bob's on again: she sees him
+    assert_eq!(bob.command(Command::Camera { call: Some(first), on: true }).await, Response::Ok);
+    until("Alice sees Bob again", || at(&alice, at_alice).far_video && at(&bob, first).camera).await;
+    assert!(!at(&bob, first).far_video, "hers is still off");
+    assert_eq!(alice.command(Command::Camera { call: None, on: true }).await, Response::Ok);
+    until("and Bob sees Alice", || at(&bob, first).far_video).await;
+}

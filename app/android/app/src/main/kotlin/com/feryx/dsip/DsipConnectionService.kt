@@ -11,11 +11,11 @@ import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 
-/** One of the app's calls as Telecom holds it. DSIP's calls have no hold and no keys: muting is all it offers. */
+/** One of the app's calls as Telecom holds it. It can be muted and held; DSIP's calls have no keys. */
 class DsipConnection(var callId: Long, name: String, address: String) : Connection() {
     init {
         connectionProperties = PROPERTY_SELF_MANAGED
-        connectionCapabilities = CAPABILITY_MUTE
+        connectionCapabilities = CAPABILITY_MUTE or CAPABILITY_HOLD or CAPABILITY_SUPPORT_HOLD
         audioModeIsVoip = true
         setAddress(Uri.fromParts(CallSystem.SCHEME, address, null), TelecomManager.PRESENTATION_ALLOWED)
         setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
@@ -28,6 +28,11 @@ class DsipConnection(var callId: Long, name: String, address: String) : Connecti
     override fun onReject() = CallSystem.emit("end", callId)
 
     override fun onDisconnect() = CallSystem.emit("end", callId)
+
+    // Another call takes the phone (a mobile one answered, say), or this one has it again.
+    override fun onHold() = CallSystem.emit("hold", callId, mapOf("on" to true))
+
+    override fun onUnhold() = CallSystem.emit("hold", callId, mapOf("on" to false))
 
     override fun onAbort() = CallSystem.emit("end", callId)
 

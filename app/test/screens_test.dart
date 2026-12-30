@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsip_app/src/app.dart';
@@ -429,6 +430,63 @@ void main() {
     expect(find.text('camera: no encoder for the codec'), findsOneWidget);
   });
 
+  testWidgets('a call is held and resumed, and one the other side holds says so', (tester) async {
+    await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
+    await open(tester);
+    Map<String, dynamic> state({bool held = false, bool byThem = false, bool second = false}) {
+      final s = jsonDecode(jsonEncode(fixture()['state'])) as Map<String, dynamic>;
+      final two = (s['calls'] as List).cast<Map<String, dynamic>>().firstWhere((c) => c['id'] == 2);
+      s['calls'] = [
+        {...two, 'held': held, 'held_by_them': byThem},
+        if (second) {...two, 'id': 4},
+      ];
+      return s;
+    }
+
+    Finder on(int call, String text) => find.descendant(of: find.byKey(Key('call-$call')), matching: find.text(text));
+    client.push(state());
+    await tester.pumpAndSettle();
+    client.commands.clear();
+    await tester.ensureVisible(on(2, 'Hold'));
+    await tester.pumpAndSettle();
+    await tester.tap(on(2, 'Hold'));
+    client.push(state(held: true));
+    await tester.pumpAndSettle();
+    expect(on(2, 'On hold'), findsOneWidget);
+    for (final gone in ['Mute', 'Unmute', 'Turn camera on', 'Turn camera off']) {
+      expect(on(2, gone), findsNothing, reason: gone);
+    }
+    expect(find.byKey(const Key('video-2')), findsNothing, reason: 'its picture');
+    expect(on(2, 'Hang up'), findsOneWidget);
+    await tester.tap(on(2, 'Resume'));
+    // the keyboard's way to the same
+    for (final key in [LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.shiftLeft]) {
+      await tester.sendKeyDownEvent(key);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+    for (final key in [LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.controlLeft]) {
+      await tester.sendKeyUpEvent(key);
+    }
+    client.push(state(held: true, second: true));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(on(2, 'Switch to this call'));
+    await tester.pumpAndSettle();
+    await tester.tap(on(2, 'Switch to this call'));
+    expect(client.commands, [
+      {'command': 'hold', 'call': 2},
+      {'command': 'resume', 'call': 2},
+      {'command': 'resume', 'call': 2},
+      {'command': 'resume', 'call': 2},
+    ]);
+    client.push(state(byThem: true));
+    await tester.pumpAndSettle();
+    expect(on(2, 'They put you on hold'), findsOneWidget);
+    expect(on(2, 'Hold'), findsOneWidget, reason: 'each side holds for itself');
+    client.push(state(held: true, byThem: true));
+    await tester.pumpAndSettle();
+    expect(on(2, 'On hold, by both of you'), findsOneWidget);
+  });
+
   testWidgets('with settings saved, the app starts at once and shows its calls', (tester) async {
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     await open(tester);
@@ -439,7 +497,7 @@ void main() {
     // the call ringing here is answered or declined; the answered one hangs up or mutes
     final ringing = find.byKey(const Key('call-3'));
     expect(find.descendant(of: ringing, matching: find.text('Incoming video call')), findsOneWidget);
-    await tester.tap(find.descendant(of: ringing, matching: find.text('End call & answer')));
+    await tester.tap(find.descendant(of: ringing, matching: find.text('Hold & answer')));
     final answered = find.byKey(const Key('call-2'));
     expect(find.descendant(of: answered, matching: find.text('In call')), findsOneWidget);
     // its sound counted stage by stage, and where it stopped
@@ -472,7 +530,7 @@ void main() {
     await tester.tap(find.text('Call'));
     await tester.pump();
     expect(client.commands, [
-      {'command': 'answer', 'call': 3},
+      {'command': 'hold_and_answer', 'call': 3},
       {'command': 'unmute', 'call': 2},
       {'command': 'hangup', 'call': 2},
       {'command': 'call', 'to': 'did:key:z6MkCarol'},

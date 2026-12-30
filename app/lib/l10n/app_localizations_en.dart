@@ -198,6 +198,27 @@ class StringsEn extends Strings {
   String get callEndAndAnswer => 'End call & answer';
 
   @override
+  String get callHoldAndAnswer => 'Hold & answer';
+
+  @override
+  String get callHold => 'Hold';
+
+  @override
+  String get callResume => 'Resume';
+
+  @override
+  String get callSwap => 'Switch to this call';
+
+  @override
+  String get callHeld => 'On hold';
+
+  @override
+  String get callHeldByThem => 'They put you on hold';
+
+  @override
+  String get callHeldBoth => 'On hold, by both of you';
+
+  @override
   String get callSecond => 'Answering ends the call you are on.';
 
   @override
@@ -767,6 +788,22 @@ class StringsEn extends Strings {
   @override
   String get settingsCallsFromAnyoneHint =>
       'Off: only people you accepted, or who accepted you, can ring you. Anyone else is asked to introduce themselves first.';
+
+  @override
+  String get settingsHoldMusic => 'Hold music';
+
+  @override
+  String get settingsHoldMusicHint =>
+      'What people hear while you have them on hold.';
+
+  @override
+  String get holdMusicOwn => 'DSIP\'s own tune';
+
+  @override
+  String get holdMusicNone => 'Silence';
+
+  @override
+  String get holdMusicFile => 'Choose a file…';
 
   @override
   String get settingsReadReceipts =>
@@ -1976,6 +2013,27 @@ class StringsEnXa extends StringsEn {
   String get callEndAndAnswer => '[Éñđ çàĺĺ & àñšŵéŕ one]';
 
   @override
+  String get callHoldAndAnswer => '[Ĥóĺđ & àñšŵéŕ on]';
+
+  @override
+  String get callHold => '[Ĥóĺđ ]';
+
+  @override
+  String get callResume => '[Ŕéšúɱé o]';
+
+  @override
+  String get callSwap => '[Šŵíţçĥ ţó ţĥíš çàĺĺ one ]';
+
+  @override
+  String get callHeld => '[Óñ ĥóĺđ o]';
+
+  @override
+  String get callHeldByThem => '[Ţĥéý þúţ ýóú óñ ĥóĺđ one ]';
+
+  @override
+  String get callHeldBoth => '[Óñ ĥóĺđ, ƀý ƀóţĥ óƒ ýóú one ]';
+
+  @override
   String get callSecond => '[Àñšŵéŕíñĝ éñđš ţĥé çàĺĺ ýóú àŕé óñ. one two ]';
 
   @override
@@ -2549,6 +2607,22 @@ class StringsEnXa extends StringsEn {
   @override
   String get settingsCallsFromAnyoneHint =>
       '[Óƒƒ: óñĺý þéóþĺé ýóú àççéþţéđ, óŕ ŵĥó àççéþţéđ ýóú, çàñ ŕíñĝ ýóú. Àñýóñé éĺšé íš àšķéđ ţó íñţŕóđúçé ţĥéɱšéĺṽéš ƒíŕšţ. one two three four five six se]';
+
+  @override
+  String get settingsHoldMusic => '[Ĥóĺđ ɱúšíç on]';
+
+  @override
+  String get settingsHoldMusicHint =>
+      '[Ŵĥàţ þéóþĺé ĥéàŕ ŵĥíĺé ýóú ĥàṽé ţĥéɱ óñ ĥóĺđ. one two thr]';
+
+  @override
+  String get holdMusicOwn => '[ĐŠÍÞ\'š óŵñ ţúñé one]';
+
+  @override
+  String get holdMusicNone => '[Šíĺéñçé o]';
+
+  @override
+  String get holdMusicFile => '[Çĥóóšé à ƒíĺé… on]';
 
   @override
   String get settingsReadReceipts =>

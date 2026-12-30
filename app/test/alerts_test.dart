@@ -222,11 +222,11 @@ void main() {
     await push(tester, {'change': 'call_added', 'call': ringing});
     final (id, a) = alerter.shown.last;
     expect(a.call, isTrue);
-    expect([for (final b in a.actions) (b.id, b.label)], [('answer:3', 'End call & answer'), ('decline:3', 'Decline')]);
+    expect([for (final b in a.actions) (b.id, b.label)], [('hold_and_answer:3', 'Hold & answer'), ('decline:3', 'Decline')]);
 
-    alerter.opened!('answer:3');
+    alerter.opened!('hold_and_answer:3');
     await tester.pumpAndSettle();
-    expect(client.commands.last, {'command': 'answer', 'call': 3});
+    expect(client.commands.last, {'command': 'hold_and_answer', 'call': 3});
     expect(controller.tab, Tabs.calls);
     alerter.opened!('decline:3');
     await tester.pumpAndSettle();
@@ -253,14 +253,14 @@ void main() {
     await tester.tap(find.text('Contacts'));
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.textContaining('Bob is calling')), findsOneWidget);
-    // the fixture's user is on another call, which answering ends
-    expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.text('End call & answer')), findsOneWidget);
+    // the fixture's user is on another call, which answering holds
+    expect(find.descendant(of: find.byKey(const Key('incoming-call')), matching: find.text('Hold & answer')), findsOneWidget);
     await tester.tap(find.byKey(const Key('incoming-decline')));
     await tester.pumpAndSettle();
     expect(client.commands.last, {'command': 'decline', 'call': 3});
     await tester.tap(find.byKey(const Key('incoming-answer')));
     await tester.pumpAndSettle();
-    expect(client.commands.last, {'command': 'answer', 'call': 3});
+    expect(client.commands.last, {'command': 'hold_and_answer', 'call': 3});
     expect(controller.tab, Tabs.calls);
 
     // no longer ringing: the bar goes

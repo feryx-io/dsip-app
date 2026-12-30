@@ -6,7 +6,8 @@
 //! Voice messages and voicemail (M§8.2, M§13) use the same devices outside calls: the microphone recorded to an
 //! Ogg/Opus file ([`Audio::record`]), and a file played to the speaker ([`Audio::play`]).
 //!
-//! Impl: one call has the devices at a time, the one answered last; a call put aside keeps its leg and sends nothing.
+//! Impl: one call has the devices at a time, the one answered or resumed last; a held call keeps its leg, which plays the
+//! hold music itself (`dsip-phone`), and is not heard here.
 //! Muted, the call sends Opus-encoded silence, so its stream does not stop. A call taking the devices stops a recording
 //! (kept, as far as it got) and a playing.
 
@@ -378,9 +379,10 @@ impl Audio {
         self.before.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(a, w, t)| *a == id && *w == Before::Ringback && !t.is_finished())
     }
 
-    /// Give the devices to call `id`, `muted` read for every frame. A call that had them stops, and so does `id`'s
+    /// Give the devices to call `id`, `muted` read for every frame, and `held` too: while the other side holds the call
+    /// nothing is sent, and what the microphone gives is not kept. A call that had them stops, and so does `id`'s
     /// ringback tone.
-    pub fn start(&self, id: u64, muted: Arc<AtomicBool>) -> Result<(), String> {
+    pub fn start(&self, id: u64, muted: Arc<AtomicBool>, held: Arc<AtomicBool>) -> Result<(), String> {
         self.stop_ringback(id);
         self.stop_any();
         // frames left over from a call before this one
@@ -403,6 +405,9 @@ impl Audio {
                 Counters::add(&counters.mic);
                 if frame.samples.len() != FRAME_SAMPLES {
                     continue; // the host gives 20 ms at 48 kHz mono, as asked
+                }
+                if held.load(Ordering::Relaxed) {
+                    continue;
                 }
                 let pcm = if muted.load(Ordering::Relaxed) { &silence } else { &frame.samples };
                 match enc.encode(pcm, &mut out) {
