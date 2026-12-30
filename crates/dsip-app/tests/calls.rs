@@ -509,7 +509,8 @@ async fn a_held_call_is_quiet_or_plays_the_music_chosen_until_it_is_resumed() {
     assert_eq!(bob.command(Command::HoldMusic { on: true, path: None }).await, Response::Ok);
     let kept = bob.state().hold_music;
     assert_eq!(kept, dsip_app::HoldMusic::Own);
-    tokio::time::timeout(Duration::from_secs(10), async {
+    // each app makes its piece as it starts: ten seconds and more in a debug build on a busy Windows runner
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             call_of(bob.command(Command::Hold { call: None }).await);
             tokio::time::sleep(Duration::from_millis(500)).await;
