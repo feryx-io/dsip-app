@@ -115,7 +115,7 @@ object MessageAlert {
                 .setShowsUserInterface(false)
                 .build()
             val notification = NotificationCompat.Builder(app, CHANNEL)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_dsip)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setContentTitle(told.name)
                 .setContentText(told.text)

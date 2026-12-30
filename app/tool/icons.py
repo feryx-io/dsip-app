@@ -1,31 +1,87 @@
 #!/usr/bin/env python3
-"""DSIP's app icon, drawn in pure Python so anyone can draw it again: `python3 tool/icons.py`.
+"""DSIP's app icon, made from the Feryx emblem (tool/emblem.png) in pure Python so anyone can make it again:
+`python3 tool/icons.py`.
 
-A white key (your identity is a key you hold, not an account) on a rounded square in the app's teal, for macOS (the
-AppIcon set), Windows (app_icon.ico), Linux (linux/packaging/dsip.png, the installers' icon) and Android (the launcher's
-mipmaps); on a full, opaque square for iOS (the AppIcon set), which rounds the corners itself and refuses an alpha
-channel. The approach is Anvil's (its app/tool/icons.py)."""
+The silver F on a black rounded square, for macOS (the AppIcon set), Windows (app_icon.ico), Linux
+(linux/packaging/dsip.png, the installers' icon); on a full, opaque square for iOS (the AppIcon set), which rounds the
+corners itself and refuses an alpha channel. Android cuts its own shape out of a larger square (the adaptive icon:
+ic_launcher_foreground, and its one-colour form for themed icons), and shows a notification's icon by its alpha alone, so
+that one is the F in white on nothing (ic_stat_dsip)."""
 
 import math
 import os
 import struct
 import zlib
 
-TEAL = (0x00, 0x6B, 0x5F)  # the theme's primary from Colors.teal as its seed, near enough
-SS = 4  # samples per pixel, each way
+HERE = os.path.dirname(os.path.abspath(__file__))
+# The side, in the emblem's pixels, of the square about its middle that an icon shows. The F is 809 wide.
+TILE, SMALL, SQUARE, ADAPTIVE, NOTIFY = 1100, 1000, 1180, 1900, 930
 
 
-def key(x, y):
-    """Whether (x, y), in a unit square centred on 0, is on the key: a ring (its bow) upper left, a shaft to the lower
-    right, two teeth off the shaft's end."""
-    u = (x + y) / math.sqrt(2)  # along the key
-    v = (y - x) / math.sqrt(2)  # across it
-    r = math.hypot(u + 0.22, v)
-    if 0.075 <= r <= 0.165:
-        return True
-    if -0.07 <= u <= 0.33 and abs(v) <= 0.042:
-        return True
-    return any(a <= u <= b and 0 <= v <= 0.12 for a, b in ((0.17, 0.225), (0.265, 0.33)))
+def read_png(path):
+    """The rows of an 8-bit RGB PNG that is not interlaced."""
+    data = open(path, "rb").read()
+    at, idat = 8, b""
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + n]
+        if kind == b"IHDR":
+            width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert (depth, colour, interlace) == (8, 2, 0), "an 8-bit RGB PNG that is not interlaced"
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + n
+    raw, stride, rows, prev = zlib.decompress(idat), width * 3, [], bytearray(width * 3)
+    for y in range(height):
+        kind, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            left, up, corner = (row[i - 3], prev[i], prev[i - 3]) if i >= 3 else (0, prev[i], 0)
+            if kind == 1:
+                row[i] = (row[i] + left) & 255
+            elif kind == 2:
+                row[i] = (row[i] + up) & 255
+            elif kind == 3:
+                row[i] = (row[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                p = left + up - corner
+                a, b, c = abs(p - left), abs(p - up), abs(p - corner)
+                row[i] = (row[i] + (left if a <= b and a <= c else up if b <= c else corner)) & 255
+        rows.append(row)
+        prev = row
+    return width, rows
+
+
+WIDTH, EMBLEM = read_png(os.path.join(HERE, "emblem.png"))
+
+
+def spans(size, side):
+    """For each of `size` pixels, the emblem's pixels it covers and how much of each, when it shows the `side` in the middle.
+    What lies outside the emblem is left out: it is black."""
+    out, start, step = [], (WIDTH - side) / 2, side / size
+    for i in range(size):
+        a, b = start + i * step, start + (i + 1) * step
+        out.append([(k, (min(b, k + 1) - max(a, k)) / step) for k in range(max(0, math.floor(a)), min(WIDTH, math.ceil(b)))])
+    return out
+
+
+def emblem(size, side):
+    """The middle `side` of the emblem as `size` rows of `size` (r, g, b), each the mean of what it covers."""
+    across = spans(size, side)
+    lines = {}
+
+    def line(y):
+        if y not in lines:
+            row = EMBLEM[y]
+            lines[y] = [tuple(sum(row[3 * k + c] * w for k, w in cover) for c in range(3)) for cover in across]
+        return lines[y]
+
+    out = []
+    for cover in spans(size, side):
+        parts = [(line(y), w) for y, w in cover]
+        out.append([tuple(sum(l[x][c] * w for l, w in parts) for c in range(3)) for x in range(size)])
+        for y in [y for y in lines if cover and y < cover[-1][0]]:
+            del lines[y]
+    return out
 
 
 def tile(x, y):
@@ -35,31 +91,30 @@ def tile(x, y):
     return math.hypot(dx, dy) <= radius
 
 
-def square(x, y):
-    """The whole square: iOS draws its own corners."""
-    return True
+def cover(size, px, py, ss=4):
+    """How much of a pixel lies on the tile."""
+    return sum(tile((px + (i + 0.5) / ss) / size - 0.5, (py + (j + 0.5) / ss) / size - 0.5) for i in range(ss) for j in range(ss)) / (ss * ss)
 
 
-def render(size, ss=SS, shape=tile, scale=1.3, opaque=False):
+def rounded(size):
+    """The emblem on the tile, which is 0.8 of the icon: a little larger where there are few pixels to show it."""
     rows = []
-    for py in range(size):
-        row = bytearray([0])  # PNG filter: none
-        for px in range(size):
-            inside = white = 0
-            for sy in range(ss):
-                for sx in range(ss):
-                    x = (px + (sx + 0.5) / ss) / size - 0.5
-                    y = (py + (sy + 0.5) / ss) / size - 0.5
-                    if shape(x, y):
-                        inside += 1
-                        if key(x * scale, y * scale):
-                            white += 1
-            alpha = inside / (ss * ss)
-            w = white / inside if inside else 0
-            rgb = [round(c * (1 - w) + 255 * w) for c in TEAL]
-            row += bytes(rgb if opaque else rgb + [round(alpha * 255)])
-        rows.append(bytes(row))
-    return png(size, b"".join(rows), opaque)
+    for y, line in enumerate(emblem(size, (SMALL if size <= 48 else TILE) / 0.8)):
+        rows.append(b"\0" + b"".join(bytes([*(round(c) for c in rgb), round(255 * cover(size, x, y))]) for x, rgb in enumerate(line)))
+    return png(size, b"".join(rows))
+
+
+def full(size, side):
+    """The emblem on the whole square."""
+    return png(size, b"".join(b"\0" + bytes(round(c) for rgb in line for c in rgb) for line in emblem(size, side)), opaque=True)
+
+
+def white(size, side):
+    """The emblem's shape in white on nothing. The F is nowhere darker than about 90 of 255."""
+    rows = []
+    for line in emblem(size, side):
+        rows.append(b"\0" + b"".join(bytes([255, 255, 255, round(255 * min(1, max(0, (sum(rgb) / 3 - 8) / 80)))]) for rgb in line))
+    return png(size, b"".join(rows))
 
 
 def png(size, raw, opaque=False):
@@ -83,8 +138,8 @@ def ico(images):
 
 
 def main():
-    app = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    icons = {size: render(size, ss=4 if size <= 256 else 2) for size in (16, 32, 48, 64, 128, 256, 512, 1024)}
+    app = os.path.join(HERE, "..")
+    icons = {size: rounded(size) for size in (16, 32, 48, 64, 128, 256, 512, 1024)}
     mac = os.path.join(app, "macos", "Runner", "Assets.xcassets", "AppIcon.appiconset")
     for size in (16, 32, 64, 128, 256, 512, 1024):
         with open(os.path.join(mac, f"app_icon_{size}.png"), "wb") as f:
@@ -96,18 +151,24 @@ def main():
     with open(os.path.join(linux, "dsip.png"), "wb") as f:
         f.write(icons[512])
     res = os.path.join(app, "android", "app", "src", "main", "res")
-    for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
-        with open(os.path.join(res, f"mipmap-{density}", "ic_launcher.png"), "wb") as f:
-            f.write(render(size))
+    for density, scale in (("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)):
+        # in dp: the launcher's layers are 108 (what lies within 33 of the middle always shows), a notification's icon 24
+        for folder, name, image in (
+            ("mipmap", "ic_launcher_foreground", full(round(108 * scale), ADAPTIVE)),
+            ("mipmap", "ic_launcher_monochrome", white(round(108 * scale), ADAPTIVE)),
+            ("drawable", "ic_stat_dsip", white(round(24 * scale), NOTIFY)),
+        ):
+            os.makedirs(os.path.join(res, f"{folder}-{density}"), exist_ok=True)
+            with open(os.path.join(res, f"{folder}-{density}", f"{name}.png"), "wb") as f:
+                f.write(image)
     ios = os.path.join(app, "ios", "Runner", "Assets.xcassets", "AppIcon.appiconset")
     for name in sorted(os.listdir(ios)):
         if name.startswith("Icon-App-") and name.endswith(".png"):
-            # Icon-App-83.5x83.5@2x.png: 83.5 points at 2x is 167 pixels. The key a little larger: the square has no
-            # margin.
+            # Icon-App-83.5x83.5@2x.png: 83.5 points at 2x is 167 pixels.
             points, scale = name[len("Icon-App-"):-len(".png")].split("@")
             size = round(float(points.split("x")[0]) * int(scale[:-1]))
             with open(os.path.join(ios, name), "wb") as f:
-                f.write(render(size, ss=4 if size <= 256 else 2, shape=square, scale=1.05, opaque=True))
+                f.write(full(size, SQUARE))
 
 
 if __name__ == "__main__":
