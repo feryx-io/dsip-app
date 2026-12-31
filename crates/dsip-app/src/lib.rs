@@ -387,11 +387,17 @@ pub(crate) struct Inner {
     said: std::sync::Mutex<Said>,
 }
 
+/// How long what is said of this device's presence may still wait to be sent: the phone leaves six seconds between two records
+/// (P§8), and the one before may have waited too. Given up in that time, it was never sent, and what it replaced would stand.
+const SAID_WAITS: Duration = Duration::from_secs(15);
+
 /// What an app last said of its device's presence, and what that depends on besides the state.
 #[derive(Debug, Default)]
 struct Said {
     /// The state published (`None`: no record).
     state: Option<String>,
+    /// When a state other than `available` and `reachable` was last said: see [`SAID_WAITS`].
+    other: Option<std::time::Instant>,
     /// The state left with the relay to be shown while this device sleeps (P§13).
     asleep: Option<String>,
     /// The relay wakes this device for calls and keeps such a state.
@@ -1184,7 +1190,8 @@ impl App {
     /// - on a device nobody wakes, no record (its relay says available while it is bound), or `available` once another
     ///   state has been said: a record outlives what it said by up to its lifetime, and publishing nothing left it standing;
     /// - on one that is woken for calls, `available` while the app is in use, since its relay no longer takes its binding for that.
-    ///   Out of use nothing more is said, or `reachable` where a call has just been said to be going on.
+    ///   Out of use nothing more is said, or `reachable` where another state was said until just now, such as a call
+    ///   going on: the `available` that followed it may not have been sent ([`SAID_WAITS`]).
     ///
     /// Such a device also leaves what is shown of it while it sleeps: `reachable`, or the state the user chose.
     ///
@@ -1200,11 +1207,18 @@ impl App {
             Some(state) => Some(state.as_str()),
             None if on_call => Some("busy"),
             None if said.woken && said.in_use => Some("available"),
-            None if said.woken => said.state.as_deref().filter(|s| *s != "available").map(|_| "reachable"),
+            None if said.woken => {
+                let recent = said.other.is_some_and(|at| at.elapsed() < SAID_WAITS);
+                said.state.as_deref().filter(|s| *s != "available" || recent).map(|_| "reachable")
+            }
             None => said.state.as_ref().map(|_| "available"),
         };
         if said.state.as_deref() != now {
             self.inner.phone.set_presence(now);
+            // the one given up, too: it was said until now
+            if [said.state.as_deref(), now].into_iter().flatten().any(|s| !matches!(s, "available" | "reachable")) {
+                said.other = Some(std::time::Instant::now());
+            }
             said.state = now.map(String::from);
         }
         let asleep = said.woken.then(|| mine.as_deref().filter(|s| *s != "available").unwrap_or("reachable"));

@@ -443,6 +443,13 @@ async fn a_phone_that_sleeps_is_reachable_or_what_its_user_chose() {
     assert_eq!(bob.command(Command::InUse { on: false }).await, Response::Ok);
     assert_eq!(bob.command(Command::SetPresence { state: Some("offline".into()) }).await, Response::Ok);
     until(&alice, "Bob invisible", |_| is("offline")).await;
+    // visible again, and out of the app before the relay may be told (P§8: 5 s between two records): it is told all the same
+    assert_eq!(bob.command(Command::InUse { on: true }).await, Response::Ok);
+    assert_eq!(bob.command(Command::SetPresence { state: None }).await, Response::Ok);
+    assert_eq!(bob.command(Command::InUse { on: false }).await, Response::Ok);
+    until(&alice, "Bob visible again, the app not in front", |_| is("reachable")).await;
+    assert_eq!(bob.command(Command::SetPresence { state: Some("offline".into()) }).await, Response::Ok);
+    until(&alice, "Bob invisible again", |_| is("offline")).await;
     bob.stop().await;
 
     // a push starts it: still invisible, though he has said nothing since
