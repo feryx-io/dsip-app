@@ -323,7 +323,7 @@ async fn mailbox_waking(dir: &Path, waker: dsip_transport::waker::WakeConfig) ->
 async fn with_no_mailbox_the_hints_of_the_coming_week_are_left_with_a_relay_that_keeps_them() {
     let gw = PushGateway::start().await;
     let node = dsip_testkit::hints_node().await;
-    let left = |net: Network, name: &'static str| {
+    let left = |net: Network, name: &'static str, wait_s: u64| {
         let node = node.clone();
         async move {
             let id = net.identity(name);
@@ -334,7 +334,7 @@ async fn with_no_mailbox_the_hints_of_the_coming_week_are_left_with_a_relay_that
             cfg.hints = Some(dsip_transport::hints::HintsClient::new(vec![node], None).unwrap());
             let app = App::start(cfg).await.expect("the app starts");
             // the hint is published, then the schedule left and noted
-            let _ = tokio::time::timeout(Duration::from_secs(10), async {
+            let _ = tokio::time::timeout(Duration::from_secs(wait_s), async {
                 while !note.exists() {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
@@ -345,8 +345,9 @@ async fn with_no_mailbox_the_hints_of_the_coming_week_are_left_with_a_relay_that
             said
         }
     };
-    let kept = left(Network::scheduling(&gw, &node), "Bob").await.expect("the schedule was left with the relay, and noted");
+    // 252 hints signed, sent and stored: twelve to nineteen seconds in a debug build on GitHub's machines
+    let kept = left(Network::scheduling(&gw, &node), "Bob", 60).await.expect("the schedule was left with the relay, and noted");
     assert!(kept["at"].as_i64().is_some_and(|at| at > 0) && kept["says"].is_string(), "{kept}");
     // a relay that wakes but keeps no schedules: nothing is left
-    assert!(left(Network::waking(&gw), "Carol").await.is_none(), "nothing left with a relay that keeps none");
+    assert!(left(Network::waking(&gw), "Carol", 10).await.is_none(), "nothing left with a relay that keeps none");
 }

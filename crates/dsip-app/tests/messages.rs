@@ -893,3 +893,43 @@ async fn two_accounts_of_one_install_message_apart() {
     carol.stop().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What was shared with somebody is withdrawn at the mailbox too (M§5.7 `revoked_grants`): they start no conversation by
+/// it any more, and somebody else still does.
+#[tokio::test(flavor = "multi_thread")]
+async fn somebody_whose_permission_is_withdrawn_starts_no_conversation() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-withdrawn-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let net = Network::new();
+    let alice = app(&net, &dir, "Alice", mailbox(&dir, "mailbox-a", &tls, &hints).await, &hints).await;
+    let bob = app(&net, &dir, "Bob", mailbox(&dir, "mailbox-b", &tls, &hints).await, &hints).await;
+    let carol = app(&net, &dir, "Carol", mailbox(&dir, "mailbox-c", &tls, &hints).await, &hints).await;
+    for a in [&alice, &bob, &carol] {
+        until(a, "bound to the mailbox", |s| s.messaging.connected).await;
+    }
+    hints_published(&hints, &[&alice, &bob, &carol]).await;
+    let (alice_did, bob_did) = (alice.state().me.identity, bob.state().me.identity);
+    for who in [&alice, &carol] {
+        let mut changes = who.subscribe();
+        let me = who.state().me.identity;
+        assert_eq!(who.command(Command::Introduce { to: bob_did.clone(), purpose: "hello".into(), name: None }).await, Response::Ok);
+        until(&bob, "the request", |s| s.messaging.requests.iter().any(|q| q.from == me)).await;
+        let id = bob.state().messaging.requests.iter().find(|q| q.from == me).unwrap().id.clone();
+        assert_eq!(bob.command(Command::AcceptRequest { id }).await, Response::Ok);
+        next(&mut changes, "the grant", |c| matches!(c, Change::Granted { .. }).then_some(())).await;
+    }
+
+    let r = bob.command(Command::RevokeGrants { identity: alice_did.clone() }).await;
+    assert!(matches!(r, Response::Revoked { count } if count > 0), "{r:?}");
+    tokio::time::sleep(Duration::from_secs(4)).await; // the messenger says it on its next tick, each second
+    let r = alice.command(Command::Message { to: bob_did.clone(), text: "still there?".into() }).await;
+    assert!(!matches!(r, Response::Conversation { .. }), "she still starts a conversation: {r:?}");
+    let r = carol.command(Command::Message { to: bob_did.clone(), text: "hi Bob".into() }).await;
+    assert!(matches!(r, Response::Conversation { .. }), "{r:?}");
+    assert!(!bob.state().messaging.conversations.iter().any(|c| c.peer.as_deref() == Some(&alice_did)));
+    let _ = std::fs::remove_dir_all(&dir);
+}

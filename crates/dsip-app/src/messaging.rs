@@ -643,6 +643,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     // changed while the messenger was not running
     let phone = &app.inner.phone;
     let (mut delegations, mut keys, mut held) = (phone.delegation(), phone.key_agreement(), phone.held_grants());
+    let mut withdrawn = phone.revoked_grants();
     if phone.adopt_delegation(mx.engine().delegation().clone()).await.is_err() {
         let own = delegations.borrow().clone();
         mx.set_delegation(own).map_err(|e| err(&e))?;
@@ -653,6 +654,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
         }
     }
     mx.engine_mut().note_grants(&held.borrow_and_update().clone());
+    mx.engine_mut().note_revoked_grants(&withdrawn.borrow_and_update().clone());
     // M§5.7 (spec-gap 240): the contacts from before the messenger kept whom the user deals with
     let blocked = app.blocked();
     let contacts: Vec<String> = app.state().names.into_keys().filter(|did| !blocked.contains(did)).collect();
@@ -775,6 +777,11 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             Ok(()) = held.changed() => {
                 let now = held.borrow_and_update().clone();
                 mx.engine_mut().note_grants(&now);
+            }
+            // M§5.7 `revoked_grants`: those it withdrew, which the mailbox then admits nobody by (M§14.2)
+            Ok(()) = withdrawn.changed() => {
+                let now = withdrawn.borrow_and_update().clone();
+                mx.engine_mut().note_revoked_grants(&now);
             }
             () = std::future::ready(()), if leaving.is_some() && mx.connection().is_some() => {
                 let (mut upload, says) = leaving.take().expect("checked");
