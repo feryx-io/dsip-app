@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
+import '../when.dart';
 import 'avatar.dart';
 import 'confirm.dart';
 
@@ -59,7 +60,7 @@ class BlockedSettings extends StatelessWidget {
             leading: Avatar(controller: controller, did: b.identity, name: state.names[b.identity] ?? b.name),
             title: Text(state.nameOf(b.identity, offered: b.name), maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
-              s.blockedSince(MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(b.since * 1000))),
+              s.blockedSince(MaterialLocalizations.of(context).formatMediumDate(shownTime(b.since))),
             ),
             trailing: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
