@@ -393,6 +393,70 @@ async fn on_automatic_a_call_shows_both_busy_until_it_ends() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// P§13 (2.0, spec-gap 275): a phone woken for calls shows its user available while they have the app in front, and reachable once
+/// it sleeps; what they chose is what it shows, asleep and started again too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_sleeps_is_reachable_or_what_its_user_chose() {
+    let dir = std::env::temp_dir().join(format!("dsip-app-reachable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+    let hints = dsip_testkit::hints_node().await;
+    let gw = dsip_testkit::PushGateway::start().await;
+    let net = Network::waking(&gw);
+    let alice = app(&net, &dir, "Alice", mailbox(&dir, "mailbox-a", &tls, &hints).await, &hints).await;
+    let phone = |id| {
+        let mut cfg = Config::new(id, net.url());
+        cfg.dialer = Some(net.dialer());
+        cfg.audio = None;
+        cfg.wake = Some(dsip_app::WakeConfig { gateway: gw.did.clone(), client: Some(gw.client.clone()) });
+        cfg
+    };
+    let mailbox_b = mailbox(&dir, "mailbox-b", &tls, &hints).await;
+    let id = net.identity("Bob");
+    let bob_dir = id.dir.clone();
+    let with_mailbox = |mut cfg: Config| {
+        cfg.hints = Some(dsip_transport::hints::HintsClient::new(vec![hints.clone()], None).unwrap());
+        cfg.messaging = Some(MessagingConfig {
+            mailbox: mailbox_b.clone(), hints_nodes: vec![hints.clone()], ca: Some(dir.join("cert.pem")), state_dir: dir.join("Bob-messaging"),
+            fetch_did_web: false, read_receipts: false,
+        });
+        cfg
+    };
+    let bob = App::start(with_mailbox(phone(id))).await.unwrap();
+    let bob_did = bob.state().me.identity;
+    for (who, a) in [("Alice", &alice), ("Bob", &bob)] {
+        until(a, &format!("{who} bound to the mailbox"), |s| s.messaging.connected).await;
+    }
+    hints_published(&hints, &[&alice, &bob]).await;
+    granted(&alice, &bob).await;
+    let is = |state: &str| shown(&alice, &bob_did).is_some_and(|p| p.state.as_deref() == Some(state));
+    until(&alice, "Bob connected, and not yet woken by anyone", |_| is("available")).await;
+
+    let token = Command::Push { provider: Some("fcm".into()), app: Some(dsip_testkit::push::APP.into()), token: Some("fcm-token-bob".into()), environment: None,
+                                message_app: None, message_token: None };
+    assert_eq!(bob.command(token).await, Response::Ok);
+    until(&alice, "Bob's phone registered, and the app not in front", |_| is("reachable")).await;
+    assert_eq!(bob.command(Command::InUse { on: true }).await, Response::Ok);
+    until(&alice, "Bob in the app", |_| is("available")).await;
+    assert_eq!(bob.command(Command::InUse { on: false }).await, Response::Ok);
+    assert_eq!(bob.command(Command::SetPresence { state: Some("offline".into()) }).await, Response::Ok);
+    until(&alice, "Bob invisible", |_| is("offline")).await;
+    bob.stop().await;
+
+    // a push starts it: still invisible, though he has said nothing since
+    let bob = App::start(with_mailbox(phone(dsip_phone::Identity::load(&bob_dir).unwrap()))).await.unwrap();
+    assert_eq!(bob.state().presence.mine.as_deref(), Some("offline"));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(is("offline"), "{:?}", shown(&alice, &bob_did));
+    assert_eq!(bob.command(Command::SetPresence { state: None }).await, Response::Ok);
+    until(&alice, "Bob automatic again, the app not in front", |_| is("reachable")).await;
+    alice.stop().await;
+    bob.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// §19.4: a call from an identity this one granted nothing does not ring: it is refused with
 /// `policy.first-contact-required`. Once one side accepts the other's introduction each rings the other, the one who
 /// accepted too (the app introduces it back). An app that lets anyone call rings for a stranger.

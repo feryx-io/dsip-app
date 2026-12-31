@@ -1201,6 +1201,12 @@ abstract class Strings {
   /// **'Do not disturb'**
   String get presenceDnd;
 
+  /// Someone else's presence state: their app is closed or their phone asleep, and a call to them should still ring.
+  ///
+  /// In en, this message translates to:
+  /// **'Reachable'**
+  String get presenceReachable;
+
   /// No description provided for @presenceOffline.
   ///
   /// In en, this message translates to:
@@ -1222,7 +1228,7 @@ abstract class Strings {
   /// No description provided for @presenceAutomaticExplained.
   ///
   /// In en, this message translates to:
-  /// **'Those who follow you see you available while this app is connected, and offline when it is not.'**
+  /// **'Those who follow you see you available while you use this app, reachable while your phone sleeps and can still ring, and offline otherwise.'**
   String get presenceAutomaticExplained;
 
   /// No description provided for @presenceSetExplained.

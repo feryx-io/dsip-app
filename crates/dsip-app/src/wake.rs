@@ -206,7 +206,10 @@ impl Waking {
     async fn check(&mut self) -> bool {
         let mut s = Saved::load(&self.path);
         let mut push = Push { gateway: self.cfg.gateway.clone(), ..Push::default() };
+        let before = s.relay.clone();
         let done = self.steps(&mut s, &mut push).await;
+        // P§13.2: what is shown of this device while it sleeps goes with its registration
+        self.app.woken_for_calls(s.relay.is_some(), s.relay != before);
         s.save(&self.path);
         let push = (s.token.is_some() || s.message_token.is_some()).then_some(push);
         self.app.publish(Change::Push { push });

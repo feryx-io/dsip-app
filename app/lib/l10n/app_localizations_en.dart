@@ -648,6 +648,9 @@ class StringsEn extends Strings {
   String get presenceDnd => 'Do not disturb';
 
   @override
+  String get presenceReachable => 'Reachable';
+
+  @override
   String get presenceOffline => 'Invisible';
 
   @override
@@ -658,7 +661,7 @@ class StringsEn extends Strings {
 
   @override
   String get presenceAutomaticExplained =>
-      'Those who follow you see you available while this app is connected, and offline when it is not.';
+      'Those who follow you see you available while you use this app, reachable while your phone sleeps and can still ring, and offline otherwise.';
 
   @override
   String get presenceSetExplained =>
@@ -2466,6 +2469,9 @@ class StringsEnXa extends StringsEn {
   String get presenceDnd => '[Đó ñóţ đíšţúŕƀ one]';
 
   @override
+  String get presenceReachable => '[Ŕéàçĥàƀĺé on]';
+
+  @override
   String get presenceOffline => '[Íñṽíšíƀĺé on]';
 
   @override
@@ -2476,7 +2482,7 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get presenceAutomaticExplained =>
-      '[Ţĥóšé ŵĥó ƒóĺĺóŵ ýóú šéé ýóú àṽàíĺàƀĺé ŵĥíĺé ţĥíš àþþ íš çóññéçţéđ, àñđ óƒƒĺíñé ŵĥéñ íţ íš ñóţ. one two three four five ]';
+      '[Ţĥóšé ŵĥó ƒóĺĺóŵ ýóú šéé ýóú àṽàíĺàƀĺé ŵĥíĺé ýóú úšé ţĥíš àþþ, ŕéàçĥàƀĺé ŵĥíĺé ýóúŕ þĥóñé šĺééþš àñđ çàñ šţíĺĺ ŕíñĝ, àñđ óƒƒĺíñé óţĥéŕŵíšé. one two three four five six seven ei]';
 
   @override
   String get presenceSetExplained =>

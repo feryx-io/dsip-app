@@ -329,6 +329,12 @@ pub enum Command {
     /// a lost connection to the relay or the mailbox is dialled now, not after what is left of its backoff. Nothing
     /// happens to a connection that is up.
     Reconnect,
+    /// Whether the user has the app in front, from now on (not at its start). Only a device woken for calls says so to others:
+    /// available while it is in use, and reachable once it is not. Spec: P§13.3.
+    InUse {
+        /// In front.
+        on: bool,
+    },
     /// Ring on the speaker for a call ringing here, or do not, from now on ([`Config::ring`](crate::Config)); turned
     /// off, a call ringing now goes quiet.
     Ring {

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 
 import '../l10n/app_localizations.dart';
 import 'accounts.dart';
@@ -323,6 +323,8 @@ class Controller extends ChangeNotifier {
   Future<void> load() async {
     _lifecycle ??= AppLifecycleListener(onStateChange: (s) {
       client.log('app is ${s.name}');
+      // `inactive` is neither: the system's own screens are over the app for a moment
+      if (s != AppLifecycleState.inactive) _sayInUse(s == AppLifecycleState.resumed);
       if (s == AppLifecycleState.resumed) {
         _networkIsBack();
         unawaited(_checkCallScreen());
@@ -355,6 +357,16 @@ class Controller extends ChangeNotifier {
       unawaited(client.command(_as(a.account, {'command': 'reconnect'})).then((_) {}, onError: (_) {}));
     }
     if (failed.isNotEmpty) unawaited(retryAccounts());
+  }
+
+  /// Tell [account], or every one that runs, whether the user has the app in front: a phone is shown as available only
+  /// while they do, and as reachable while it sleeps. A computer is not woken, and has nothing to say.
+  void _sayInUse(bool on, {String? account}) {
+    if (mobile == null || state == null || restarting) return;
+    for (final a in running) {
+      if (account != null && a.account != account) continue;
+      unawaited(client.command(_as(a.account, {'command': 'in_use', 'on': on})).then((_) {}, onError: (_) {}));
+    }
   }
 
   /// How long after an account did not start it is tried again, for as long as others run and it does not.
@@ -743,6 +755,8 @@ class Controller extends ChangeNotifier {
       // what played has ended: the phone's sound goes where it goes by itself
       if (before?.voice.playing != null && u.state.voice.playing == null) unawaited(setPlayingOn(null));
       _states[id] = u.state;
+      // an app that a push started is not in front
+      if (before == null) _sayInUse(WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed, account: id);
       _alertFor(u, before);
       _system?.sync(calls, _callName);
       _keepMailbox(id, u.state.messaging.mailbox);
