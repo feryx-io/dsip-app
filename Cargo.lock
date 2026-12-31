@@ -1842,7 +1842,7 @@ dependencies = [
 [[package]]
 name = "dsip-broadcast"
 version = "0.4.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-schema",
@@ -1854,7 +1854,7 @@ dependencies = [
 [[package]]
 name = "dsip-core"
 version = "0.11.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",
@@ -1873,7 +1873,7 @@ dependencies = [
 [[package]]
 name = "dsip-dht"
 version = "0.5.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-schema",
@@ -1884,8 +1884,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-endpoint"
-version = "0.15.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+version = "0.16.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-recording",
@@ -1901,7 +1901,7 @@ dependencies = [
 [[package]]
 name = "dsip-events"
 version = "0.2.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -1917,7 +1917,7 @@ dependencies = [
 [[package]]
 name = "dsip-mailbox"
 version = "0.12.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1955,8 +1955,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-media"
-version = "0.7.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+version = "0.8.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "audiopus",
  "bytes",
@@ -1975,7 +1975,7 @@ dependencies = [
 [[package]]
 name = "dsip-messaging"
 version = "0.13.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "aes-gcm 0.10.3",
  "dsip-core",
@@ -1992,7 +1992,7 @@ dependencies = [
 [[package]]
 name = "dsip-messaging-device"
 version = "0.12.1"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-endpoint",
@@ -2010,7 +2010,7 @@ dependencies = [
 [[package]]
 name = "dsip-messenger"
 version = "0.14.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-messaging",
@@ -2030,7 +2030,7 @@ dependencies = [
 [[package]]
 name = "dsip-mls"
 version = "0.5.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-messaging",
@@ -2047,8 +2047,8 @@ dependencies = [
 
 [[package]]
 name = "dsip-phone"
-version = "0.20.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+version = "0.21.0"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-broadcast",
  "dsip-core",
@@ -2067,7 +2067,7 @@ dependencies = [
 [[package]]
 name = "dsip-push"
 version = "0.3.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -2093,7 +2093,7 @@ dependencies = [
 [[package]]
 name = "dsip-recording"
 version = "0.1.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -2102,7 +2102,7 @@ dependencies = [
 [[package]]
 name = "dsip-relay"
 version = "0.8.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2130,7 +2130,7 @@ dependencies = [
 [[package]]
 name = "dsip-schema"
 version = "0.8.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "curve25519-dalek 4.1.3",
  "dsip-core",
@@ -2142,7 +2142,7 @@ dependencies = [
 [[package]]
 name = "dsip-session"
 version = "0.9.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "serde",
@@ -2152,7 +2152,7 @@ dependencies = [
 [[package]]
 name = "dsip-testkit"
 version = "0.7.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-dht",
@@ -2168,7 +2168,7 @@ dependencies = [
 [[package]]
 name = "dsip-transport"
 version = "0.25.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -2205,7 +2205,7 @@ dependencies = [
 [[package]]
 name = "dsip-wake"
 version = "0.7.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "dsip-dht",
@@ -2216,7 +2216,7 @@ dependencies = [
 [[package]]
 name = "dsip-webrtc-binding"
 version = "0.4.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "dsip-core",
  "hex",
@@ -5123,7 +5123,7 @@ dependencies = [
 [[package]]
 name = "openmls_traits"
 version = "0.6.0"
-source = "git+https://github.com/feryx-io/dsip-rs?rev=c04734a207f7c44f84f0741bb250dd3639d3381a#c04734a207f7c44f84f0741bb250dd3639d3381a"
+source = "git+https://github.com/feryx-io/dsip-rs?tag=v2026.12.30.1#dc858ab442d30715a80f695d8a3cfa1c38191372"
 dependencies = [
  "serde",
  "tls_codec",
