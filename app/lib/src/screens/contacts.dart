@@ -133,11 +133,24 @@ class _ContactsScreenState extends State<ContactsScreen> {
         AccountFilter(controller: controller),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: FilledButton.tonalIcon(
-            key: const Key('contact-add'),
-            onPressed: () => _add(context),
-            icon: const Icon(Icons.person_add_outlined),
-            label: Text(s.contactAdd),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                key: const Key('contact-add'),
+                onPressed: () => _add(context),
+                icon: const Icon(Icons.person_add_outlined),
+                label: Text(s.contactAdd),
+              ),
+              if (controller.shown.any((a) => a.blocked.isNotEmpty))
+                TextButton.icon(
+                  key: const Key('contacts-blocked'),
+                  onPressed: () => showBlocked(context, controller),
+                  icon: const Icon(Icons.block),
+                  label: Text(s.blockedTitle),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),

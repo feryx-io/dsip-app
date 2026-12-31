@@ -3154,7 +3154,7 @@ abstract class Strings {
   /// No description provided for @blockDone.
   ///
   /// In en, this message translates to:
-  /// **'{who} is blocked. You can unblock them in Settings.'**
+  /// **'{who} is blocked. You can unblock them in Contacts or Settings.'**
   String blockDone(String who);
 
   /// No description provided for @blockedTitle.
@@ -3166,8 +3166,14 @@ abstract class Strings {
   /// No description provided for @blockedIntro.
   ///
   /// In en, this message translates to:
-  /// **'They cannot call or message you on this device. Unblocked, they can ask to reach you again; nothing you shared before is given back.'**
+  /// **'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back.'**
   String get blockedIntro;
+
+  /// No description provided for @blockedClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get blockedClose;
 
   /// No description provided for @blockedNone.
   ///

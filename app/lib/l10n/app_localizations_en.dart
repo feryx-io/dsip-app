@@ -1831,7 +1831,7 @@ class StringsEn extends Strings {
 
   @override
   String blockDone(String who) {
-    return '$who is blocked. You can unblock them in Settings.';
+    return '$who is blocked. You can unblock them in Contacts or Settings.';
   }
 
   @override
@@ -1839,7 +1839,10 @@ class StringsEn extends Strings {
 
   @override
   String get blockedIntro =>
-      'They cannot call or message you on this device. Unblocked, they can ask to reach you again; nothing you shared before is given back.';
+      'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back.';
+
+  @override
+  String get blockedClose => 'Close';
 
   @override
   String get blockedNone => 'You have not blocked anyone on this device.';
@@ -3704,7 +3707,7 @@ class StringsEnXa extends StringsEn {
 
   @override
   String blockDone(String who) {
-    return '[$who íš ƀĺóçķéđ. Ýóú çàñ úñƀĺóçķ ţĥéɱ íñ Šéţţíñĝš. one two thre]';
+    return '[$who íš ƀĺóçķéđ. Ýóú çàñ úñƀĺóçķ ţĥéɱ íñ Çóñţàçţš óŕ Šéţţíñĝš. one two three f]';
   }
 
   @override
@@ -3712,7 +3715,10 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get blockedIntro =>
-      '[Ţĥéý çàññóţ çàĺĺ óŕ ɱéššàĝé ýóú óñ ţĥíš đéṽíçé. Úñƀĺóçķéđ, ţĥéý çàñ àšķ ţó ŕéàçĥ ýóú àĝàíñ; ñóţĥíñĝ ýóú šĥàŕéđ ƀéƒóŕé íš ĝíṽéñ ƀàçķ. one two three four five six seven ]';
+      '[Ţĥéý çàññóţ çàĺĺ óŕ ɱéššàĝé ýóú óñ ţĥíš đéṽíçé. Úñƀĺóçķéđ, ţĥéý çàñ àšķ ţó ŕéàçĥ ýóú àĝàíñ, óŕ àñšŵéŕ íƒ ýóú ŵŕíţé ţó ţĥéɱ ƒíŕšţ; ñóţĥíñĝ ýóú šĥàŕéđ ƀéƒóŕé íš ĝíṽéñ ƀàçķ. one two three four five six seven eight nin]';
+
+  @override
+  String get blockedClose => '[Çĺóšé ]';
 
   @override
   String get blockedNone =>

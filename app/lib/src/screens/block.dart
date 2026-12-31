@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../client/models.dart';
 import '../controller.dart';
 import '../when.dart';
+import 'accounts.dart';
 import 'avatar.dart';
 import 'confirm.dart';
 
@@ -28,9 +29,53 @@ Future<bool> blockIdentity(BuildContext context, Controller controller, AppState
   if (r['response'] != 'ok') return false;
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(s.blockDone(who))));
+    ..showSnackBar(SnackBar(
+      content: Text(s.blockDone(who)),
+      duration: const Duration(seconds: 8),
+      persist: false, // Flutter keeps one with a button until it is pressed
+      action: SnackBarAction(
+        label: s.unblockAction,
+        onPressed: () => controller.run({'command': 'unblock', 'identity': did}, account: state.account),
+      ),
+    ));
   return true;
 }
+
+/// The people blocked by the accounts shown, over the screen it is opened from: the same lists as in Settings.
+Future<void> showBlocked(BuildContext context, Controller controller) => showDialog<void>(
+  context: context,
+  builder: (context) {
+    final s = Strings.of(context);
+    return AlertDialog(
+      key: const Key('blocked-people'),
+      title: Text(s.blockedTitle),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) {
+              final some = [for (final a in controller.shown) if (a.blocked.isNotEmpty) a];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (some.isEmpty) Text(s.blockedNone),
+                  for (final a in some) ...[
+                    if (controller.several)
+                      Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: AccountTag(controller: controller, account: a.account)),
+                    BlockedSettings(controller: controller, state: a),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(s.blockedClose))],
+    );
+  },
+);
 
 /// The people the chosen account blocked: unblock one, or delete the messages kept of the conversation left.
 class BlockedSettings extends StatelessWidget {

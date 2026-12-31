@@ -1513,9 +1513,18 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
 async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &str, now: f64)
                           -> Result<dsip_messaging_device::Conversation, String> {
     let convs = mx.engine().conversations(now);
-    let group = match convs.iter().find(|c| c.group == to || c.conversation == to || (c.kind == "direct" && c.peer.as_deref() == Some(to))) {
+    // the direct conversations with someone: the one they are in before one they left, which is listed still when it was
+    // they who began another (they blocked this identity, then wrote to it)
+    let direct_with = |who: &str| {
+        let theirs = || convs.iter().filter(|c| c.kind == "direct" && c.peer.as_deref() == Some(who));
+        theirs().find(|c| gone_from(c).is_none()).or_else(|| theirs().next())
+    };
+    let group = match convs.iter().find(|c| c.group == to || c.conversation == to).or_else(|| direct_with(to)) {
         Some(c) if gone_from(c).is_some() => {
             let (group, peer) = (c.group.clone(), gone_from(c).expect("checked"));
+            if direct_with(&peer).is_some_and(|other| gone_from(other).is_none()) {
+                return Err("they left this conversation: write to them in the newer one".into());
+            }
             if host.left.get(&group).is_some_and(|then| *then == mx.engine().grant_held(&peer).unwrap_or_default()) {
                 return Err("they left this conversation: introduce yourself to write to them again".into());
             }

@@ -78,6 +78,10 @@ void main() {
     await tester.tap(find.byKey(const Key('confirm')));
     await tester.pumpAndSettle();
     expect(asked('block').single['identity'], carol);
+    // undone from the notice itself
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Unblock'));
+    await tester.pumpAndSettle();
+    expect(asked('unblock').single['identity'], carol);
     client.push({
       ...state,
       'blocked': [
@@ -108,6 +112,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked('block').single['identity'], bob);
     expect(find.byKey(const Key('thread-title')), findsNothing);
+  });
+
+  testWidgets('Contacts lists the blocked too, while there are any', (tester) async {
+    await open(tester, 'Contacts', size: const Size(400, 800));
+    await tester.tap(find.byKey(const Key('contacts-blocked')));
+    await tester.pumpAndSettle();
+    expect(find.text('Mallory'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('unblock-$mallory')));
+    await tester.pumpAndSettle();
+    expect(asked('unblock').single['identity'], mallory);
+    client.push({...state, 'blocked': <Object>[]});
+    await tester.pumpAndSettle();
+    expect(find.text('You have not blocked anyone on this device.'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contacts-blocked')), findsNothing);
   });
 
   testWidgets('Settings lists the blocked, to unblock or delete what was kept', (tester) async {

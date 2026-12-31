@@ -255,6 +255,38 @@ async fn a_blocked_contact_reaches_nobody_until_unblocked_and_accepted_again() {
     }
 }
 
+/// Unblocking gives nothing back, but he may write to her: she can answer there, and what she sends him from her
+/// contacts goes there too, not to the conversation he left.
+#[tokio::test(flavor = "multi_thread")]
+async fn unblocked_and_written_to_first_they_can_answer_and_no_more() {
+    let n = Net::new("first").await;
+    let [alice, bob] = n.apps(["Alice", "Bob"]).await;
+    let (a, b) = (did(&alice), did(&bob));
+    contacts(&alice, &bob).await;
+    let left = say(&alice, &b, "hello").await;
+    until(&bob, "her message", |s| s.messaging.conversations.iter().any(|c| c.group == left)).await;
+    block(&bob, &a).await;
+    until(&alice, "she is alone in it", |s| s.messaging.conversations.iter().all(|c| c.members == [a.clone()])).await;
+    assert_eq!(bob.command(Command::Unblock { identity: a.clone() }).await, Response::Ok);
+    assert!(matches!(alice.command(Command::Message { to: b.clone(), text: "me first".into() }).await, Response::Error { .. }), "nothing is given back by it");
+
+    let mut hers = alice.subscribe();
+    let now = say(&bob, &a, "sorry").await;
+    hears(&mut hers, "Alice", &now, "sorry").await;
+    assert_ne!(now, left, "another conversation");
+    let mut his = bob.subscribe();
+    assert_eq!(say(&alice, &b, "fine").await, now, "to him, not to the conversation he left");
+    hears(&mut his, "Bob", &now, "fine").await;
+    match alice.command(Command::Message { to: left, text: "x".into() }).await {
+        Response::Error { message } => assert!(message.contains("newer"), "{message}"),
+        other => panic!("sent to nobody: {other:?}"),
+    }
+    assert!(!bob.state().presence.sharing.contains(&a), "she may answer, and no more");
+    for x in [alice, bob] {
+        x.stop().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn in_a_group_the_blocked_one_s_messages_count_for_nothing_and_the_others_do() {
     let n = Net::new("group").await;
