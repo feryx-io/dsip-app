@@ -307,6 +307,22 @@ pub enum Command {
         /// The grantee.
         identity: String,
     },
+    /// Block an identity on this device: its calls do not ring here, its requests and messages are not shown (in a group,
+    /// marked as a blocked identity's by [`State::blocked`](crate::State::blocked)), what was shared with it is withdrawn, its presence is no longer
+    /// followed, and the direct conversation with it is left. It is not told. Commands that would reach it are refused
+    /// until it is unblocked. Spec: M§14.3, core §19.2.
+    Block {
+        /// The identity.
+        identity: String,
+        /// The name it gave itself, for the list of the blocked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// Unblock an identity: it may ask again. Nothing withdrawn is given back by it.
+    Unblock {
+        /// The identity.
+        identity: String,
+    },
     /// Give an identity we stopped sharing with a grant again, without it introducing itself: the grant follows the
     /// one withdrawn, which it still holds, and is deposited at its mailbox. It can call, message and follow us
     /// again; for one never granted, or whose withdrawn grant has since ended, it is an error (they introduce

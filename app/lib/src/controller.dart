@@ -979,7 +979,8 @@ class Controller extends ChangeNotifier {
       case 'message' when a.messages:
         final m = MessageView.fromJson(u.change!['message'] as Map<String, dynamic>);
         final reading = foreground && tab == Tabs.messages && visibleConversation == m.conversation;
-        if (m.mine || reading) return;
+        // of someone blocked, in a group: there for those who look, and no news
+        if (m.mine || reading || now.blocks(m.from)) return;
         final what = m.text ?? (m.audio ? (m.voicemail ? s.voicemail : s.voiceMessage) : s.threadNotText(m.kind));
         final told = Alert(say(now.nameOf(m.from)), what, 'conversation:${m.conversation}');
         final id = m.conversation.hashCode & 0x3fffffff;

@@ -1,0 +1,353 @@
+//! Blocking (M§14.3): whom one app blocks reaches it no more, by a call, a request or a message, while it lets anyone
+//! call; the rest of a group they share goes on. A block the app did not get to carry out is carried out at its start.
+#![cfg(target_os = "linux")]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dsip_app::{App, Blocked, CallState, Change, Command, Config, Direction, MessagingConfig, Response, State, BLOCKED_FILE};
+use dsip_mailbox::{MailboxConfig, MailboxServer};
+use dsip_testkit::Network;
+
+async fn mailbox(dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> (String, String) {
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let mut cfg = MailboxConfig::new(dir.join(name), format!("https://127.0.0.1:{port}/blobs"));
+    cfg.serve_any = Some(4);
+    cfg.hints_nodes = vec![hints.to_string()];
+    cfg.ca = Some(dir.join("cert.pem"));
+    let server = MailboxServer::open(cfg).unwrap();
+    server.spawn_tasks();
+    let did = server.did().to_string();
+    let acceptor = tls.clone();
+    tokio::spawn(async move { server.serve_tls(tcp, acceptor).await });
+    (did, format!("wss://127.0.0.1:{port}/dsip"))
+}
+
+async fn app(net: &Network, dir: &Path, name: &str, tls: &tokio_rustls::TlsAcceptor, hints: &str) -> App {
+    let mut cfg = Config::new(net.identity(name), net.url());
+    cfg.dialer = Some(net.dialer());
+    cfg.audio = None;
+    cfg.messaging = Some(MessagingConfig {
+        mailbox: mailbox(dir, &format!("mailbox-{name}"), tls, hints).await,
+        hints_nodes: vec![hints.into()],
+        ca: Some(dir.join("cert.pem")),
+        state_dir: dir.join(format!("{name}-messaging")),
+        fetch_did_web: false,
+        read_receipts: false,
+    });
+    App::start(cfg).await.expect("the app starts")
+}
+
+async fn until(app: &App, what: &str, want: impl Fn(&State) -> bool) {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !want(&app.state()) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what}: {:#?}", app.state().messaging));
+}
+
+/// `from` introduces itself to `to`, which accepts; the grant reaches `from`.
+async fn granted(from: &App, to: &App) {
+    let to_did = to.state().me.identity;
+    let mut changes = from.subscribe();
+    assert_eq!(from.command(Command::Introduce { to: to_did.clone(), purpose: "hello".into(), name: None }).await, Response::Ok);
+    let me = from.state().me.identity;
+    until(to, "the request", |s| s.messaging.requests.iter().any(|r| r.from == me)).await;
+    let id = to.state().messaging.requests.iter().find(|r| r.from == me).unwrap().id.clone();
+    assert_eq!(to.command(Command::AcceptRequest { id }).await, Response::Ok);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !matches!(changes.recv().await, Ok(Change::Granted { by }) if by == to_did) {}
+    })
+    .await
+    .expect("the grant");
+}
+
+/// Each of `apps` once its hint (with its mailbox) is on the hints node and verifies there: an introduction finds the
+/// other's mailbox through it. A fixed wait raced the publishing (seen in CI).
+async fn hints_published(hints: &str, apps: &[&App]) {
+    let client = dsip_transport::hints::HintsClient::new(vec![hints.to_string()], None).expect("a hints client");
+    for app in apps {
+        let did = app.state().me.identity;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let now = dsip_transport::now_s();
+                if client.lookup(&did, &dsip_core::did::StaticResolver::default(), now).await.is_some() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{did}'s hint never reached the hints node"));
+    }
+}
+
+/// Wait for a text in `gid` on `app`'s change stream.
+async fn hears(rx: &mut tokio::sync::broadcast::Receiver<Change>, who: &str, gid: &str, text: &str) {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Ok(Change::Message { message }) = rx.recv().await {
+                if message.conversation == gid && message.text.as_deref() == Some(text) {
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{who} never heard {text:?}"));
+}
+
+struct Net {
+    net: Network,
+    dir: PathBuf,
+    tls: tokio_rustls::TlsAcceptor,
+    hints: String,
+}
+
+impl Net {
+    async fn new(name: &str) -> Net {
+        let dir = std::env::temp_dir().join(format!("dsip-app-block-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (cert, key) = dsip_transport::tls::ensure_self_signed(&dir, &["127.0.0.1".into(), "localhost".into()]).unwrap();
+        let tls = dsip_transport::tls::acceptor(&cert, &key).unwrap();
+        Net { net: Network::new(), dir, tls, hints: dsip_testkit::hints_node().await }
+    }
+
+    /// Apps bound to their mailboxes, found by their hints. They let anyone call.
+    async fn apps<const N: usize>(&self, names: [&str; N]) -> [App; N] {
+        let mut apps = vec![];
+        for name in names {
+            apps.push(app(&self.net, &self.dir, name, &self.tls, &self.hints).await);
+        }
+        for (a, name) in apps.iter().zip(names) {
+            until(a, &format!("{name} bound to the mailbox"), |s| s.messaging.connected).await;
+        }
+        hints_published(&self.hints, &apps.iter().collect::<Vec<_>>()).await;
+        apps.try_into().unwrap_or_else(|_| unreachable!())
+    }
+}
+
+impl Drop for Net {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn did(app: &App) -> String {
+    app.state().me.identity
+}
+
+/// Both have the other's grant: `b` accepted `a`, whose app accepted it back.
+async fn contacts(a: &App, b: &App) {
+    granted(a, b).await;
+    let a_did = did(a);
+    until(b, "the grant back", |s| s.messaging.introduced.iter().any(|i| i.to == a_did && i.accepted)).await;
+}
+
+async fn say(from: &App, to: &str, text: &str) -> String {
+    match from.command(Command::Message { to: to.into(), text: text.into() }).await {
+        Response::Conversation { conversation } => conversation,
+        other => panic!("not sent: {other:?}"),
+    }
+}
+
+async fn block(app: &App, who: &str) {
+    assert_eq!(app.command(Command::Block { identity: who.into(), name: Some("Alice".into()) }).await, Response::Ok);
+}
+
+async fn thread(app: &App, conversation: &str) -> Vec<String> {
+    let Response::Thread { messages } = app.command(Command::Thread { conversation: conversation.into() }).await else { panic!("no thread") };
+    messages.into_iter().filter_map(|m| m.text).collect()
+}
+
+/// Call `to`, and how that ended, without anything done there.
+async fn call_ends(from: &App, to: &str) -> String {
+    let Response::Call { call } = from.command(Command::Call { to: to.into(), video: false }).await else { panic!("not a call") };
+    let reason = |s: &State| match &s.calls[&call].state {
+        CallState::Ended { reason } => Some(reason.clone()),
+        _ => None,
+    };
+    until(from, "the call ends", |s| reason(s).is_some()).await;
+    reason(&from.state()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_contact_reaches_nobody_until_unblocked_and_accepted_again() {
+    let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "off".into())).with_test_writer().try_init();
+    let n = Net::new("contact").await;
+    let [alice, bob, carol] = n.apps(["Alice", "Bob", "Carol"]).await;
+    let (a, b) = (did(&alice), did(&bob));
+    contacts(&alice, &bob).await;
+    let conversation = say(&alice, &b, "hello").await;
+    until(&bob, "her message", |s| s.messaging.conversations.iter().any(|c| c.group == conversation && c.unread == 1)).await;
+
+    // a call of hers rings here as he blocks her: it ends
+    let Response::Call { call } = alice.command(Command::Call { to: b.clone(), video: false }).await else { panic!("not a call") };
+    until(&bob, "it rings", |s| s.calls.values().any(|c| c.state == CallState::Ringing)).await;
+    block(&bob, &a).await;
+    until(&alice, "her call ends", |s| s.calls[&call].state.ended()).await;
+    until(&bob, "it stopped ringing", |s| s.calls.values().all(|c| c.state.ended())).await;
+
+    let s = bob.state();
+    assert_eq!(s.blocked.iter().map(|x| (x.identity.as_str(), x.name.as_deref())).collect::<Vec<_>>(), [(a.as_str(), Some("Alice"))]);
+    assert!(!s.presence.sharing.contains(&a), "nothing is shared with her");
+    assert!(!s.presence.following.iter().any(|p| p.identity == a), "she is not followed");
+    until(&bob, "the conversation is left", |s| s.messaging.conversations.is_empty() && s.blocked[0].conversations == [conversation.clone()]).await;
+    until(&alice, "she is alone in it", |s| s.messaging.conversations.iter().all(|c| c.members == [a.clone()])).await;
+
+    // he lets anyone call, and she is told no more than that he declined
+    let mut changes = bob.subscribe();
+    let known = bob.state().history.len();
+    let before = bob.state().calls.len();
+    assert_eq!(call_ends(&alice, &b).await, "user.declined");
+    assert_eq!((bob.state().history.len(), bob.state().calls.len()), (known, before), "not a call here, nor in the history");
+
+    // what she sends now, and her new request, are not shown: Carol's, sent after, is
+    assert!(matches!(alice.command(Command::Message { to: b.clone(), text: "why?".into() }).await, Response::Error { .. }), "he left it");
+    assert_eq!(alice.command(Command::Introduce { to: b.clone(), purpose: "again".into(), name: None }).await, Response::Ok);
+    assert_eq!(carol.command(Command::Introduce { to: b.clone(), purpose: "hi".into(), name: None }).await, Response::Ok);
+    let c = did(&carol);
+    until(&bob, "Carol's request", |s| s.messaging.requests.iter().any(|r| r.from == c)).await;
+    while let Ok(change) = changes.try_recv() {
+        match change {
+            Change::Message { message } => panic!("shown: {message:?}"),
+            Change::Requests { requests } => assert!(requests.iter().all(|r| r.from != a), "shown: {requests:?}"),
+            Change::CallAdded { call } => panic!("shown: {call:?}"),
+            _ => {}
+        }
+    }
+
+    // nothing of his goes to her by mistake
+    for cmd in [
+        Command::Call { to: a.clone(), video: false },
+        Command::Message { to: a.clone(), text: "x".into() },
+        Command::ShareAgain { identity: a.clone() },
+        Command::CreateGroup { members: vec![c.clone(), a.clone()] },
+    ] {
+        assert!(matches!(bob.command(cmd.clone()).await, Response::Error { .. }), "{cmd:?}");
+    }
+
+    // the old messages stay until he deletes them
+    assert_eq!(thread(&bob, &conversation).await, ["hello"]);
+    assert_eq!(bob.command(Command::DeleteConversation { conversation: conversation.clone() }).await, Response::Ok);
+    assert!(thread(&bob, &conversation).await.is_empty() && bob.state().blocked[0].conversations.is_empty());
+
+    // unblocked, she may ask again, and is a contact once he accepts
+    assert_eq!(bob.command(Command::Unblock { identity: a.clone() }).await, Response::Ok);
+    assert!(bob.state().blocked.is_empty());
+    assert!(!bob.state().presence.sharing.contains(&a), "nothing is given back by it");
+    assert!(bob.state().messaging.requests.iter().all(|r| r.from != a), "what she asked meanwhile is gone");
+    // her own grant to him still stands, so her app says nothing anew: her introduction shows it
+    assert_eq!(alice.command(Command::Introduce { to: b.clone(), purpose: "sorry".into(), name: None }).await, Response::Ok);
+    until(&bob, "her request", |s| s.messaging.requests.iter().any(|r| r.from == a)).await;
+    let id = bob.state().messaging.requests.iter().find(|r| r.from == a).unwrap().id.clone();
+    assert_eq!(bob.command(Command::AcceptRequest { id }).await, Response::Ok);
+    until(&alice, "accepted again", |s| s.messaging.introduced.iter().any(|i| i.to == b && i.accepted)).await;
+    let again = say(&alice, &b, "thank you").await;
+    assert_eq!(again, conversation, "she adds him back to the conversation he left");
+    until(&bob, "her message", |s| s.messaging.conversations.iter().any(|c| c.group == again && c.unread == 1)).await;
+    for x in [alice, bob, carol] {
+        x.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_a_group_the_blocked_one_s_messages_count_for_nothing_and_the_others_do() {
+    let n = Net::new("group").await;
+    let [alice, bob, carol] = n.apps(["Alice", "Bob", "Carol"]).await;
+    let (a, b, c) = (did(&alice), did(&bob), did(&carol));
+    contacts(&carol, &alice).await;
+    contacts(&carol, &bob).await;
+    let Response::Conversation { conversation: gid } = carol.command(Command::CreateGroup { members: vec![a.clone(), b.clone()] }).await else {
+        panic!("no group")
+    };
+    for x in [&alice, &bob] {
+        until(x, "the group", |s| s.messaging.conversations.iter().any(|g| g.group == gid && g.members.len() == 3)).await;
+    }
+    block(&bob, &a).await;
+    let mut changes = bob.subscribe();
+    say(&alice, &gid, "from Alice").await;
+    // it is there for the screen to say so
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !matches!(changes.recv().await, Ok(Change::Message { message }) if message.from == a) {}
+    })
+    .await
+    .expect("her message in the group");
+    assert_eq!(bob.state().messaging.conversations[0].unread, 0, "it is no news");
+    assert_eq!(bob.state().messaging.conversations[0].last_at, None, "nor does it bring the group up");
+    say(&carol, &gid, "from Carol").await;
+    until(&bob, "Carol's counts", |s| s.messaging.conversations.iter().any(|g| g.group == gid && g.unread == 1 && g.members.len() == 3)).await;
+    assert!(bob.state().messaging.conversations[0].members.contains(&c), "he is still in it");
+    for x in [alice, bob, carol] {
+        x.stop().await;
+    }
+}
+
+/// The app was stopped, or had no network, right after the list was written: the rest is done at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_cut_short_is_carried_out_at_the_next_start_and_kept() {
+    let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "off".into())).with_test_writer().try_init();
+    let n = Net::new("restart").await;
+    let [alice] = n.apps(["Alice"]).await;
+    // Bob's identity and mailbox are the same at each start
+    let id_dir = n.net.identity("Bob").dir;
+    let bobs = mailbox(&n.dir, "mailbox-Bob", &n.tls, &n.hints).await;
+    let start = || {
+        let mut cfg = Config::new(dsip_phone::Identity::load(&id_dir).unwrap(), n.net.url());
+        cfg.dialer = Some(n.net.dialer());
+        cfg.audio = None;
+        cfg.messaging = Some(MessagingConfig {
+            mailbox: bobs.clone(),
+            hints_nodes: vec![n.hints.clone()],
+            ca: Some(n.dir.join("cert.pem")),
+            state_dir: n.dir.join("Bob-messaging"),
+            fetch_did_web: false,
+            read_receipts: false,
+        });
+        App::start(cfg)
+    };
+    let bob = start().await.unwrap();
+    until(&bob, "Bob bound", |s| s.messaging.connected).await;
+    hints_published(&n.hints, &[&bob]).await;
+    let (a, b) = (did(&alice), did(&bob));
+    contacts(&alice, &bob).await;
+    let conversation = say(&alice, &b, "hello").await;
+    until(&bob, "her message", |s| s.messaging.conversations.iter().any(|c| c.group == conversation)).await;
+    bob.stop().await;
+    // the messenger stopped may still hold a connection: one begun beside it can wait 30 s for its first answer
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    let list = [Blocked { identity: a.clone(), name: None, since: 1, conversations: vec![] }];
+    std::fs::write(id_dir.join(BLOCKED_FILE), serde_json::to_vec(&list).unwrap()).unwrap();
+    let bob = start().await.unwrap();
+    until(&bob, "left, and nothing shared", |s| {
+        s.messaging.connected && s.messaging.conversations.is_empty() && s.blocked[0].conversations == [conversation.clone()] && !s.presence.sharing.contains(&a)
+    })
+    .await;
+    until(&alice, "she is alone in it", |s| s.messaging.conversations.iter().all(|c| c.members == [a.clone()])).await;
+    assert_eq!(call_ends(&alice, &b).await, "user.declined");
+    assert!(!bob.state().history.iter().any(|c| c.direction == Direction::Incoming));
+    bob.stop().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    let bob = start().await.unwrap();
+    assert_eq!(bob.state().blocked[0].identity, a, "kept");
+
+    // unblocked and asked again, he writes first: she hears it, though she still has the one he left
+    until(&bob, "Bob bound", |s| s.messaging.connected).await;
+    assert_eq!(bob.command(Command::Unblock { identity: a.clone() }).await, Response::Ok);
+    assert_eq!(alice.command(Command::Introduce { to: b.clone(), purpose: "again".into(), name: None }).await, Response::Ok);
+    until(&bob, "her request", |s| s.messaging.requests.iter().any(|r| r.from == a)).await;
+    let id = bob.state().messaging.requests[0].id.clone();
+    assert_eq!(bob.command(Command::AcceptRequest { id }).await, Response::Ok);
+    let mut hers = alice.subscribe();
+    let now = say(&bob, &a, "hello again").await;
+    hears(&mut hers, "Alice", &now, "hello again").await;
+    bob.stop().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    alice.stop().await;
+}

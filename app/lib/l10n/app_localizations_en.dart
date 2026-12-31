@@ -1816,6 +1816,47 @@ class StringsEn extends Strings {
 
   @override
   String get settingsOfApp => 'Settings of the app, for every account';
+
+  @override
+  String get blockAction => 'Block';
+
+  @override
+  String blockTitle(String who) {
+    return 'Block $who?';
+  }
+
+  @override
+  String get blockConfirm =>
+      'They can no longer call you, message you or see your presence, and their requests are not shown. You leave your conversation with them; its messages stay on this device until you delete them. In groups you share, their messages are hidden.\n\nThey are not told, but they may notice that you left.\n\nThis blocks them on this device only: block them on your other devices too.';
+
+  @override
+  String blockDone(String who) {
+    return '$who is blocked. You can unblock them in Settings.';
+  }
+
+  @override
+  String get blockedTitle => 'Blocked people';
+
+  @override
+  String get blockedIntro =>
+      'They cannot call or message you on this device. Unblocked, they can ask to reach you again; nothing you shared before is given back.';
+
+  @override
+  String get blockedNone => 'You have not blocked anyone on this device.';
+
+  @override
+  String blockedSince(String date) {
+    return 'Blocked on $date';
+  }
+
+  @override
+  String get unblockAction => 'Unblock';
+
+  @override
+  String get blockedMessage => 'Message from someone you blocked';
+
+  @override
+  String get blockedMessageShow => 'Show';
 }
 
 /// The translations for English (`en_XA`).
@@ -3648,4 +3689,46 @@ class StringsEnXa extends StringsEn {
   @override
   String get settingsOfApp =>
       '[Šéţţíñĝš óƒ ţĥé àþþ, ƒóŕ éṽéŕý àççóúñţ one two t]';
+
+  @override
+  String get blockAction => '[Ɓĺóçķ ]';
+
+  @override
+  String blockTitle(String who) {
+    return '[Ɓĺóçķ $who? o]';
+  }
+
+  @override
+  String get blockConfirm =>
+      '[Ţĥéý çàñ ñó ĺóñĝéŕ çàĺĺ ýóú, ɱéššàĝé ýóú óŕ šéé ýóúŕ þŕéšéñçé, àñđ ţĥéíŕ ŕéǫúéšţš àŕé ñóţ šĥóŵñ. Ýóú ĺéàṽé ýóúŕ çóñṽéŕšàţíóñ ŵíţĥ ţĥéɱ; íţš ɱéššàĝéš šţàý óñ ţĥíš đéṽíçé úñţíĺ ýóú đéĺéţé ţĥéɱ. Íñ ĝŕóúþš ýóú šĥàŕé, ţĥéíŕ ɱéššàĝéš àŕé ĥíđđéñ.\n\nŢĥéý àŕé ñóţ ţóĺđ, ƀúţ ţĥéý ɱàý ñóţíçé ţĥàţ ýóú ĺéƒţ.\n\nŢĥíš ƀĺóçķš ţĥéɱ óñ ţĥíš đéṽíçé óñĺý: ƀĺóçķ ţĥéɱ óñ ýóúŕ óţĥéŕ đéṽíçéš ţóó. one two three four five six seven eight nine ten]';
+
+  @override
+  String blockDone(String who) {
+    return '[$who íš ƀĺóçķéđ. Ýóú çàñ úñƀĺóçķ ţĥéɱ íñ Šéţţíñĝš. one two thre]';
+  }
+
+  @override
+  String get blockedTitle => '[Ɓĺóçķéđ þéóþĺé one]';
+
+  @override
+  String get blockedIntro =>
+      '[Ţĥéý çàññóţ çàĺĺ óŕ ɱéššàĝé ýóú óñ ţĥíš đéṽíçé. Úñƀĺóçķéđ, ţĥéý çàñ àšķ ţó ŕéàçĥ ýóú àĝàíñ; ñóţĥíñĝ ýóú šĥàŕéđ ƀéƒóŕé íš ĝíṽéñ ƀàçķ. one two three four five six seven ]';
+
+  @override
+  String get blockedNone =>
+      '[Ýóú ĥàṽé ñóţ ƀĺóçķéđ àñýóñé óñ ţĥíš đéṽíçé. one two th]';
+
+  @override
+  String blockedSince(String date) {
+    return '[Ɓĺóçķéđ óñ $date one]';
+  }
+
+  @override
+  String get unblockAction => '[Úñƀĺóçķ o]';
+
+  @override
+  String get blockedMessage => '[Ḿéššàĝé ƒŕóɱ šóɱéóñé ýóú ƀĺóçķéđ one two ]';
+
+  @override
+  String get blockedMessageShow => '[Šĥóŵ ]';
 }

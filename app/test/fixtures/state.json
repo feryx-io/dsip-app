@@ -185,7 +185,17 @@
         "name": "Bob Marsh",
         "picture": "/home/alice/.local/share/dsip/identity/cards/9e8d7c6b5a4f3e2d1c0b9a88.png"
       }
-    }
+    },
+    "blocked": [
+      {
+        "identity": "did:key:z6MkMallory",
+        "name": "Mallory",
+        "since": 1794100000,
+        "conversations": [
+          "01M6EKRTVG3C55DFMQ401G3MC1"
+        ]
+      }
+    ]
   },
   "change": {
     "change": "call_changed",

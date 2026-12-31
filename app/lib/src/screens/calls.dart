@@ -12,6 +12,7 @@ import '../when.dart';
 import 'accounts.dart';
 import 'address.dart';
 import 'avatar.dart';
+import 'block.dart';
 import 'confirm.dart';
 import 'name_dialog.dart';
 import 'reasons.dart';
@@ -136,6 +137,7 @@ class _CallsScreenState extends State<CallsScreen> {
             'name' => editName(context, widget.controller, a, c.peer),
             'video' => placeCall(context, widget.controller, c.peer, video: true, account: a.account),
             'copy' => copyAddress(context, c.peer),
+            'block' => blockIdentity(context, widget.controller, a, c.peer, offered: c.peerName),
             _ => widget.controller.run({'command': 'forget_call', 'session': c.session}, account: a.account),
           },
           itemBuilder: (context) => [
@@ -143,6 +145,7 @@ class _CallsScreenState extends State<CallsScreen> {
               PopupMenuItem(key: Key('call-back-video-${a.own(c.session)}'), value: 'video', child: Text(s.callBackVideo)),
             PopupMenuItem(key: Key('name-call-${a.own(c.session)}'), value: 'name', child: Text(s.nameAction)),
             PopupMenuItem(key: Key('copy-call-${a.own(c.session)}'), value: 'copy', child: Text(s.copyAddress)),
+            if (!a.blocks(c.peer)) PopupMenuItem(key: Key('block-call-${a.own(c.session)}'), value: 'block', child: Text(s.blockAction)),
             PopupMenuItem(value: 'forget', child: Text(s.callForget)),
           ],
         ),

@@ -25,6 +25,7 @@
 pub mod accounts;
 pub mod audio;
 pub mod backup;
+mod blocked;
 mod command;
 pub mod holdmusic;
 pub mod control;
@@ -52,6 +53,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, mpsc};
 
 pub use audio::HostKind;
+pub use blocked::{Blocked, BLOCKED_FILE};
 pub use command::{Command, Response};
 pub use holdmusic::HoldMusic;
 pub use messaging::MessagingConfig;
@@ -381,6 +383,8 @@ pub(crate) struct Inner {
     cards: std::sync::Mutex<std::collections::BTreeMap<String, profile::Kept>>,
     /// The direct conversations deleted ([`HIDDEN_FILE`]): not listed until a message comes or goes in one again.
     pub(crate) hidden: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// Held while the grants are looked up and shown ([`App::show_sharing`]).
+    showing_sharing: tokio::sync::Mutex<()>,
     /// The waking task, when the app has a push gateway.
     wake: std::sync::OnceLock<mpsc::UnboundedSender<wake::Kick>>,
     /// What was last said of this device's presence ([`App::say_presence`]).
@@ -483,6 +487,7 @@ impl App {
             devices: vec![],
             profile: profile::load_profile(&identity_dir),
             cards: profile::views(&identity_dir, &cards, dsip_transport::now_s()),
+            blocked: blocked::load(&identity_dir),
             me,
             messaging: Messaging {
                 introduced: saved(INTRODUCED_FILE).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(),
@@ -521,6 +526,7 @@ impl App {
                 hidden: std::sync::Mutex::new(saved(HIDDEN_FILE).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()),
                 identity_dir: identity_dir.clone(),
                 cards: std::sync::Mutex::new(cards),
+                showing_sharing: Default::default(),
                 wake: std::sync::OnceLock::new(),
                 said: std::sync::Mutex::default(),
             }),
@@ -641,6 +647,9 @@ impl App {
                 }
             }
         });
+        // a block cut short, or made before the relay was reached, is carried out now
+        let a = app.clone();
+        tokio::spawn(async move { a.uphold_blocks().await });
         // §19.4: a grantor ended our share early (their grant revoked): the card that grant carried is shown no more
         let a = app.clone();
         tokio::spawn(async move {
@@ -653,7 +662,9 @@ impl App {
         let a = app.clone();
         tokio::spawn(async move {
             for identity in a.saved_following() {
-                a.follow(&identity).await;
+                if !a.blocks(&identity) {
+                    a.follow(&identity).await;
+                }
             }
         });
         let a = app.clone();
@@ -668,6 +679,14 @@ impl App {
                     tracing::info!("a call from {} is refused: no grant of ours admits it (policy.first-contact-required)", inc.from);
                     // a push may have had the system ring for it already
                     a.publish(Change::CallRefused { session: inc.call.session().to_string() });
+                    continue;
+                }
+                if a.blocks(&inc.from) {
+                    // only where anyone may call, or a grant of another device's: ours were withdrawn. Not a call here
+                    // either. Impl: core §15 lets a client say `user.declined` for `user.blocked`, and this one does
+                    tracing::info!("a call from {}, who is blocked, is declined", inc.from);
+                    a.publish(Change::CallRefused { session: inc.call.session().to_string() });
+                    inc.decline();
                     continue;
                 }
                 tracing::info!("incoming call from {}", inc.from);
@@ -724,7 +743,12 @@ impl App {
 
     /// Carry out `cmd`.
     pub async fn command(&self, cmd: Command) -> Response {
+        if let Some(refused) = self.refuses(&cmd) {
+            return refused;
+        }
         match cmd {
+            Command::Block { identity, name } => self.block(identity, name).await,
+            Command::Unblock { identity } => self.unblock(&identity),
             Command::State => Response::State { state: Box::new(self.state()) },
             Command::Call { .. } | Command::CallInClear { .. } if !self.inner.devices.active_calls().is_empty() => {
                 Response::error("a call is up: hold or end it first")
@@ -1285,6 +1309,8 @@ impl App {
 
     /// Publish who holds a live grant of ours, and who can be given one again, when it is not what the state says.
     async fn show_sharing(&self) {
+        // one at a time: a look begun before a grant was withdrawn is not shown after one begun later
+        let _one = self.inner.showing_sharing.lock().await;
         let Ok(identities) = self.inner.phone.granted().await else { return };
         let Ok(again) = self.inner.phone.revoked().await else { return };
         let shown = self.inner.state.lock().unwrap_or_else(|e| e.into_inner()).presence.clone();

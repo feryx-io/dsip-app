@@ -1285,5 +1285,19 @@
   "settingsOfAccount": "Settings of an account",
   "@settingsOfAccount": {"description": "Heading in Settings over what belongs to one account; the account is chosen under it."},
   "settingsOfApp": "Settings of the app, for every account",
-  "@settingsOfApp": {"description": "Heading in Settings over what is the same for all accounts."}
+  "@settingsOfApp": {"description": "Heading in Settings over what is the same for all accounts."},
+  "blockAction": "Block",
+  "blockTitle": "Block {who}?",
+  "@blockTitle": {"placeholders": {"who": {"type": "String"}}},
+  "blockConfirm": "They can no longer call you, message you or see your presence, and their requests are not shown. You leave your conversation with them; its messages stay on this device until you delete them. In groups you share, their messages are hidden.\n\nThey are not told, but they may notice that you left.\n\nThis blocks them on this device only: block them on your other devices too.",
+  "blockDone": "{who} is blocked. You can unblock them in Settings.",
+  "@blockDone": {"placeholders": {"who": {"type": "String"}}},
+  "blockedTitle": "Blocked people",
+  "blockedIntro": "They cannot call or message you on this device. Unblocked, they can ask to reach you again; nothing you shared before is given back.",
+  "blockedNone": "You have not blocked anyone on this device.",
+  "blockedSince": "Blocked on {date}",
+  "@blockedSince": {"placeholders": {"date": {"type": "String"}}},
+  "unblockAction": "Unblock",
+  "blockedMessage": "Message from someone you blocked",
+  "blockedMessageShow": "Show"
 }

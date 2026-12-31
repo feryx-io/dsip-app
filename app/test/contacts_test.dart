@@ -358,7 +358,7 @@ void main() {
   });
 
   testWidgets('the introductions sent are listed, and one removed from the list', (tester) async {
-    await open(tester, 'Messages');
+    await open(tester, 'Messages', size: const Size(1200, 1000));
     final tile = find.byKey(const Key('introduced-did:key:z6MkDave'));
     expect(find.descendant(of: tile, matching: find.text('Dave')), findsOneWidget);
     expect(find.descendant(of: tile, matching: find.textContaining('Waiting for them to accept')), findsOneWidget);
