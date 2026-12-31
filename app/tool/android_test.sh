@@ -5,7 +5,8 @@ set -u
 adb logcat -c
 adb logcat -v time > logcat.txt 2>&1 &
 logcat=$!
-timeout 900 flutter test integration_test/mobile_test.dart -d emulator-5554
+# the debug build of the Rust core comes first, and is fifteen minutes by itself on a slow machine without a cache
+timeout 1500 flutter test integration_test/mobile_test.dart -d emulator-5554
 status=$?
 kill $logcat 2>/dev/null
 if [ $status -ne 0 ]; then

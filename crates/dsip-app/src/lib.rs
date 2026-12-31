@@ -29,6 +29,7 @@ mod command;
 pub mod holdmusic;
 pub mod control;
 mod devices;
+mod early;
 pub mod keys;
 pub mod messaging;
 pub mod pairing;
@@ -386,11 +387,17 @@ pub(crate) struct Inner {
     said: std::sync::Mutex<Said>,
 }
 
+/// How long what is said of this device's presence may still wait to be sent: the phone leaves six seconds between two records
+/// (P§8), and the one before may have waited too. Given up in that time, it was never sent, and what it replaced would stand.
+const SAID_WAITS: Duration = Duration::from_secs(15);
+
 /// What an app last said of its device's presence, and what that depends on besides the state.
 #[derive(Debug, Default)]
 struct Said {
     /// The state published (`None`: no record).
     state: Option<String>,
+    /// When a state other than `available` and `reachable` was last said: see [`SAID_WAITS`].
+    other: Option<std::time::Instant>,
     /// The state left with the relay to be shown while this device sleeps (P§13).
     asleep: Option<String>,
     /// The relay wakes this device for calls and keeps such a state.
@@ -1183,7 +1190,8 @@ impl App {
     /// - on a device nobody wakes, no record (its relay says available while it is bound), or `available` once another
     ///   state has been said: a record outlives what it said by up to its lifetime, and publishing nothing left it standing;
     /// - on one that is woken for calls, `available` while the app is in use, since its relay no longer takes its binding for that.
-    ///   Out of use nothing more is said, or `reachable` where a call has just been said to be going on.
+    ///   Out of use nothing more is said, or `reachable` where another state was said until just now, such as a call
+    ///   going on: the `available` that followed it may not have been sent ([`SAID_WAITS`]).
     ///
     /// Such a device also leaves what is shown of it while it sleeps: `reachable`, or the state the user chose.
     ///
@@ -1199,11 +1207,18 @@ impl App {
             Some(state) => Some(state.as_str()),
             None if on_call => Some("busy"),
             None if said.woken && said.in_use => Some("available"),
-            None if said.woken => said.state.as_deref().filter(|s| *s != "available").map(|_| "reachable"),
+            None if said.woken => {
+                let recent = said.other.is_some_and(|at| at.elapsed() < SAID_WAITS);
+                said.state.as_deref().filter(|s| *s != "available" || recent).map(|_| "reachable")
+            }
             None => said.state.as_ref().map(|_| "available"),
         };
         if said.state.as_deref() != now {
             self.inner.phone.set_presence(now);
+            // the one given up, too: it was said until now
+            if [said.state.as_deref(), now].into_iter().flatten().any(|s| !matches!(s, "available" | "reachable")) {
+                said.other = Some(std::time::Instant::now());
+            }
             said.state = now.map(String::from);
         }
         let asleep = said.woken.then(|| mine.as_deref().filter(|s| *s != "available").unwrap_or("reachable"));
@@ -1597,7 +1612,8 @@ impl App {
                                 if let Err(e) = a.ringback(id) {
                                     tracing::warn!("call {id}: no ringback: {e}");
                                 }
-                            } else if !ringing_there && !calling {
+                            } else if !ringing_there && !calling && !answered {
+                                // answered, it goes on until the other side is heard ([`audio::Audio::start`])
                                 a.stop_ringback(id);
                             }
                             if ringing_here && !quiet() && !a.ringing(id) {
@@ -1610,11 +1626,15 @@ impl App {
                         }
                         if answered && !has_audio && !hold.borrow().ours {
                             if let Some(a) = &app.inner.audio {
-                                match a.start(id, muted.clone(), on_hold.clone()) {
+                                match a.start(id, muted.clone(), on_hold.clone(), call.connected()) {
                                     Ok(()) => has_audio = true,
                                     Err(e) => tracing::warn!("call {id}: no audio devices: {e}"),
                                 }
                             }
+                        }
+                        // on hold already, or without devices: nothing else ends the ringback
+                        if let Some(a) = app.inner.audio.as_ref().filter(|_| answered && !has_audio) {
+                            a.stop_ringback(id);
                         }
                         if ended {
                             if let Some(a) = &app.inner.audio {
@@ -1643,7 +1663,7 @@ impl App {
                             (has_audio, has_video) = (false, false);
                         } else if was_answered && !has_audio {
                             if let Some(a) = &app.inner.audio {
-                                match a.start(id, muted.clone(), on_hold.clone()) {
+                                match a.start(id, muted.clone(), on_hold.clone(), call.connected()) {
                                     Ok(()) => has_audio = true,
                                     Err(e) => tracing::warn!("call {id}: no audio devices: {e}"),
                                 }
@@ -1731,7 +1751,9 @@ impl App {
                             }
                             if counted.1.len() == 2 {
                                 // held by the other side, nothing is sent and nothing need come
-                                stalled = counted.1.pop_front().filter(|_| !hold.borrow().theirs).and_then(|b| now.stall(&b, has_audio, media)).map(String::from);
+                                stalled = counted.1.pop_front().filter(|_| !hold.borrow().theirs).and_then(|b| now.stall(&b, has_audio, media))
+                                    // what is said before the call is connected is kept, not sent: that is no stall
+                                    .filter(|stage| *stage != "sent" || *call.connected().borrow()).map(String::from);
                             }
                             counted.1.push_back(now.clone());
                             now.stalled = stalled.clone();

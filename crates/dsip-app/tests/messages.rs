@@ -804,7 +804,8 @@ async fn the_hints_of_the_coming_week_are_left_with_a_mailbox_that_keeps_them() 
 
     // the mailbox took the schedule: the app notes when, and what it said, so that it is not sent again for a day
     let note = dir.join("alice-messaging").join("hint-schedule.json");
-    tokio::time::timeout(Duration::from_secs(20), async {
+    // 252 hints signed, sent and stored: twelve to nineteen seconds in a debug build on GitHub's machines
+    tokio::time::timeout(Duration::from_secs(60), async {
         while !note.exists() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

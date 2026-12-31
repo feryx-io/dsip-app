@@ -212,6 +212,7 @@ async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
     assert!(bob.state().calls.values().any(|c| c.state == CallState::Ringing), "the call rings on, unheard");
     call_of(alice.command(Command::Hangup { call: None }).await);
     until(&bob, "ended at Bob", |s| s.calls.values().all(|c| c.state.ended())).await;
+    until(&alice, "ended at Alice", |s| s.calls.values().all(|c| c.state.ended())).await;
 
     // the next call does not ring
     let id = call_of(alice.command(Command::Call { to: bob.state().me.identity, video: false }).await);
@@ -220,6 +221,7 @@ async fn the_ring_turned_off_goes_quiet_at_once_and_stays_so_until_turned_on() {
     assert_eq!(bob.tone_heard().unwrap().0, stopped, "no ring while it is off");
     call_of(alice.command(Command::Hangup { call: None }).await);
     until(&bob, "ended at Bob again", |s| s.calls.values().all(|c| c.state.ended())).await;
+    until(&alice, "ended at Alice again", |s| s.calls.values().all(|c| c.state.ended())).await;
 
     // turned on: the one after it does
     assert!(matches!(bob.command(Command::Ring { on: true }).await, Response::Ok));
