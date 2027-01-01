@@ -78,18 +78,24 @@ void main() {
     await tester.tap(find.byKey(const Key('confirm')));
     await tester.pumpAndSettle();
     expect(asked('block').single['identity'], carol);
-    // undone from the notice itself
-    await tester.tap(find.widgetWithText(SnackBarAction, 'Unblock'));
-    await tester.pumpAndSettle();
-    expect(asked('unblock').single['identity'], carol);
+    final presence = state['presence'] as Map<String, dynamic>;
     client.push({
       ...state,
+      'presence': {...presence, 'again': [carol]},
       'blocked': [
         {'identity': carol, 'since': 1794100000},
       ],
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('contact-$carol')), findsNothing);
+    // undone from the notice itself
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Unblock'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unblock Carol Jones?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('unblock-share')));
+    await tester.pumpAndSettle();
+    expect(asked('unblock').single['identity'], carol);
+    expect(asked('share_again').single['identity'], carol);
   });
 
   testWidgets('a request is blocked with the name it gave', (tester) async {
@@ -128,6 +134,34 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('contacts-blocked')), findsNothing);
+  });
+
+  testWidgets('what the block withdrew is given back with unblocking, when asked for', (tester) async {
+    final presence = state['presence'] as Map<String, dynamic>;
+    state = {
+      ...state,
+      'presence': {...presence, 'again': [mallory]},
+    };
+    await open(tester, 'Contacts', size: const Size(400, 800));
+    await tester.tap(find.byKey(const Key('contacts-blocked')));
+    await tester.pumpAndSettle();
+    Future<void> answer(Finder button) async {
+      await tester.tap(find.byKey(const Key('unblock-$mallory')));
+      await tester.pumpAndSettle();
+      expect(find.text('Unblock Mallory?'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await answer(find.text('Cancel'));
+    expect(asked('unblock'), isEmpty);
+    await answer(find.byKey(const Key('unblock-only')));
+    expect(asked('unblock').single['identity'], mallory);
+    expect(asked('share_again'), isEmpty);
+    await answer(find.byKey(const Key('unblock-share')));
+    expect(asked('share_again').single['identity'], mallory);
+    expect(client.commands.map((c) => c['command']).where(const {'unblock', 'share_again'}.contains), ['unblock', 'unblock', 'share_again']);
+    expect(find.text('Mallory can call you and follow your presence again.'), findsOneWidget);
   });
 
   testWidgets('Settings lists the blocked, to unblock or delete what was kept', (tester) async {

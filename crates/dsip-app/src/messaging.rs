@@ -448,9 +448,13 @@ fn direct_with<'a>(convs: &'a [dsip_messaging_device::Conversation], who: &str) 
     theirs().find(|c| gone_from(c).is_none()).or_else(|| theirs().next())
 }
 
-/// Whether `peer`, who left the direct conversation `group`, gave no permission since: nothing can be sent to them.
-fn left_for_good(engine: &Engine<SqliteProvider>, host: &AppHost, group: &str, peer: &str) -> bool {
-    host.left.get(group).is_some_and(|then| *then == engine.grant_held(peer).unwrap_or_default())
+/// Whether `peer` left a direct conversation of `convs` and gave no permission since: nothing can be sent to them.
+///
+/// Each one they left counts: blocked, accepted anew and blocked again, they left the first before the permission held
+/// now, and the last with it.
+fn left_for_good(engine: &Engine<SqliteProvider>, host: &AppHost, convs: &[dsip_messaging_device::Conversation], peer: &str) -> bool {
+    let held = engine.grant_held(peer).unwrap_or_default();
+    convs.iter().filter(|c| gone_from(c).as_deref() == Some(peer)).any(|c| host.left.get(&c.group).is_some_and(|then| then == held))
 }
 
 /// The other identity of the direct conversation `c`, when it is one of `blocked`.
@@ -1186,6 +1190,7 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
     }
     mx.engine_mut().forget_request(id);
     refresh(&host.app, mx.engine());
+    follow_back(mx.engine(), host, &requester).await;
     let asked_already = host.app.state().messaging.introduced.iter().any(|i| i.to == requester);
     if back && mx.engine().grant_held(&requester).is_none() && !asked_already {
         match introduce(mx, host, &requester, INTRODUCED_BACK).await {
@@ -1366,7 +1371,19 @@ async fn share_again(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, ide
     let grant = host.app.inner.phone.grant_again(again).await.map_err(|e| e.to_string())?
         .ok_or_else(|| format!("nothing withdrawn from {identity} can be given again: they introduce themselves again"))?;
     let _ = deliver(mx, host, identity, &grant).await;
+    follow_back(mx.engine(), host, identity).await;
     Ok(Response::Ok)
+}
+
+/// Follow `identity`, given a grant, when it gave us one that admits us to its presence (P§6). Its app follows us on
+/// receiving ours; it sends no other for that, so one no longer followed (it was blocked) would not be again.
+async fn follow_back(engine: &Engine<SqliteProvider>, host: &AppHost, identity: &str) {
+    let Some(grant) = engine.grant_held(identity) else { return };
+    match host.app.inner.phone.hold_grant(grant).await {
+        Ok(true) => host.app.follow(identity).await,
+        Ok(false) => {}
+        Err(e) => tracing::warn!("holding the grant from {identity}: {e}"),
+    }
 }
 
 /// A grant in [`UNDELIVERED_FILE`].
@@ -1532,7 +1549,7 @@ async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost
             if direct_with(&peer).is_some_and(|other| gone_from(other).is_none()) {
                 return Err("they left this conversation: write to them in the newer one".into());
             }
-            if left_for_good(mx.engine(), host, &group, &peer) {
+            if left_for_good(mx.engine(), host, &convs, &peer) {
                 return Err("they left this conversation: introduce yourself to write to them again".into());
             }
             add_member(mx, host, &group, &peer).await?;
@@ -1693,7 +1710,7 @@ async fn voicemail_offer(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost,
     let convs = mx.engine().conversations(now as f64);
     let with = direct_with(&convs, to);
     // as for a message ([`conversation_for`]): who left our conversation takes no voicemail either
-    if with.is_some_and(|c| gone_from(c).is_some() && left_for_good(mx.engine(), host, &c.group, to)) {
+    if with.is_some_and(|c| gone_from(c).is_some() && left_for_good(mx.engine(), host, &convs, to)) {
         return no;
     }
     let direct = with.is_some_and(|c| c.may_send);

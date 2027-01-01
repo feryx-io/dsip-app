@@ -1293,12 +1293,16 @@
   "blockDone": "{who} is blocked. You can unblock them in Contacts or Settings.",
   "@blockDone": {"placeholders": {"who": {"type": "String"}}},
   "blockedTitle": "Blocked people",
-  "blockedIntro": "They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back.",
+  "blockedIntro": "They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back unless you choose to.",
   "blockedClose": "Close",
   "blockedNone": "You have not blocked anyone on this device.",
   "blockedSince": "Blocked on {date}",
   "@blockedSince": {"placeholders": {"date": {"type": "String"}}},
   "unblockAction": "Unblock",
+  "unblockTitle": "Unblock {who}?",
+  "@unblockTitle": {"placeholders": {"who": {"type": "String"}}},
+  "unblockAsk": "Only unblocked, they have to introduce themselves again, unless you write to them first.\n\nShared with again, they can call you, message you and follow your presence as before.",
+  "unblockAndShare": "Unblock and share again",
   "blockedMessage": "Message from someone you blocked",
   "blockedMessageShow": "Show"
 }

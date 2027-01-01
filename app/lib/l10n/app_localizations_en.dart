@@ -1839,7 +1839,7 @@ class StringsEn extends Strings {
 
   @override
   String get blockedIntro =>
-      'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back.';
+      'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back unless you choose to.';
 
   @override
   String get blockedClose => 'Close';
@@ -1854,6 +1854,18 @@ class StringsEn extends Strings {
 
   @override
   String get unblockAction => 'Unblock';
+
+  @override
+  String unblockTitle(String who) {
+    return 'Unblock $who?';
+  }
+
+  @override
+  String get unblockAsk =>
+      'Only unblocked, they have to introduce themselves again, unless you write to them first.\n\nShared with again, they can call you, message you and follow your presence as before.';
+
+  @override
+  String get unblockAndShare => 'Unblock and share again';
 
   @override
   String get blockedMessage => 'Message from someone you blocked';
@@ -3715,7 +3727,7 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get blockedIntro =>
-      '[Ţĥéý çàññóţ çàĺĺ óŕ ɱéššàĝé ýóú óñ ţĥíš đéṽíçé. Úñƀĺóçķéđ, ţĥéý çàñ àšķ ţó ŕéàçĥ ýóú àĝàíñ, óŕ àñšŵéŕ íƒ ýóú ŵŕíţé ţó ţĥéɱ ƒíŕšţ; ñóţĥíñĝ ýóú šĥàŕéđ ƀéƒóŕé íš ĝíṽéñ ƀàçķ. one two three four five six seven eight nin]';
+      '[Ţĥéý çàññóţ çàĺĺ óŕ ɱéššàĝé ýóú óñ ţĥíš đéṽíçé. Úñƀĺóçķéđ, ţĥéý çàñ àšķ ţó ŕéàçĥ ýóú àĝàíñ, óŕ àñšŵéŕ íƒ ýóú ŵŕíţé ţó ţĥéɱ ƒíŕšţ; ñóţĥíñĝ ýóú šĥàŕéđ ƀéƒóŕé íš ĝíṽéñ ƀàçķ úñĺéšš ýóú çĥóóšé ţó. one two three four five six seven eight nine ten]';
 
   @override
   String get blockedClose => '[Çĺóšé ]';
@@ -3731,6 +3743,18 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get unblockAction => '[Úñƀĺóçķ o]';
+
+  @override
+  String unblockTitle(String who) {
+    return '[Úñƀĺóçķ $who? on]';
+  }
+
+  @override
+  String get unblockAsk =>
+      '[Óñĺý úñƀĺóçķéđ, ţĥéý ĥàṽé ţó íñţŕóđúçé ţĥéɱšéĺṽéš àĝàíñ, úñĺéšš ýóú ŵŕíţé ţó ţĥéɱ ƒíŕšţ.\n\nŠĥàŕéđ ŵíţĥ àĝàíñ, ţĥéý çàñ çàĺĺ ýóú, ɱéššàĝé ýóú àñđ ƒóĺĺóŵ ýóúŕ þŕéšéñçé àš ƀéƒóŕé. one two three four five six seven eight nine ]';
+
+  @override
+  String get unblockAndShare => '[Úñƀĺóçķ àñđ šĥàŕé àĝàíñ one t]';
 
   @override
   String get blockedMessage => '[Ḿéššàĝé ƒŕóɱ šóɱéóñé ýóú ƀĺóçķéđ one two ]';

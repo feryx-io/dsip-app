@@ -13,6 +13,7 @@ Future<bool> blockIdentity(BuildContext context, Controller controller, AppState
   final s = Strings.of(context);
   final who = state.nameOf(did, offered: offered);
   final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
   final yes = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -35,10 +36,45 @@ Future<bool> blockIdentity(BuildContext context, Controller controller, AppState
       persist: false, // Flutter keeps one with a button until it is pressed
       action: SnackBarAction(
         label: s.unblockAction,
-        onPressed: () => controller.run({'command': 'unblock', 'identity': did}, account: state.account),
+        onPressed: () {
+          // the screen it was blocked from may be gone by now
+          if (navigator.mounted) unblockIdentity(navigator.context, controller, state.account, did, offered: offered);
+        },
       ),
     ));
   return true;
+}
+
+/// Unblock [did] for [account]. What the block withdrew can be given back with it: asked, where there is any.
+Future<void> unblockIdentity(BuildContext context, Controller controller, String account, String did, {String? offered}) async {
+  final s = Strings.of(context);
+  final state = controller.stateOf(account);
+  if (state == null) return;
+  final who = state.nameOf(did, offered: offered);
+  final messenger = ScaffoldMessenger.of(context);
+  var share = false;
+  if (state.presence.again.contains(did)) {
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(s.unblockTitle(who)),
+        content: SingleChildScrollView(child: Text(s.unblockAsk)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
+          TextButton(key: const Key('unblock-only'), onPressed: () => Navigator.pop(context, false), child: Text(s.unblockAction)),
+          FilledButton(key: const Key('unblock-share'), onPressed: () => Navigator.pop(context, true), child: Text(s.unblockAndShare)),
+        ],
+      ),
+    );
+    if (answer == null) return;
+    share = answer;
+  }
+  final r = await controller.run({'command': 'unblock', 'identity': did}, account: account);
+  if (!share || r['response'] != 'ok') return;
+  final again = await controller.run({'command': 'share_again', 'identity': did}, account: account);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(again['response'] == 'ok' ? s.presenceSharedAgain(who) : s.presenceShareAgainFailed(who))));
 }
 
 /// The people blocked by the accounts shown, over the screen it is opened from: the same lists as in Settings.
@@ -112,7 +148,7 @@ class BlockedSettings extends StatelessWidget {
               children: [
                 TextButton(
                   key: Key('unblock-${b.identity}'),
-                  onPressed: () => controller.run({'command': 'unblock', 'identity': b.identity}, account: state.account),
+                  onPressed: () => unblockIdentity(context, controller, state.account, b.identity, offered: b.name),
                   child: Text(s.unblockAction),
                 ),
                 if (b.conversations.isNotEmpty)
