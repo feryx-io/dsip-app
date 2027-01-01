@@ -441,6 +441,18 @@ fn gone_from(c: &dsip_messaging_device::Conversation) -> Option<String> {
     c.peer.clone().filter(|p| c.kind == "direct" && c.epoch > 1 && !c.members.contains(p))
 }
 
+/// The direct conversation with `who`: the one they are in before one they left, which is listed still when it was they
+/// who began another (they blocked this identity, then wrote to it).
+fn direct_with<'a>(convs: &'a [dsip_messaging_device::Conversation], who: &str) -> Option<&'a dsip_messaging_device::Conversation> {
+    let theirs = || convs.iter().filter(|c| c.kind == "direct" && c.peer.as_deref() == Some(who));
+    theirs().find(|c| gone_from(c).is_none()).or_else(|| theirs().next())
+}
+
+/// Whether `peer`, who left the direct conversation `group`, gave no permission since: nothing can be sent to them.
+fn left_for_good(engine: &Engine<SqliteProvider>, host: &AppHost, group: &str, peer: &str) -> bool {
+    host.left.get(group).is_some_and(|then| *then == engine.grant_held(peer).unwrap_or_default())
+}
+
 /// The other identity of the direct conversation `c`, when it is one of `blocked`.
 fn blocked_peer(c: &dsip_messaging_device::Conversation, blocked: &std::collections::BTreeSet<String>) -> Option<String> {
     (c.kind == "direct").then(|| c.peer.iter().chain(&c.members).find(|m| blocked.contains(*m)).cloned())?
@@ -1513,19 +1525,14 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
 async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &str, now: f64)
                           -> Result<dsip_messaging_device::Conversation, String> {
     let convs = mx.engine().conversations(now);
-    // the direct conversations with someone: the one they are in before one they left, which is listed still when it was
-    // they who began another (they blocked this identity, then wrote to it)
-    let direct_with = |who: &str| {
-        let theirs = || convs.iter().filter(|c| c.kind == "direct" && c.peer.as_deref() == Some(who));
-        theirs().find(|c| gone_from(c).is_none()).or_else(|| theirs().next())
-    };
+    let direct_with = |who: &str| direct_with(&convs, who);
     let group = match convs.iter().find(|c| c.group == to || c.conversation == to).or_else(|| direct_with(to)) {
         Some(c) if gone_from(c).is_some() => {
             let (group, peer) = (c.group.clone(), gone_from(c).expect("checked"));
             if direct_with(&peer).is_some_and(|other| gone_from(other).is_none()) {
                 return Err("they left this conversation: write to them in the newer one".into());
             }
-            if host.left.get(&group).is_some_and(|then| *then == mx.engine().grant_held(&peer).unwrap_or_default()) {
+            if left_for_good(mx.engine(), host, &group, &peer) {
                 return Err("they left this conversation: introduce yourself to write to them again".into());
             }
             add_member(mx, host, &group, &peer).await?;
@@ -1683,7 +1690,13 @@ async fn voicemail_offer(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost,
         return no;
     }
     let now = dsip_transport::now_s();
-    let direct = mx.engine().conversations(now as f64).into_iter().any(|c| c.kind == "direct" && c.peer.as_deref() == Some(to) && c.may_send);
+    let convs = mx.engine().conversations(now as f64);
+    let with = direct_with(&convs, to);
+    // as for a message ([`conversation_for`]): who left our conversation takes no voicemail either
+    if with.is_some_and(|c| gone_from(c).is_some() && left_for_good(mx.engine(), host, &c.group, to)) {
+        return no;
+    }
+    let direct = with.is_some_and(|c| c.may_send);
     let granted = host.app.state().messaging.introduced.iter().any(|i| i.to == to && i.accepted);
     // M§4.2: the mailbox entry of its document, or, without one, of its hint (§8.1)
     let entries = if to.starts_with(dsip_core::did::DID_DSIP) {

@@ -175,6 +175,14 @@ async fn call_ends(from: &App, to: &str) -> String {
     reason(&from.state()).unwrap()
 }
 
+/// Whether `from` is offered to leave `to` a voicemail after a call they declined.
+async fn voicemail_offered(from: &App, to: &str) -> bool {
+    match from.command(Command::VoicemailOffer { to: to.into(), reason: "user.declined".into() }).await {
+        Response::Voicemail { offer, .. } => offer,
+        other => panic!("no answer: {other:?}"),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_blocked_contact_reaches_nobody_until_unblocked_and_accepted_again() {
     let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "off".into())).with_test_writer().try_init();
@@ -184,6 +192,8 @@ async fn a_blocked_contact_reaches_nobody_until_unblocked_and_accepted_again() {
     contacts(&alice, &bob).await;
     let conversation = say(&alice, &b, "hello").await;
     until(&bob, "her message", |s| s.messaging.conversations.iter().any(|c| c.group == conversation && c.unread == 1)).await;
+
+    assert!(voicemail_offered(&alice, &b).await, "he takes voicemail from her");
 
     // a call of hers rings here as he blocks her: it ends
     let Response::Call { call } = alice.command(Command::Call { to: b.clone(), video: false }).await else { panic!("not a call") };
@@ -205,6 +215,8 @@ async fn a_blocked_contact_reaches_nobody_until_unblocked_and_accepted_again() {
     let before = bob.state().calls.len();
     assert_eq!(call_ends(&alice, &b).await, "user.declined");
     assert_eq!((bob.state().history.len(), bob.state().calls.len()), (known, before), "not a call here, nor in the history");
+
+    assert!(!voicemail_offered(&alice, &b).await, "she records nothing that could not be sent");
 
     // what she sends now, and her new request, are not shown: Carol's, sent after, is
     assert!(matches!(alice.command(Command::Message { to: b.clone(), text: "why?".into() }).await, Response::Error { .. }), "he left it");
@@ -277,6 +289,7 @@ async fn unblocked_and_written_to_first_they_can_answer_and_no_more() {
     let mut his = bob.subscribe();
     assert_eq!(say(&alice, &b, "fine").await, now, "to him, not to the conversation he left");
     hears(&mut his, "Bob", &now, "fine").await;
+    assert!(voicemail_offered(&alice, &b).await, "nor only a message: a voicemail goes there too");
     match alice.command(Command::Message { to: left, text: "x".into() }).await {
         Response::Error { message } => assert!(message.contains("newer"), "{message}"),
         other => panic!("sent to nobody: {other:?}"),
