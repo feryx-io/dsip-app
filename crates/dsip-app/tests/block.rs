@@ -335,6 +335,52 @@ async fn unblocked_and_written_to_first_they_can_answer_and_no_more() {
     }
 }
 
+/// Blocked again, after an unblocking and however they came to talk again, she is offered no voicemail: each of the
+/// conversations he left counts, not only the first.
+#[tokio::test(flavor = "multi_thread")]
+async fn blocked_again_they_are_offered_no_voicemail() {
+    let n = Net::new("twice").await;
+    let [alice, bob] = n.apps(["Alice", "Bob"]).await;
+    let (a, b) = (did(&alice), did(&bob));
+    contacts(&alice, &bob).await;
+    let first = say(&alice, &b, "hello").await;
+    until(&bob, "her message", |s| s.messaging.conversations.iter().any(|c| c.group == first)).await;
+    let alone = |s: &State| s.messaging.conversations.iter().all(|c| c.members == [a.clone()]);
+
+    // he blocks her, unblocks her and writes first: another conversation
+    block(&bob, &a).await;
+    until(&alice, "she is alone in it", alone).await;
+    assert_eq!(bob.command(Command::Unblock { identity: a.clone() }).await, Response::Ok);
+    let mut hers = alice.subscribe();
+    let second = say(&bob, &a, "sorry").await;
+    hears(&mut hers, "Alice", &second, "sorry").await;
+    assert_ne!(first, second);
+    block(&bob, &a).await;
+    until(&alice, "she is alone in both", alone).await;
+    assert!(!voicemail_offered(&alice, &b).await, "blocked again after he wrote first");
+
+    // the same, and he accepts her anew before he blocks her
+    assert_eq!(bob.command(Command::Unblock { identity: a.clone() }).await, Response::Ok);
+    let mut hers = alice.subscribe();
+    let third = say(&bob, &a, "once more").await;
+    hears(&mut hers, "Alice", &third, "once more").await;
+    assert_eq!(bob.command(Command::ShareAgain { identity: a.clone() }).await, Response::Ok);
+    until(&alice, "his presence again", |s| sees(s, &b)).await;
+    assert!(voicemail_offered(&alice, &b).await, "he takes voicemail from her again");
+    block(&bob, &a).await;
+    until(&alice, "she is alone in all", alone).await;
+    assert!(!voicemail_offered(&alice, &b).await, "blocked again after he accepted her anew");
+    for to in [b.clone(), first, second, third] {
+        match alice.command(Command::Message { to: to.clone(), text: "x".into() }).await {
+            Response::Error { message } => assert!(message.contains("introduce yourself"), "{to}: {message}"),
+            other => panic!("sent to nobody: {other:?}"),
+        }
+    }
+    for x in [alice, bob] {
+        x.stop().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn in_a_group_the_blocked_one_s_messages_count_for_nothing_and_the_others_do() {
     let n = Net::new("group").await;
