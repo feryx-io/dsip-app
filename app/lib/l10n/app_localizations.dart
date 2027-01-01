@@ -3166,7 +3166,7 @@ abstract class Strings {
   /// No description provided for @blockedIntro.
   ///
   /// In en, this message translates to:
-  /// **'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back.'**
+  /// **'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back unless you choose to.'**
   String get blockedIntro;
 
   /// No description provided for @blockedClose.
@@ -3192,6 +3192,24 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Unblock'**
   String get unblockAction;
+
+  /// No description provided for @unblockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock {who}?'**
+  String unblockTitle(String who);
+
+  /// No description provided for @unblockAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Only unblocked, they have to introduce themselves again, unless you write to them first.\n\nShared with again, they can call you, message you and follow your presence as before.'**
+  String get unblockAsk;
+
+  /// No description provided for @unblockAndShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock and share again'**
+  String get unblockAndShare;
 
   /// No description provided for @blockedMessage.
   ///

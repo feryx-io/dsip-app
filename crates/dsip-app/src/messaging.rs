@@ -1186,6 +1186,7 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
     }
     mx.engine_mut().forget_request(id);
     refresh(&host.app, mx.engine());
+    follow_back(mx.engine(), host, &requester).await;
     let asked_already = host.app.state().messaging.introduced.iter().any(|i| i.to == requester);
     if back && mx.engine().grant_held(&requester).is_none() && !asked_already {
         match introduce(mx, host, &requester, INTRODUCED_BACK).await {
@@ -1366,7 +1367,19 @@ async fn share_again(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, ide
     let grant = host.app.inner.phone.grant_again(again).await.map_err(|e| e.to_string())?
         .ok_or_else(|| format!("nothing withdrawn from {identity} can be given again: they introduce themselves again"))?;
     let _ = deliver(mx, host, identity, &grant).await;
+    follow_back(mx.engine(), host, identity).await;
     Ok(Response::Ok)
+}
+
+/// Follow `identity`, given a grant, when it gave us one that admits us to its presence (P§6). Its app follows us on
+/// receiving ours; it sends no other for that, so one no longer followed (it was blocked) would not be again.
+async fn follow_back(engine: &Engine<SqliteProvider>, host: &AppHost, identity: &str) {
+    let Some(grant) = engine.grant_held(identity) else { return };
+    match host.app.inner.phone.hold_grant(grant).await {
+        Ok(true) => host.app.follow(identity).await,
+        Ok(false) => {}
+        Err(e) => tracing::warn!("holding the grant from {identity}: {e}"),
+    }
 }
 
 /// A grant in [`UNDELIVERED_FILE`].
