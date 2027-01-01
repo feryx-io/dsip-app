@@ -586,6 +586,28 @@ class HoldMusic {
   factory HoldMusic.fromJson(Map<String, dynamic> j) => HoldMusic(j['play'] as String? ?? 'own', name: j['name'] as String?);
 }
 
+/// An identity blocked on this device.
+class BlockedView {
+  const BlockedView({required this.identity, required this.since, this.name, this.conversations = const []});
+  final String identity;
+
+  /// The name it gave itself: a claim, not verified.
+  final String? name;
+
+  /// Unix seconds.
+  final int since;
+
+  /// The conversations left on blocking it, by group id, while their messages are kept.
+  final List<String> conversations;
+
+  factory BlockedView.fromJson(Map<String, dynamic> j) => BlockedView(
+    identity: j['identity'] as String,
+    name: j['name'] as String?,
+    since: j['since'] as int,
+    conversations: [for (final c in j['conversations'] as List? ?? const []) c as String],
+  );
+}
+
 /// The whole state.
 class AppState {
   const AppState({
@@ -602,6 +624,7 @@ class AppState {
     this.holdMusic = const HoldMusic('own'),
     this.profile = const Profile(),
     this.cards = const {},
+    this.blocked = const [],
     this.devices = const [],
     this.account = '',
     this.prefix,
@@ -634,6 +657,7 @@ class AppState {
     holdMusic: holdMusic,
     profile: profile,
     cards: cards,
+    blocked: blocked,
     devices: devices,
     account: account,
     prefix: prefix,
@@ -671,6 +695,12 @@ class AppState {
   /// The profile cards contacts sent, by identity: each its sender's claim, not verified.
   final Map<String, ProfileCard> cards;
 
+  /// The identities blocked on this device, the one blocked last last.
+  final List<BlockedView> blocked;
+
+  /// Whether [did] is blocked.
+  bool blocks(String did) => blocked.any((b) => b.identity == did);
+
   /// What to call [did]: the name the user gave it, else the name it [offered] (a caller's own, unchecked), else the
   /// identity, shortened.
   String nameOf(String did, {String? offered}) => names[did] ?? offered ?? shortDid(did);
@@ -698,6 +728,7 @@ class AppState {
       for (final MapEntry(:key, :value) in (j['cards'] as Map<String, dynamic>? ?? const {}).entries)
         key: ProfileCard.fromJson(value as Map<String, dynamic>),
     },
+    blocked: [for (final b in j['blocked'] as List? ?? const []) BlockedView.fromJson(b as Map<String, dynamic>)],
     devices: [for (final d in j['devices'] as List? ?? const []) DeviceView.fromJson(d as Map<String, dynamic>)],
   );
 }

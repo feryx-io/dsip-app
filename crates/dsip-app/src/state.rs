@@ -55,6 +55,9 @@ pub struct State {
     /// picture the user gave a contact is shown before its card's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cards: BTreeMap<String, Card>,
+    /// The identities blocked on this device ([`Command::Block`](crate::Command::Block)), the one blocked last last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked: Vec<crate::Blocked>,
 }
 
 /// This identity's profile card (§19.4, `profile-card/1.0`): [`Me::display_name`] and a picture, sent sealed to the
@@ -718,6 +721,11 @@ pub enum Change {
         /// As [`State::hold_music`].
         music: HoldMusic,
     },
+    /// Someone was blocked or unblocked, or a conversation with them left or deleted.
+    Blocked {
+        /// As [`State::blocked`].
+        blocked: Vec<crate::Blocked>,
+    },
     /// The names given identities, all of them as they are now.
     Names {
         /// Identity to name.
@@ -909,6 +917,7 @@ impl State {
             Change::Push { push } => self.push = push.clone(),
             Change::HoldMusic { music } => self.hold_music = music.clone(),
             Change::Names { names } => self.names = names.clone(),
+            Change::Blocked { blocked } => self.blocked = blocked.clone(),
             Change::History { history } => self.history = history.clone(),
             Change::Introduced { introduced } => self.messaging.introduced = introduced.clone(),
             Change::Voice { voice } => self.voice = voice.clone(),

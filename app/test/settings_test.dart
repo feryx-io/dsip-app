@@ -41,7 +41,7 @@ void main() {
 
   /// The app started from the fixture's settings, on the Settings screen.
   Future<void> open(WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 1250));
+    await tester.binding.setSurfaceSize(const Size(1200, 1450));
     await tester.runAsync(() => SettingsStore(dir).save(saved));
     await tester.pumpWidget(DsipApp(controller: controller));
     await tester.runAsync(controller.load);

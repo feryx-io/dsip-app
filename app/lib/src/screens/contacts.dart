@@ -6,6 +6,7 @@ import '../controller.dart';
 import 'accounts.dart';
 import 'address.dart';
 import 'avatar.dart';
+import 'block.dart';
 import 'confirm.dart';
 import 'form_dialog.dart';
 import 'invite.dart';
@@ -80,7 +81,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   /// Share this contact of [state]'s account with another of it: sent in the conversation with them, where they can introduce themselves to it.
   Future<void> _share(BuildContext context, AppState state, String did, String name) async {
     final s = Strings.of(context);
-    final others = state.names.entries.where((e) => e.key != did).toList()
+    final others = state.names.entries.where((e) => e.key != did && !state.blocks(e.key)).toList()
       ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
     final to = await showDialog<String>(
       context: context,
@@ -121,7 +122,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     // someone two accounts know is two contacts: nothing proves to the app that they are to be one
-    final contacts = [for (final a in controller.shown) for (final e in a.names.entries) (a, e.key, e.value)]
+    final contacts = [for (final a in controller.shown) for (final e in a.names.entries) if (!a.blocks(e.key)) (a, e.key, e.value)]
       ..sort((a, b) => a.$3.toLowerCase().compareTo(b.$3.toLowerCase()));
     final following = {
       for (final a in controller.shown) a.account: {for (final p in a.presence.following) p.identity: p.state},
@@ -132,11 +133,24 @@ class _ContactsScreenState extends State<ContactsScreen> {
         AccountFilter(controller: controller),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: FilledButton.tonalIcon(
-            key: const Key('contact-add'),
-            onPressed: () => _add(context),
-            icon: const Icon(Icons.person_add_outlined),
-            label: Text(s.contactAdd),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                key: const Key('contact-add'),
+                onPressed: () => _add(context),
+                icon: const Icon(Icons.person_add_outlined),
+                label: Text(s.contactAdd),
+              ),
+              if (controller.shown.any((a) => a.blocked.isNotEmpty))
+                TextButton.icon(
+                  key: const Key('contacts-blocked'),
+                  onPressed: () => showBlocked(context, controller),
+                  icon: const Icon(Icons.block),
+                  label: Text(s.blockedTitle),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),
@@ -202,6 +216,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     'video' => _call(state, did, video: true),
                     'picture' => _picture(did),
                     'no-picture' => controller.setPicture(did, null),
+                    'block' => blockIdentity(context, controller, state, did),
                     _ => _delete(context, state, did, name),
                   },
                   itemBuilder: (context) => [
@@ -214,6 +229,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     PopupMenuItem(key: Key('contact-copy-${state.own(did)}'), value: 'copy', child: Text(s.copyAddress)),
                     if (state.messaging.mailbox != null && state.names.length > 1)
                       PopupMenuItem(key: Key('contact-share-${state.own(did)}'), value: 'share', child: Text(s.contactShare)),
+                    PopupMenuItem(key: Key('contact-block-${state.own(did)}'), value: 'block', child: Text(s.blockAction)),
                     PopupMenuItem(value: 'delete', child: Text(s.deleteAction)),
                   ],
                 ),

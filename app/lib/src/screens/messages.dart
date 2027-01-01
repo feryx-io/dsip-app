@@ -10,6 +10,7 @@ import 'accounts.dart';
 import 'address.dart';
 import 'attachments.dart';
 import 'avatar.dart';
+import 'block.dart';
 import 'confirm.dart';
 import 'form_dialog.dart';
 import 'invite.dart';
@@ -48,10 +49,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     await c.openThread(group);
   }
 
-  /// [account]'s direct conversation with [peer], if there is one.
+  /// [account]'s direct conversation with [peer], if there is one they have not left.
   ConversationView? _directWith(String account, String peer) {
     final a = c.stateOf(account);
-    return a?.messaging.conversations.where((x) => x.kind != 'group' && _peer(x, a.me.identity) == peer).firstOrNull;
+    return a?.messaging.conversations.where((x) => x.kind != 'group' && _peer(x, a.me.identity) == peer && x.members.contains(peer)).firstOrNull;
   }
 
   /// Go to [account]'s conversation with [peer], an introduction between you accepted: the one there is, or a new one, made
@@ -103,6 +104,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final question = x.kind == 'group' ? s.groupDeleteConfirm : s.conversationDeleteConfirm;
     if (!await confirm(context, question, s.deleteAction)) return;
     if (await c.deleteConversation(x.group) && mounted && _open == x.group) setState(() => _open = null);
+  }
+
+  Future<void> _block(AppState a, ConversationView x) async {
+    if (await blockIdentity(context, c, a, _peer(x, a.me.identity)!) && mounted && _open == x.group) setState(() => _open = null);
   }
 
   Future<void> _introduce() => introduce(context, c);
@@ -221,6 +226,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
                             key: Key('request-card-${r.id}'),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
+                        // under the words, not beside them: a third button there leaves the identity no room
+                        TextButton.icon(
+                          key: Key('request-block-${a.own(r.id)}'),
+                          onPressed: () => blockIdentity(context, c, a, r.from, offered: r.name),
+                          icon: const Icon(Icons.block, size: 18),
+                          label: Text(s.blockAction),
+                        ),
                       ],
                     ),
                     trailing: Wrap(
@@ -286,8 +298,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         ),
                       PopupMenuButton<String>(
                         key: Key('conversation-menu-${x.group}'),
-                        onSelected: (_) => _deleteConversation(x),
-                        itemBuilder: (_) => [PopupMenuItem(value: 'delete', child: Text(s.conversationDelete))],
+                        onSelected: (what) => what == 'block' ? _block(a, x) : _deleteConversation(x),
+                        itemBuilder: (_) => [
+                          if (_peer(x, a.me.identity) != null)
+                            PopupMenuItem(key: Key('conversation-block-${x.group}'), value: 'block', child: Text(s.blockAction)),
+                          PopupMenuItem(value: 'delete', child: Text(s.conversationDelete)),
+                        ],
                       ),
                     ],
                   ),
@@ -325,6 +341,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       onLeft: () => setState(() => _open = null),
       onBack: narrow ? () => setState(() => _open = null) : null,
       onDelete: () => _deleteConversation(open),
+      onBlock: () => _block(found.$1, open),
     );
     final writes = c.stateOf(_draft?.$1 ?? '');
     final draft = writes == null || open != null
@@ -390,6 +407,7 @@ class _Thread extends StatefulWidget {
     required this.onLeft,
     this.onBack,
     required this.onDelete,
+    required this.onBlock,
   });
   final Controller controller;
   final ConversationView conversation;
@@ -402,12 +420,18 @@ class _Thread extends StatefulWidget {
   /// Delete the conversation (leaving a group).
   final VoidCallback onDelete;
 
+  /// Block the one a direct conversation is with.
+  final VoidCallback onBlock;
+
   @override
   State<_Thread> createState() => _ThreadState();
 }
 
 class _ThreadState extends State<_Thread> {
   final _text = TextEditingController();
+
+  /// The messages of blocked people the user chose to see, by id; hidden again when the conversation is left.
+  final _shown = <String>{};
 
   @override
   void dispose() {
@@ -609,6 +633,13 @@ class _ThreadState extends State<_Thread> {
                           icon: const Icon(Icons.copy_outlined),
                           onPressed: () => copyAddress(context, peer),
                         ),
+                      if (peer != null)
+                        IconButton(
+                          key: const Key('block-thread'),
+                          tooltip: s.blockAction,
+                          icon: const Icon(Icons.block),
+                          onPressed: widget.onBlock,
+                        ),
                       IconButton(
                         key: const Key('delete-thread'),
                         tooltip: s.conversationDelete,
@@ -622,6 +653,7 @@ class _ThreadState extends State<_Thread> {
                           'video' => _call(peer!, video: true),
                           'name' => editName(context, widget.controller, widget.state, peer!),
                           'copy' => copyAddress(context, peer!),
+                          'block' => widget.onBlock(),
                           _ => widget.onDelete(),
                         },
                         itemBuilder: (_) => [
@@ -629,6 +661,7 @@ class _ThreadState extends State<_Thread> {
                             PopupMenuItem(key: const Key('video-thread'), value: 'video', child: Text(s.callVideoButton)),
                           if (peer != null) PopupMenuItem(key: const Key('name-thread'), value: 'name', child: Text(s.nameAction)),
                           if (peer != null) PopupMenuItem(key: const Key('copy-thread'), value: 'copy', child: Text(s.copyAddress)),
+                          if (peer != null) PopupMenuItem(key: const Key('block-thread'), value: 'block', child: Text(s.blockAction)),
                           PopupMenuItem(key: const Key('delete-thread'), value: 'delete', child: Text(s.conversationDelete)),
                         ],
                       ),
@@ -673,6 +706,9 @@ class _ThreadState extends State<_Thread> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       for (final (i, m) in messages.indexed.toList().reversed)
+                        if (widget.state.blocks(m.from) && !_shown.contains(m.id))
+                          _FromBlocked(key: Key('message-${m.id}'), onShow: () => setState(() => _shown.add(m.id)))
+                        else
                         _Bubble(
                           key: Key('message-${m.id}'),
                           message: m,
@@ -983,6 +1019,28 @@ class _SharedContact extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// In a group: a message of someone the user blocked, not shown until they ask.
+class _FromBlocked extends StatelessWidget {
+  const _FromBlocked({super.key, required this.onShow});
+  final VoidCallback onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 40),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Text(s.blockedMessage, style: Theme.of(context).textTheme.bodySmall),
+          TextButton(onPressed: onShow, child: Text(s.blockedMessageShow)),
+        ],
+      ),
     );
   }
 }

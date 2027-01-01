@@ -105,6 +105,10 @@ fn state() -> State {
     });
     s.apply(&Change::HoldMusic { music: HoldMusic::File { name: "evening.mp3".into() } });
     s.apply(&Change::Names { names: [("did:key:z6MkCarol".to_string(), "Carol Jones".to_string())].into() });
+    s.apply(&Change::Blocked {
+        blocked: vec![dsip_app::Blocked { identity: "did:key:z6MkMallory".into(), name: Some("Mallory".into()), since: 1_794_100_000,
+                                          conversations: vec!["01M6EKRTVG3C55DFMQ401G3MC1".into()] }],
+    });
     s.apply(&Change::MyPresence { state: Some("busy".into()) });
     s.apply(&Change::Sharing { identities: vec!["did:key:z6MkBob".into(), "did:key:z6MkDave".into()], again: vec![] });
     s.apply(&Change::Presence {

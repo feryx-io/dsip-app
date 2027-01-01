@@ -150,6 +150,9 @@ struct Contacts {
     names: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     following: Vec<String>,
+    /// The identities blocked, without the conversations left: those are the device's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blocked: Vec<crate::Blocked>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     servers: Option<Connection>,
 }
@@ -193,6 +196,7 @@ impl Contacts {
         Contacts {
             names: json(crate::NAMES_FILE).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(),
             following: json(crate::FOLLOWING_FILE).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(),
+            blocked: crate::blocked::load(dir).into_iter().map(|b| crate::Blocked { conversations: vec![], ..b }).collect(),
             servers: None,
         }
     }
@@ -202,6 +206,7 @@ impl Contacts {
         for (file, json) in [
             (crate::NAMES_FILE, (!self.names.is_empty()).then(|| serde_json::to_vec_pretty(&self.names))),
             (crate::FOLLOWING_FILE, (!self.following.is_empty()).then(|| serde_json::to_vec(&self.following))),
+            (crate::BLOCKED_FILE, (!self.blocked.is_empty()).then(|| serde_json::to_vec_pretty(&self.blocked))),
         ] {
             let path = dir.join(file);
             if let (Some(json), false) = (json, path.exists()) {
@@ -483,6 +488,7 @@ mod tests {
         Contacts {
             names: [("did:key:z6MkBob".into(), "Bob".into())].into(),
             following: vec!["did:key:z6MkBob".into()],
+            blocked: vec![crate::Blocked { identity: "did:key:z6MkMallory".into(), name: None, since: 1, conversations: vec![] }],
             servers: None,
         }
         .write(&dir)
@@ -490,6 +496,7 @@ mod tests {
         let read = Contacts::read(&dir);
         assert_eq!(read.names.get("did:key:z6MkBob").map(String::as_str), Some("Robert"));
         assert_eq!(read.following, ["did:key:z6MkBob"]);
+        assert_eq!(read.blocked[0].identity, "did:key:z6MkMallory", "whom they blocked stays blocked on the restored install");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

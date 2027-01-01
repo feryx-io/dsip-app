@@ -316,6 +316,16 @@ enum Cmd {
         /// The identity.
         identity: String,
     },
+    /// Block an identity: no calls, requests or messages from it, and nothing shared with it.
+    Block {
+        /// The identity.
+        identity: String,
+    },
+    /// Unblock an identity: it may ask again.
+    Unblock {
+        /// The identity.
+        identity: String,
+    },
     /// Give an identity you withdrew from a grant again, without it introducing itself.
     ShareAgain {
         /// The identity.
@@ -674,6 +684,8 @@ async fn main() -> Result<ExitCode> {
         Cmd::Follow { identity } => Command::WatchPresence { identity },
         Cmd::Unfollow { identity } => Command::UnwatchPresence { identity },
         Cmd::Revoke { identity } => Command::RevokeGrants { identity },
+        Cmd::Block { identity } => Command::Block { identity, name: None },
+        Cmd::Unblock { identity } => Command::Unblock { identity },
         Cmd::ShareAgain { identity } => Command::ShareAgain { identity },
         Cmd::Picture { path } => Command::SetPicture { path: path.map(|p| p.to_string_lossy().into_owned()) },
         Cmd::ShareProfile { introductions, grants } => Command::ShareProfile { introductions, grants },

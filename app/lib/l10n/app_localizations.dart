@@ -3132,6 +3132,78 @@ abstract class Strings {
   /// In en, this message translates to:
   /// **'Settings of the app, for every account'**
   String get settingsOfApp;
+
+  /// No description provided for @blockAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Block'**
+  String get blockAction;
+
+  /// No description provided for @blockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {who}?'**
+  String blockTitle(String who);
+
+  /// No description provided for @blockConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'They can no longer call you, message you or see your presence, and their requests are not shown. You leave your conversation with them; its messages stay on this device until you delete them. In groups you share, their messages are hidden.\n\nThey are not told, but they may notice that you left.\n\nThis blocks them on this device only: block them on your other devices too.'**
+  String get blockConfirm;
+
+  /// No description provided for @blockDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{who} is blocked. You can unblock them in Contacts or Settings.'**
+  String blockDone(String who);
+
+  /// No description provided for @blockedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked people'**
+  String get blockedTitle;
+
+  /// No description provided for @blockedIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'They cannot call or message you on this device. Unblocked, they can ask to reach you again, or answer if you write to them first; nothing you shared before is given back.'**
+  String get blockedIntro;
+
+  /// No description provided for @blockedClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get blockedClose;
+
+  /// No description provided for @blockedNone.
+  ///
+  /// In en, this message translates to:
+  /// **'You have not blocked anyone on this device.'**
+  String get blockedNone;
+
+  /// No description provided for @blockedSince.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked on {date}'**
+  String blockedSince(String date);
+
+  /// No description provided for @unblockAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get unblockAction;
+
+  /// No description provided for @blockedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message from someone you blocked'**
+  String get blockedMessage;
+
+  /// No description provided for @blockedMessageShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get blockedMessageShow;
 }
 
 class _StringsDelegate extends LocalizationsDelegate<Strings> {

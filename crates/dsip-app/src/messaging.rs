@@ -140,6 +140,8 @@ pub(crate) enum Req {
     Deliver { to: String, grant: String },
     /// Every grant to `identity` was revoked: none waiting for its mailbox goes any more.
     Withdraw { identity: String },
+    /// Someone was blocked or unblocked ([`crate::Command::Block`]): carry out the list as it is now.
+    Blocks,
     /// Send this identity's card, changed, to those it granted ([`send_cards`]).
     SendCards,
     /// Grant again an identity whose grant was withdrawn ([`share_again`]).
@@ -172,6 +174,13 @@ pub(crate) struct AppHost {
     waits: std::collections::BTreeMap<String, Waits>,
     /// Those the user asked for, until they are here or given up.
     asked: std::collections::BTreeMap<String, Waits>,
+    /// Something of a blocked identity's is here to be dropped or left ([`uphold_blocks`]).
+    blocks_due: bool,
+    /// The messages of blocked identities that came in direct conversations, by group and content id, to be deleted.
+    unwanted: Vec<(String, String)>,
+    /// The direct conversations the other one left, each with the grant of theirs held then: they are added back only
+    /// with one given since ([`conversation_for`]). Kept across restarts.
+    left: std::collections::BTreeMap<String, String>,
 }
 
 /// Whether a server refused this device because its identity revoked it (§7.4): the verdict's name, in the refusal.
@@ -213,6 +222,13 @@ impl Host<SqliteProvider> for AppHost {
         match out {
             Output::Event(Event::Ui(Ui::Message { group, object, .. })) => {
                 let mut message = MessageView::of(&group, &object, &self.me, &self.media);
+                // M§14.3: nothing of a blocked identity's is shown. In a group the screen says that there was a message
+                if self.app.blocks(&message.from) && !is_group(engine, &group) {
+                    tracing::info!("a message from {}, who is blocked, is not shown", message.from);
+                    self.unwanted.push((message.conversation, message.id));
+                    self.blocks_due = true;
+                    return;
+                }
                 message.status = statuses(engine, &group, &self.me).remove(&message.id);
                 // a deleted direct conversation is listed again when a message comes in it
                 self.app.hide(&message.conversation, false);
@@ -222,6 +238,9 @@ impl Host<SqliteProvider> for AppHost {
             // nothing to show for it, and it does not come again: the log is where it can be found
             Output::Event(Event::Ui(Ui::Unprocessable { class, why, .. })) => tracing::warn!("messaging: a {class} could not be used: {why}"),
             Output::Event(Event::Ui(Ui::Granted { by, profile, .. })) => {
+                if self.app.blocks(&by) {
+                    return;
+                }
                 // §19.4: anyone may sign a grant and leave it here. It says what they allow us, not that we know them:
                 // only one from an identity we asked, granted, or have as a contact becomes a contact's
                 let ours = self.app.inner.phone.granted().await.unwrap_or_default().contains(&by);
@@ -262,10 +281,29 @@ impl Host<SqliteProvider> for AppHost {
                     self.app.publish(Change::MessageStatus { conversation: group, statuses });
                 }
             }
+            Output::Event(Event::Ui(Ui::Card { by, .. })) if self.app.blocks(&by) => {}
             Output::Event(Event::Ui(Ui::Card { by, card, .. })) => {
                 // M§8.6: their card as it is now, sent in our conversation; kept as the card of the grant held from
                 // them (§19.4 "Keeping it"), and nothing is accepted by it
                 self.app.keep_card(&by, &card, engine.grant_held(&by).and_then(crate::profile::grant_until));
+            }
+            // M§7.3 "Leaving": the other one of a direct conversation leaves it, by this device's commit...
+            Output::Event(Event::Ui(Ui::LeaveCommitting { ref group, ref identity, .. })) => {
+                if engine.conversations(dsip_transport::now_s() as f64).iter().any(|c| c.group == *group && c.kind == "direct") {
+                    self.left.insert(group.clone(), engine.grant_held(identity).unwrap_or_default().to_string());
+                }
+            }
+            // ... or by another device's
+            Output::Event(Event::Ui(Ui::Epoch { ref group, .. })) => {
+                let c = engine.conversations(dsip_transport::now_s() as f64).into_iter().find(|c| c.group == *group);
+                match c.and_then(|c| gone_from(&c)) {
+                    Some(peer) => {
+                        self.left.entry(group.clone()).or_insert_with(|| engine.grant_held(&peer).unwrap_or_default().to_string());
+                    }
+                    None => {
+                        self.left.remove(group);
+                    }
+                }
             }
             Output::Event(Event::Ui(Ui::Removed { group, by, left: false, .. })) => {
                 self.app.publish(Change::Removed { conversation: group, by });
@@ -344,17 +382,17 @@ impl Host<SqliteProvider> for AppHost {
             Output::Error(e) => tracing::warn!("messaging: {e}"),
             _ => {}
         }
-        refresh(&self.app, engine);
+        self.blocks_due |= refresh(&self.app, engine);
     }
 
     fn saved(&self) -> Value {
         // one asked for and not here yet waits again after a restart
         let waits: std::collections::BTreeMap<_, _> = self.waits.iter().chain(&self.asked).collect();
-        json!({"waits": waits})
+        json!({"waits": waits, "left": self.left})
     }
 
     fn knows(&self, identity: &str) -> bool {
-        self.app.knows(identity)
+        self.app.knows(identity) && !self.app.blocks(identity)
     }
 }
 
@@ -392,16 +430,67 @@ fn statuses(engine: &Engine<SqliteProvider>, group: &str, me: &str) -> std::coll
         .collect()
 }
 
-fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
+/// Whether `gid` is a group conversation this identity is in.
+fn is_group(engine: &Engine<SqliteProvider>, gid: &str) -> bool {
+    engine.conversations(dsip_transport::now_s() as f64).iter().any(|c| c.group == gid && c.kind == "group")
+}
+
+/// The other identity of the direct conversation `c`, when they left it. Made, it has both of them (epoch 1): one is
+/// missing later only by leaving.
+fn gone_from(c: &dsip_messaging_device::Conversation) -> Option<String> {
+    c.peer.clone().filter(|p| c.kind == "direct" && c.epoch > 1 && !c.members.contains(p))
+}
+
+/// The direct conversation with `who`: the one they are in before one they left, which is listed still when it was they
+/// who began another (they blocked this identity, then wrote to it).
+fn direct_with<'a>(convs: &'a [dsip_messaging_device::Conversation], who: &str) -> Option<&'a dsip_messaging_device::Conversation> {
+    let theirs = || convs.iter().filter(|c| c.kind == "direct" && c.peer.as_deref() == Some(who));
+    theirs().find(|c| gone_from(c).is_none()).or_else(|| theirs().next())
+}
+
+/// Whether `peer`, who left the direct conversation `group`, gave no permission since: nothing can be sent to them.
+fn left_for_good(engine: &Engine<SqliteProvider>, host: &AppHost, group: &str, peer: &str) -> bool {
+    host.left.get(group).is_some_and(|then| *then == engine.grant_held(peer).unwrap_or_default())
+}
+
+/// The other identity of the direct conversation `c`, when it is one of `blocked`.
+fn blocked_peer(c: &dsip_messaging_device::Conversation, blocked: &std::collections::BTreeSet<String>) -> Option<String> {
+    (c.kind == "direct").then(|| c.peer.iter().chain(&c.members).find(|m| blocked.contains(*m)).cloned())?
+}
+
+/// How many messages in the group `gid` came after what `me` has read (M§10.3), those of `blocked` left out.
+///
+/// Impl: as the engine counts them: what this identity wrote it wrote having seen what came before.
+fn unread(engine: &Engine<SqliteProvider>, gid: &str, me: &str, blocked: &std::collections::BTreeSet<String>) -> usize {
+    if blocked.is_empty() {
+        return engine.unread(gid);
+    }
+    let thread: Vec<Value> = engine.thread(gid).into_iter().filter(|m| m["group"] == gid && m["seq"].is_i64()).collect();
+    let mark = engine.read_marks(gid)[me].clone();
+    let seen = thread.iter().rposition(|m| m["mine"] == true || (mark.is_string() && m["object"]["id"] == mark)).map_or(0, |i| i + 1);
+    thread[seen..].iter().filter(|m| m["object"]["object"] == "content" && !m["object"]["sender"].as_str().is_some_and(|s| blocked.contains(s))).count()
+}
+
+/// Whether something of a blocked identity's was left out: a request to forget, or a direct conversation to leave
+/// ([`uphold_blocks`]).
+fn refresh(app: &App, engine: &Engine<SqliteProvider>) -> bool {
     let now = dsip_transport::now_s() as f64;
+    let (me, blocked) = (app.state().me.identity, app.blocked());
+    let mut due = false;
     let conversations: Vec<ConversationView> = engine
         .conversations(now)
         .into_iter()
         .filter(|c| c.kind != "personal" && !app.hidden(&c.group))
+        .filter(|c| {
+            let theirs = blocked_peer(c, &blocked).is_some();
+            due |= theirs;
+            !theirs
+        })
         .map(|c| ConversationView {
-            unread: engine.unread(&c.group),
+            unread: unread(engine, &c.group, &me, &blocked),
             // a sender whose clock is ahead does not keep its conversation first
-            last_at: engine.thread(&c.group).iter().filter_map(|m| m["object"]["sent_at"].as_i64()).max().map(|t| t.min(now as i64)),
+            last_at: engine.thread(&c.group).iter()
+                .filter(|m| !m["object"]["sender"].as_str().is_some_and(|s| blocked.contains(s))).filter_map(|m| m["object"]["sent_at"].as_i64()).max().map(|t| t.min(now as i64)),
             group: c.group,
             conversation: c.conversation,
             kind: c.kind,
@@ -413,6 +502,11 @@ fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
     let requests: Vec<RequestView> = engine
         .requests()
         .iter()
+        .filter(|(_, p)| {
+            let theirs = p["from"].as_str().is_some_and(|f| blocked.contains(f));
+            due |= theirs;
+            !theirs
+        })
         .map(|(id, p)| RequestView {
             id: id.clone(),
             from: p["from"].as_str().unwrap_or("").to_string(),
@@ -432,6 +526,7 @@ fn refresh(app: &App, engine: &Engine<SqliteProvider>) {
     if reqs_changed {
         app.publish(Change::Requests { requests });
     }
+    due
 }
 
 /// The messaging thread's stack. Everything the messenger does for one frame is one future driven here, group
@@ -554,7 +649,8 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     let mut host = AppHost { app: app.clone(), me: identity.clone(), bound: false, auto_tried: Default::default(),
                              media: cfg.state_dir.join("media"), hints: hints.clone(), device: id.device.clone(),
                              mailbox: cfg.mailbox.0.clone(), undelivered: vec![],
-                             waits: serde_json::from_value(kept["waits"].clone()).unwrap_or_default(), asked: Default::default() };
+                             waits: serde_json::from_value(kept["waits"].clone()).unwrap_or_default(), asked: Default::default(), blocks_due: true, unwanted: vec![],
+                             left: serde_json::from_value(kept["left"].clone()).unwrap_or_default() };
     // M§12.3, M§12.4: what another device of the identity passed on while the phone was not told, and what the phone
     // changed while the messenger was not running
     let phone = &app.inner.phone;
@@ -572,7 +668,8 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     mx.engine_mut().note_grants(&held.borrow_and_update().clone());
     mx.engine_mut().note_revoked_grants(&withdrawn.borrow_and_update().clone());
     // M§5.7 (spec-gap 240): the contacts from before the messenger kept whom the user deals with
-    let contacts: Vec<String> = app.state().names.into_keys().collect();
+    let blocked = app.blocked();
+    let contacts: Vec<String> = app.state().names.into_keys().filter(|did| !blocked.contains(did)).collect();
     mx.engine_mut().dealt_with(&contacts);
     app.set_messaging(|m| m.mailbox = Some(cfg.mailbox.0.clone()));
     // §7.4: every `hello` presents them, so that the mailbox ends what they revoke
@@ -726,6 +823,9 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
             }
         }
         mx.settle(&mut host).await;
+        if host.blocks_due {
+            uphold_blocks(&mut mx, &mut host).await;
+        }
         auto_accept(&mut mx, &mut host).await;
         reissue(&mut mx, &mut host).await;
         if let Err(e) = mx.save(&host) {
@@ -880,6 +980,8 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             let now = dsip_transport::now_s() as f64;
             let kind = mx.engine().conversations(now).into_iter().find(|c| c.group == conversation).map(|c| c.kind);
             let mut r = match kind.as_deref() {
+                // left on blocking someone, its messages kept until now
+                None if host.app.kept_blocked(&conversation) => Ok(()),
                 None => Err(format!("no conversation {conversation}")),
                 Some("group") => match mx.engine_mut().leave(&conversation, now) {
                     Ok(out) => mx.handle(host, out).await.map_err(|e| e.to_string()),
@@ -893,6 +995,9 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             if r.is_ok() {
                 r = mx.forget_thread(host, &conversation).map(|_| ()).map_err(|e| e.to_string());
             }
+            if r.is_ok() && host.app.kept_blocked(&conversation) {
+                host.app.forgot_blocked(&conversation);
+            }
             refresh(&host.app, mx.engine());
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
@@ -905,6 +1010,7 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 tracing::warn!("messaging: {e}");
             }
         }
+        Req::Blocks => uphold_blocks(mx, host).await,
         Req::SendCards => send_cards(mx, host).await,
         Req::ShareAgain { identity, reply } => {
             let _ = reply.send(share_again(mx, host, &identity).await.unwrap_or_else(Response::error));
@@ -1118,6 +1224,49 @@ async fn auto_accept(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
             Err(e) => tracing::warn!("accepting {from}'s introduction by itself: {e}"),
         }
     }
+}
+
+/// Carry out this device's block list: the engine is told it (nothing is answered of the device's own accord, the mailbox
+/// drops them as contacts), what they still hold of ours is withdrawn, their requests are forgotten, and the direct
+/// conversations with them are left. Whatever cannot be done now is done when the mailbox is bound.
+///
+/// Spec: M§14.3, M§5.7 (`dropped_contacts`), M§7.3 "Leaving".
+async fn uphold_blocks(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
+    host.blocks_due = false;
+    let blocked = host.app.blocked();
+    mx.engine_mut().set_blocked(&blocked.iter().cloned().collect::<Vec<_>>());
+    if !blocked.is_empty() {
+        host.app.uphold_blocks().await;
+        for (group, id) in std::mem::take(&mut host.unwanted) {
+            if let Err(e) = mx.forget_message(host, &group, &id) {
+                tracing::warn!("deleting a message of someone blocked: {e}");
+            }
+        }
+        let asked: Vec<String> = mx.engine().requests().iter()
+            .filter(|(_, p)| p["from"].as_str().is_some_and(|f| blocked.contains(f))).map(|(id, _)| id.clone()).collect();
+        for id in asked {
+            mx.engine_mut().forget_request(&id);
+        }
+        let now = dsip_transport::now_s() as f64;
+        let theirs: Vec<(String, String)> = mx.engine().conversations(now).into_iter()
+            .filter_map(|c| blocked_peer(&c, &blocked).map(|who| (c.group, who))).collect();
+        // its proposals go out once: not before there is a mailbox to take them
+        if !theirs.is_empty() && mx.connection().is_none() {
+            host.blocks_due = true;
+        } else {
+            for (group, who) in theirs {
+                let left = match mx.engine_mut().leave(&group, now) {
+                    Ok(out) => mx.handle(host, out).await.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.0),
+                };
+                match left {
+                    Ok(()) => host.app.left_blocked(&who, &group),
+                    Err(e) => tracing::warn!("leaving the conversation with {who}, who is blocked: {e}"),
+                }
+            }
+        }
+    }
+    refresh(&host.app, mx.engine());
 }
 
 /// `identity`'s KeyPackages from its mailbox (M§5.5), fetched with the grant we hold from it (M§14.2), its devices
@@ -1369,10 +1518,28 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
 /// The conversation `to` names (its group id, its conversation id, or the peer of a direct one), made as a direct
 /// conversation with that identity when there is none yet (M§7.2); refused when a recorder in it is not accepted
 /// (C§5).
+///
+/// Impl: the other one of a direct conversation may have left it (M§7.3; they blocked this identity, M§14.3): what is
+/// written there would reach nobody. They are added back first, by a grant they gave since; without one it is not sent:
+/// the one held before they left says nothing of what they want now.
 async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &str, now: f64)
                           -> Result<dsip_messaging_device::Conversation, String> {
     let convs = mx.engine().conversations(now);
-    let group = match convs.iter().find(|c| c.group == to || c.conversation == to || (c.kind == "direct" && c.peer.as_deref() == Some(to))) {
+    let direct_with = |who: &str| direct_with(&convs, who);
+    let group = match convs.iter().find(|c| c.group == to || c.conversation == to).or_else(|| direct_with(to)) {
+        Some(c) if gone_from(c).is_some() => {
+            let (group, peer) = (c.group.clone(), gone_from(c).expect("checked"));
+            if direct_with(&peer).is_some_and(|other| gone_from(other).is_none()) {
+                return Err("they left this conversation: write to them in the newer one".into());
+            }
+            if left_for_good(mx.engine(), host, &group, &peer) {
+                return Err("they left this conversation: introduce yourself to write to them again".into());
+            }
+            add_member(mx, host, &group, &peer).await?;
+            mx.settle(host).await;
+            host.left.remove(&group);
+            group
+        }
         Some(c) => c.group.clone(),
         None => {
             let answer = mx.fetch_key_packages(host, to, None).await.map_err(|e| e.to_string())?;
@@ -1523,7 +1690,13 @@ async fn voicemail_offer(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost,
         return no;
     }
     let now = dsip_transport::now_s();
-    let direct = mx.engine().conversations(now as f64).into_iter().any(|c| c.kind == "direct" && c.peer.as_deref() == Some(to) && c.may_send);
+    let convs = mx.engine().conversations(now as f64);
+    let with = direct_with(&convs, to);
+    // as for a message ([`conversation_for`]): who left our conversation takes no voicemail either
+    if with.is_some_and(|c| gone_from(c).is_some() && left_for_good(mx.engine(), host, &c.group, to)) {
+        return no;
+    }
+    let direct = with.is_some_and(|c| c.may_send);
     let granted = host.app.state().messaging.introduced.iter().any(|i| i.to == to && i.accepted);
     // M§4.2: the mailbox entry of its document, or, without one, of its hint (§8.1)
     let entries = if to.starts_with(dsip_core::did::DID_DSIP) {

@@ -57,10 +57,11 @@ void main() {
     expect(devices.where((d) => d['kind'] == 'output'), isNotEmpty, reason: 'a speaker: $devices');
   });
 
-  /// The next event the system sends for [call]; none within ten seconds is null.
+  /// The next event the system sends for [call]; none within thirty seconds is null. A busy iOS simulator took 13 s to
+  /// show the first call it was given (seen in CI); those after it came at once.
   Future<SystemCallEvent?> next(int call) async {
     try {
-      return await NativeMobile().callEvents.firstWhere((e) => e.call == call).timeout(const Duration(seconds: 10));
+      return await NativeMobile().callEvents.firstWhere((e) => e.call == call).timeout(const Duration(seconds: 30));
     } catch (_) {
       return null;
     }

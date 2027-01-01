@@ -33,7 +33,7 @@ void main() {
 
   /// The app started, its state the fixture's, on the Messages screen.
   Future<void> open(WidgetTester tester, [Map<String, dynamic>? s]) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 900));
+    await tester.binding.setSurfaceSize(const Size(1200, 1000));
     await tester.runAsync(() => SettingsStore(dir).save({'identity': '/x', 'relay': 'wss://r/dsip'}));
     await tester.pumpWidget(DsipApp(controller: controller));
     await tester.runAsync(controller.load);
@@ -255,6 +255,8 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('conversation-$group')), 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byKey(const Key('conversation-$group')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('conversation-$group')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('call-thread')), findsOneWidget);

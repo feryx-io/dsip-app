@@ -13,6 +13,7 @@ import '../log_file.dart';
 import 'accounts.dart';
 import 'attachments.dart' show pickToSend;
 import 'backup_file.dart';
+import 'block.dart';
 import 'first_run.dart' show hintsCheck;
 import 'update.dart';
 import 'scan.dart';
@@ -62,6 +63,10 @@ class SettingsScreen extends StatelessWidget {
           onChanged: controller.inCall || controller.restarting ? null : controller.setCallsFromAnyone,
         ),
         HoldMusicSettings(key: ValueKey('hold-music-${controller.chosen}'), controller: controller, state: state),
+        const Divider(height: 32),
+        Text(s.blockedTitle, style: heading),
+        const SizedBox(height: 8),
+        BlockedSettings(controller: controller, state: controller.stateOf(controller.chosen) ?? state),
         const Divider(height: 32),
         Text(s.navMessages, style: heading),
         // M§10.5: what the user reads is theirs to tell; the app starts again to change it
