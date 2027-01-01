@@ -35,6 +35,10 @@ class MessagesScreen extends StatefulWidget {
 class _MessagesScreenState extends State<MessagesScreen> {
   String? _open;
 
+  /// Whom the conversation open is with, and as which account. The chat with someone moves to another conversation when one
+  /// of the two blocked the other and writes again later: it stays open.
+  (String, String)? _with;
+
   /// Someone to write to who has no conversation with this one yet (an introduction just accepted): the
   /// account that writes, and their identity.
   (String, String)? _draft;
@@ -142,7 +146,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final shown = [for (final a in c.shown) if (a.messaging.mailbox != null) a];
     if (shown.isEmpty && !c.several) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(s.messagingOff)));
     // the conversation open stays, whichever account the list is of
-    final found = c.conversation(_open);
+    var found = c.conversation(_open);
+    if (_open != null && found == null) {
+      if (_with case (final account, final peer)) {
+        final a = c.stateOf(account);
+        final moved = a?.messaging.conversations.where((x) => _peer(x, a.me.identity) == peer).firstOrNull;
+        if (moved != null) {
+          _open = moved.group;
+          found = (a!, moved);
+          WidgetsBinding.instance.addPostFrameCallback((_) => c.openThread(moved.group));
+        }
+      }
+    }
+    if (found case (final a, final x)) _with = switch (_peer(x, a.me.identity)) { final peer? => (a.account, peer), null => null };
     final open = found?.$2;
     // one account of several is said to be the one a banner is about
     String about(AppState a, String text) => c.several ? '${c.labelOf(a.account)}: $text' : text;
@@ -341,7 +357,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       onLeft: () => setState(() => _open = null),
       onBack: narrow ? () => setState(() => _open = null) : null,
       onDelete: () => _deleteConversation(open),
-      onBlock: () => _block(found.$1, open),
+      onBlock: () => _block(found!.$1, open),
     );
     final writes = c.stateOf(_draft?.$1 ?? '');
     final draft = writes == null || open != null
@@ -763,6 +779,20 @@ class _ThreadState extends State<_Thread> {
                   recording: recording,
                   onSend: _sending == null ? _sendRecording : () {},
                   onDrop: _dropRecording,
+                )
+              : x.closed && peer != null
+              ? Row(
+                  key: const Key('thread-closed'),
+                  children: [
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(s.threadClosed)),
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      key: const Key('thread-introduce'),
+                      onPressed: () => introduce(context, widget.controller, initial: [peer, '', ''], account: widget.state.account),
+                      child: Text(s.actionIntroduce),
+                    ),
+                  ],
                 )
               : Row(
             children: [

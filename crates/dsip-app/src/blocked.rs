@@ -29,7 +29,7 @@ pub struct Blocked {
     /// When it was blocked, unix seconds.
     pub since: i64,
     /// The direct conversations left on blocking it, by group id: their messages are kept here until they are deleted
-    /// (`delete_conversation`) and are listed nowhere else.
+    /// (`delete_conversation`) and are listed nowhere else while they are blocked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conversations: Vec<String>,
 }
@@ -109,9 +109,12 @@ impl App {
     }
 
     /// Unblock `identity`: they may ask again. What was withdrawn is not given back, and the conversation is not joined
-    /// again.
+    /// again; what was said in it is listed again, in the chat with them.
     pub(crate) fn unblock(&self, identity: &str) -> Response {
         let mut blocked = self.state().blocked;
+        for group in blocked.iter().filter(|b| b.identity == identity).flat_map(|b| &b.conversations) {
+            self.set_former(group, Some(identity));
+        }
         let before = blocked.len();
         blocked.retain(|b| b.identity != identity);
         if blocked.len() == before {
@@ -156,6 +159,7 @@ impl App {
 
     /// The direct conversation `group` with `identity`, blocked, was left.
     pub(crate) fn left_blocked(&self, identity: &str, group: &str) {
+        self.set_former(group, Some(identity));
         let mut blocked = self.state().blocked;
         if let Some(b) = blocked.iter_mut().find(|b| b.identity == identity && !b.conversations.iter().any(|g| g == group)) {
             b.conversations.push(group.to_string());

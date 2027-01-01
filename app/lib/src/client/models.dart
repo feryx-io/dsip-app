@@ -319,6 +319,7 @@ class ConversationView {
     required this.pending,
     this.unread = 0,
     this.lastAt,
+    this.closed = false,
   });
   final String group;
   final String conversation;
@@ -333,6 +334,9 @@ class ConversationView {
   /// When its latest message was sent (Unix seconds); null with no message.
   final int? lastAt;
 
+  /// The other one left and gave no permission since: nothing can be sent to them until they do.
+  final bool closed;
+
   /// It, called [group] here.
   ConversationView called(String group) => ConversationView(
     group: group,
@@ -343,6 +347,7 @@ class ConversationView {
     pending: pending,
     unread: unread,
     lastAt: lastAt,
+    closed: closed,
   );
 
   factory ConversationView.fromJson(Map<String, dynamic> j) => ConversationView(
@@ -354,6 +359,7 @@ class ConversationView {
     pending: j['pending'] as int,
     unread: j['unread'] as int? ?? 0,
     lastAt: j['last_at'] as int?,
+    closed: j['closed'] as bool? ?? false,
   );
 }
 

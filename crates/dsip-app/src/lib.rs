@@ -26,6 +26,7 @@ pub mod accounts;
 pub mod audio;
 pub mod backup;
 mod blocked;
+mod chat;
 mod command;
 pub mod holdmusic;
 pub mod control;
@@ -383,6 +384,8 @@ pub(crate) struct Inner {
     cards: std::sync::Mutex<std::collections::BTreeMap<String, profile::Kept>>,
     /// The direct conversations deleted ([`HIDDEN_FILE`]): not listed until a message comes or goes in one again.
     pub(crate) hidden: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// The direct conversations left on blocking someone ([`chat::FORMER_FILE`]).
+    pub(crate) former: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
     /// Held while the grants are looked up and shown ([`App::show_sharing`]).
     showing_sharing: tokio::sync::Mutex<()>,
     /// The waking task, when the app has a push gateway.
@@ -524,6 +527,13 @@ impl App {
                 following_file: std::sync::Mutex::new(identity_dir.join(FOLLOWING_FILE)),
                 names_file: std::sync::Mutex::new(identity_dir.join(NAMES_FILE)),
                 hidden: std::sync::Mutex::new(saved(HIDDEN_FILE).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()),
+                former: std::sync::Mutex::new({
+                    let mut former: std::collections::BTreeMap<String, String> =
+                        saved(chat::FORMER_FILE).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+                    // those left before they were noted here
+                    former.extend(blocked::load(&identity_dir).into_iter().flat_map(|b| b.conversations.into_iter().map(move |g| (g, b.identity.clone()))));
+                    former
+                }),
                 identity_dir: identity_dir.clone(),
                 cards: std::sync::Mutex::new(cards),
                 showing_sharing: Default::default(),

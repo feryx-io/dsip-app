@@ -294,7 +294,9 @@ pub struct Introduced {
     pub accepted: bool,
 }
 
-/// A conversation.
+/// A conversation. The direct conversations with one identity, when there are several (one of the two blocked the other, left,
+/// and wrote again later), are one here: `group` is the one that what is written goes to, and naming any of them means
+/// them all.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationView {
     /// Its group id: what `message` and `thread` name.
@@ -316,6 +318,9 @@ pub struct ConversationView {
     /// When its latest message was sent, by its sender's clock and not past this device's; none with no message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_at: Option<i64>,
+    /// The other one left and gave no permission since: nothing can be sent to them until they do (M§7.3, M§14.1).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 /// A message.

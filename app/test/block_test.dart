@@ -120,6 +120,52 @@ void main() {
     expect(find.byKey(const Key('thread-title')), findsNothing);
   });
 
+  Map<String, dynamic> chat({String? called, bool closed = false}) {
+    final messaging = state['messaging'] as Map<String, dynamic>;
+    final x = (messaging['conversations'] as List).single as Map<String, dynamic>;
+    return {
+      ...state,
+      'messaging': {
+        ...messaging,
+        'conversations': [
+          {...x, 'group': ?called, if (closed) 'closed': true, if (closed) 'members': ['did:key:z6MkAlice']},
+        ],
+      },
+    };
+  }
+
+  testWidgets('a chat whose other person left offers to introduce oneself, and can be written in once they allow it', (tester) async {
+    await open(tester, 'Messages');
+    await tester.tap(find.byKey(const Key('conversation-$group')));
+    await tester.pumpAndSettle();
+    client.push(chat(closed: true));
+    await tester.pumpAndSettle();
+    expect(find.text('They left this chat. Introduce yourself to write to them again.'), findsOneWidget);
+    expect(find.byKey(const Key('compose')), findsNothing);
+    await tester.tap(find.byKey(const Key('thread-introduce')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, bob), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    client.push(chat());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compose')), findsOneWidget);
+  });
+
+  testWidgets('the chat open stays open when it goes on in another conversation', (tester) async {
+    await open(tester, 'Messages');
+    await tester.tap(find.byKey(const Key('conversation-$group')));
+    await tester.pumpAndSettle();
+    client.push(chat(called: 'another'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('thread-title')), findsOneWidget);
+    expect(asked('thread').last['conversation'], 'another');
+    await tester.enterText(find.byKey(const Key('compose')), 'hello');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(asked('message').single['to'], 'another');
+  });
+
   testWidgets('Contacts lists the blocked too, while there are any', (tester) async {
     await open(tester, 'Contacts', size: const Size(400, 800));
     await tester.tap(find.byKey(const Key('contacts-blocked')));

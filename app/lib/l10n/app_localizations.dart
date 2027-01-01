@@ -1069,6 +1069,12 @@ abstract class Strings {
   /// **'No messages yet.'**
   String get threadEmpty;
 
+  /// In place of the message field, in a chat whose other person left it.
+  ///
+  /// In en, this message translates to:
+  /// **'They left this chat. Introduce yourself to write to them again.'**
+  String get threadClosed;
+
   /// Under the name on a contact someone shared in a conversation: says what the card is.
   ///
   /// In en, this message translates to:
