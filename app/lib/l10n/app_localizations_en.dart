@@ -571,6 +571,10 @@ class StringsEn extends Strings {
   String get threadEmpty => 'No messages yet.';
 
   @override
+  String get threadClosed =>
+      'They left this chat. Introduce yourself to write to them again.';
+
+  @override
   String get sharedContact => 'Contact';
 
   @override
@@ -2446,6 +2450,10 @@ class StringsEnXa extends StringsEn {
 
   @override
   String get threadEmpty => '[Ñó ɱéššàĝéš ýéţ. one]';
+
+  @override
+  String get threadClosed =>
+      '[Ţĥéý ĺéƒţ ţĥíš çĥàţ. Íñţŕóđúçé ýóúŕšéĺƒ ţó ŵŕíţé ţó ţĥéɱ àĝàíñ. one two three fo]';
 
   @override
   String get sharedContact => '[Çóñţàçţ o]';

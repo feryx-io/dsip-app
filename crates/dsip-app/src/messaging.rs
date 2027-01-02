@@ -33,6 +33,7 @@ use dsip_messaging_device::{Event, Ui};
 use dsip_messenger::{Engine, Host, Messenger, Output};
 use dsip_mls::sqlite::SqliteProvider;
 
+use crate::chat::{self, direct_with, gone_from};
 use crate::state::{ConversationView, MessageView, RequestView};
 use crate::{App, Change, Response};
 
@@ -88,7 +89,11 @@ pub const GRANT_VALID_S: i64 = 30 * 86_400;
 /// What the introduction sent back on accepting one says (the app takes accepting to mean both ways).
 pub const INTRODUCED_BACK: &str = "Accepted your introduction";
 
-/// KeyPackages uploaded on every binding (M§5.5), as the browser client does.
+/// Why a message to someone unblocked does not go yet: the conversation left is one with them until their device has
+/// taken note, and there is no other meanwhile (M§7.2, M§7.3 "Leaving").
+const NOT_CLOSED: &str = "the conversation you left is not closed yet: it is once their app has been online. Try again then";
+
+/// KeyPackages uploaded on every binding, and after each conversation joined (M§5.5).
 pub const KEY_PACKAGES_PER_BIND: usize = 2;
 
 /// Where the identity's messages go.
@@ -181,6 +186,10 @@ pub(crate) struct AppHost {
     /// The direct conversations the other one left, each with the grant of theirs held then: they are added back only
     /// with one given since ([`conversation_for`]). Kept across restarts.
     left: std::collections::BTreeMap<String, String>,
+    /// The conversations this device is leaving: there until another member's device commits it (M§7.3 "Leaving").
+    closing: std::collections::BTreeSet<String>,
+    /// A conversation was joined, with one of this device's KeyPackages: fresh ones are due ([`upload_key_packages`]).
+    keys_due: bool,
 }
 
 /// Whether a server refused this device because its identity revoked it (§7.4): the verdict's name, in the refusal.
@@ -232,6 +241,7 @@ impl Host<SqliteProvider> for AppHost {
                 message.status = statuses(engine, &group, &self.me).remove(&message.id);
                 // a deleted direct conversation is listed again when a message comes in it
                 self.app.hide(&message.conversation, false);
+                message.conversation = chat::listed_as(engine, &self.app, &group);
                 self.app.publish(Change::Message { message });
             }
             Output::Event(Event::Ui(Ui::Dropped { why })) => tracing::warn!("messaging: dropped: {why}"),
@@ -278,7 +288,7 @@ impl Host<SqliteProvider> for AppHost {
             Output::Event(Event::Ui(Ui::Sent { group, .. } | Ui::Receipt { group, .. })) => {
                 let statuses = statuses(engine, &group, &self.me);
                 if !statuses.is_empty() {
-                    self.app.publish(Change::MessageStatus { conversation: group, statuses });
+                    self.app.publish(Change::MessageStatus { conversation: chat::listed_as(engine, &self.app, &group), statuses });
                 }
             }
             Output::Event(Event::Ui(Ui::Card { by, .. })) if self.app.blocks(&by) => {}
@@ -305,6 +315,10 @@ impl Host<SqliteProvider> for AppHost {
                     }
                 }
             }
+            Output::Event(Event::Ui(Ui::Removed { group, left: true, .. })) => {
+                self.closing.remove(&group);
+            }
+            Output::Event(Event::Ui(Ui::Joined { ref kind, .. })) if kind != "personal" => self.keys_due = true,
             Output::Event(Event::Ui(Ui::Removed { group, by, left: false, .. })) => {
                 self.app.publish(Change::Removed { conversation: group, by });
             }
@@ -341,7 +355,7 @@ impl Host<SqliteProvider> for AppHost {
             Output::BlobWaits { group, sender, object, blobs, host, size } => {
                 let id = object["id"].as_str().unwrap_or("").to_string();
                 self.waits.insert(Self::place(&group, &id), Waits { group: group.clone(), sender, object, blobs, host: host.clone(), size });
-                self.app.publish(Change::FileWaits { conversation: group, id, waits: crate::state::FileWaits { host, size } });
+                self.app.publish(Change::FileWaits { conversation: chat::listed_as(engine, &self.app, &group), id, waits: crate::state::FileWaits { host, size } });
             }
             Output::BlobGaveUp { id, why } => {
                 tracing::info!("messaging: attachment {id} not fetched: {why}");
@@ -351,7 +365,7 @@ impl Host<SqliteProvider> for AppHost {
                     let Some(w) = self.asked.remove(&k) else { continue };
                     let waits = crate::state::FileWaits { host: w.host.clone(), size: w.size };
                     let id = w.object["id"].as_str().unwrap_or("").to_string();
-                    self.app.publish(Change::FileWaits { conversation: w.group.clone(), id, waits });
+                    self.app.publish(Change::FileWaits { conversation: chat::listed_as(engine, &self.app, &w.group), id, waits });
                     self.waits.insert(k, w);
                 }
             }
@@ -363,6 +377,7 @@ impl Host<SqliteProvider> for AppHost {
                     let id = object["id"].as_str().unwrap_or("").to_string();
                     self.asked.remove(&Self::place(&conversation, &id));
                     self.waits.remove(&Self::place(&conversation, &id));
+                    let conversation = chat::listed_as(engine, &self.app, &conversation);
                     self.app.publish(Change::MessageFile { conversation, id, showable: crate::pixels::showable(&path), path: path.to_string_lossy().into_owned() });
                 }
             }
@@ -382,7 +397,7 @@ impl Host<SqliteProvider> for AppHost {
             Output::Error(e) => tracing::warn!("messaging: {e}"),
             _ => {}
         }
-        self.blocks_due |= refresh(&self.app, engine);
+        self.blocks_due |= refresh(self, engine);
     }
 
     fn saved(&self) -> Value {
@@ -435,19 +450,6 @@ fn is_group(engine: &Engine<SqliteProvider>, gid: &str) -> bool {
     engine.conversations(dsip_transport::now_s() as f64).iter().any(|c| c.group == gid && c.kind == "group")
 }
 
-/// The other identity of the direct conversation `c`, when they left it. Made, it has both of them (epoch 1): one is
-/// missing later only by leaving.
-fn gone_from(c: &dsip_messaging_device::Conversation) -> Option<String> {
-    c.peer.clone().filter(|p| c.kind == "direct" && c.epoch > 1 && !c.members.contains(p))
-}
-
-/// The direct conversation with `who`: the one they are in before one they left, which is listed still when it was they
-/// who began another (they blocked this identity, then wrote to it).
-fn direct_with<'a>(convs: &'a [dsip_messaging_device::Conversation], who: &str) -> Option<&'a dsip_messaging_device::Conversation> {
-    let theirs = || convs.iter().filter(|c| c.kind == "direct" && c.peer.as_deref() == Some(who));
-    theirs().find(|c| gone_from(c).is_none()).or_else(|| theirs().next())
-}
-
 /// Whether `peer` left a direct conversation of `convs` and gave no permission since: nothing can be sent to them.
 ///
 /// Each one they left counts: blocked, accepted anew and blocked again, they left the first before the permission held
@@ -477,32 +479,65 @@ fn unread(engine: &Engine<SqliteProvider>, gid: &str, me: &str, blocked: &std::c
 
 /// Whether something of a blocked identity's was left out: a request to forget, or a direct conversation to leave
 /// ([`uphold_blocks`]).
-fn refresh(app: &App, engine: &Engine<SqliteProvider>) -> bool {
+fn refresh(host: &AppHost, engine: &Engine<SqliteProvider>) -> bool {
+    let app = &host.app;
     let now = dsip_transport::now_s() as f64;
     let (me, blocked) = (app.state().me.identity, app.blocked());
     let mut due = false;
-    let conversations: Vec<ConversationView> = engine
-        .conversations(now)
-        .into_iter()
-        .filter(|c| c.kind != "personal" && !app.hidden(&c.group))
-        .filter(|c| {
-            let theirs = blocked_peer(c, &blocked).is_some();
-            due |= theirs;
-            !theirs
-        })
-        .map(|c| ConversationView {
-            unread: unread(engine, &c.group, &me, &blocked),
-            // a sender whose clock is ahead does not keep its conversation first
-            last_at: engine.thread(&c.group).iter()
-                .filter(|m| !m["object"]["sender"].as_str().is_some_and(|s| blocked.contains(s))).filter_map(|m| m["object"]["sent_at"].as_i64()).max().map(|t| t.min(now as i64)),
-            group: c.group,
-            conversation: c.conversation,
-            kind: c.kind,
-            peer: c.peer,
-            members: c.members,
-            pending: c.pending,
-        })
-        .collect();
+    let convs = engine.conversations(now);
+    // a sender whose clock is ahead does not keep its conversation first
+    let last_at = |groups: &std::collections::BTreeSet<String>| {
+        groups.iter().flat_map(|g| engine.thread(g)).filter(|m| !m["object"]["sender"].as_str().is_some_and(|s| blocked.contains(s)))
+            .filter_map(|m| m["object"]["sent_at"].as_i64()).max().map(|t| t.min(now as i64))
+    };
+    let mut conversations: Vec<ConversationView> = vec![];
+    let mut listed = std::collections::BTreeSet::new();
+    for c in convs.iter().filter(|c| c.kind != "personal") {
+        if blocked_peer(c, &blocked).is_some() {
+            due = true;
+            continue;
+        }
+        // one chat per person, where the first of their conversations is
+        let (c, groups) = match c.peer.as_deref().filter(|_| c.kind == "direct") {
+            Some(peer) if !listed.insert(peer.to_string()) => continue,
+            Some(peer) => (direct_with(&convs, peer).unwrap_or(c), chat::parts_with(app, &convs, peer)),
+            None => (c, [c.group.clone()].into()),
+        };
+        let theirs: Vec<_> = convs.iter().filter(|x| groups.contains(&x.group)).collect();
+        if theirs.iter().all(|x| app.hidden(&x.group)) {
+            continue;
+        }
+        conversations.push(ConversationView {
+            unread: theirs.iter().map(|x| unread(engine, &x.group, &me, &blocked)).sum(),
+            last_at: last_at(&groups),
+            group: c.group.clone(),
+            conversation: c.conversation.clone(),
+            kind: c.kind.clone(),
+            peer: c.peer.clone(),
+            members: c.members.clone(),
+            pending: theirs.iter().map(|x| x.pending).sum(),
+            closed: gone_from(c).is_some_and(|peer| left_for_good(engine, host, &convs, &peer)),
+        });
+    }
+    // someone unblocked and not written to since: what was said before is here, and a message begins anew
+    for peer in app.former().into_values().collect::<std::collections::BTreeSet<_>>() {
+        if blocked.contains(&peer) || listed.contains(&peer) {
+            continue;
+        }
+        let groups = chat::parts_with(app, &convs, &peer);
+        let Some(group) = chat::listed_with(engine, app, &convs, &peer).filter(|_| groups.iter().any(|g| !engine.thread(g).is_empty())) else { continue };
+        conversations.push(ConversationView {
+            last_at: last_at(&groups),
+            conversation: group.clone(),
+            group,
+            kind: "direct".into(),
+            peer: Some(peer),
+            members: vec![me.clone()],
+            pending: 0,
+            unread: 0,
+            closed: false,
+        });
+    }
     let requests: Vec<RequestView> = engine
         .requests()
         .iter()
@@ -654,7 +689,8 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
                              media: cfg.state_dir.join("media"), hints: hints.clone(), device: id.device.clone(),
                              mailbox: cfg.mailbox.0.clone(), undelivered: vec![],
                              waits: serde_json::from_value(kept["waits"].clone()).unwrap_or_default(), asked: Default::default(), blocks_due: true, unwanted: vec![],
-                             left: serde_json::from_value(kept["left"].clone()).unwrap_or_default() };
+                             left: serde_json::from_value(kept["left"].clone()).unwrap_or_default(),
+                             closing: Default::default(), keys_due: false };
     // M§12.3, M§12.4: what another device of the identity passed on while the phone was not told, and what the phone
     // changed while the messenger was not running
     let phone = &app.inner.phone;
@@ -684,7 +720,7 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
         tracing::warn!("messaging: mailbox {}: {e}; redialling", cfg.mailbox.1);
         mx.lost_connection();
     }
-    refresh(&app, mx.engine());
+    refresh(&host, mx.engine());
     let mut clock = tokio::time::interval(Duration::from_secs(1));
     let mut hint_due = tokio::time::Instant::now();
     // the hints of the coming days on their way to the mailbox, and what they say ([`schedule_sent`])
@@ -830,6 +866,10 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
         if host.blocks_due {
             uphold_blocks(&mut mx, &mut host).await;
         }
+        if host.keys_due && mx.connection().is_some() {
+            host.keys_due = false;
+            upload_key_packages(&mut mx, &mut host).await;
+        }
         auto_accept(&mut mx, &mut host).await;
         reissue(&mut mx, &mut host).await;
         if let Err(e) = mx.save(&host) {
@@ -840,14 +880,12 @@ async fn run(app: App, mut cfg: MessagingConfig, id: dsip_phone::Identity, relay
     Ok(())
 }
 
-/// What every binding does: fresh KeyPackages (M§5.5), and a live sync (M§5.4); at a mailbox that enrols only by
-/// admission code and does not serve this identity yet, nothing until a code is given ([`admit`]).
-async fn on_bind(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
-    if !admit(mx, host, None).await {
-        return;
-    }
-    let now = dsip_transport::now_s() as f64;
-    match mx.engine_mut().key_packages_frame(KEY_PACKAGES_PER_BIND, now) {
+/// Leave fresh KeyPackages with the mailbox (M§5.5), for others to add this device with.
+///
+/// Impl: on every binding, and after each conversation joined: a device that stays bound would else run out, and its
+/// last-resort one joins it once.
+async fn upload_key_packages(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
+    match mx.engine_mut().key_packages_frame(KEY_PACKAGES_PER_BIND, dsip_transport::now_s() as f64) {
         Ok(frame) => {
             if let Err(e) = mx.send_frame(host, &frame).await {
                 tracing::warn!("messaging: KeyPackages: {e}");
@@ -855,6 +893,16 @@ async fn on_bind(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
         }
         Err(e) => tracing::warn!("messaging: KeyPackages: {}", e.0),
     }
+}
+
+/// What every binding does: fresh KeyPackages (M§5.5), and a live sync (M§5.4); at a mailbox that enrols only by
+/// admission code and does not serve this identity yet, nothing until a code is given ([`admit`]).
+async fn on_bind(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
+    if !admit(mx, host, None).await {
+        return;
+    }
+    host.keys_due = false;
+    upload_key_packages(mx, host).await;
     mx.settle(host).await;
     if let Err(e) = mx.sync(host, true).await {
         tracing::warn!("messaging: sync: {e}");
@@ -871,7 +919,7 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
         }
         Req::DeclineRequest { id, reply } => {
             let r = if mx.engine_mut().forget_request(&id) { Response::Ok } else { Response::error(format!("no request {id}")) };
-            refresh(&host.app, mx.engine());
+            refresh(host, mx.engine());
             let _ = reply.send(r);
         }
         Req::Message { to, text, reply } => {
@@ -897,40 +945,53 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
             let _ = reply.send(voicemail_offer(mx, host, &to, &reason).await);
         }
         Req::Thread { conversation, reply } => {
-            let mut statuses = statuses(mx.engine(), &conversation, &host.me);
-            let messages = mx
-                .engine()
-                .thread(&conversation)
+            let engine = mx.engine();
+            let parts = chat::parts(&host.app, &engine.conversations(dsip_transport::now_s() as f64), &conversation);
+            let mut statuses: std::collections::BTreeMap<String, String> = parts.iter().flat_map(|g| statuses(engine, g, &host.me)).collect();
+            let shown = chat::listed_as(engine, &host.app, &conversation);
+            let messages = chat::thread(engine, &parts)
                 .iter()
-                .map(|m| {
-                    let mut m = MessageView::of(&conversation, &m["object"], &host.me, &host.media);
+                .map(|(group, m)| {
+                    let mut m = MessageView::of(group, &m["object"], &host.me, &host.media);
                     m.status = statuses.remove(&m.id);
-                    host.with_waits(m)
+                    let mut m = host.with_waits(m);
+                    m.conversation = shown.clone();
+                    m
                 })
                 .collect();
             let _ = reply.send(Response::Thread { messages });
         }
         Req::Read { conversation, through, reply } => {
-            // M§10.3: only what the hub has numbered can be read through
-            let last = through.or_else(|| {
-                let thread = mx.engine().thread(&conversation);
-                thread.iter().rev().find(|m| m["seq"].is_i64()).and_then(|m| m["object"]["id"].as_str()).map(String::from)
-            });
-            let r = match last {
-                Some(id) => {
-                    let out = mx.engine_mut().read_through(&conversation, &id, dsip_transport::now_s() as f64);
-                    match mx.handle(host, out).await {
-                        Ok(()) => mx.save(host).map_err(|e| e.to_string()),
-                        Err(e) => Err(e.to_string()),
-                    }
-                }
-                None => Ok(()), // nothing in it to read
+            let now = dsip_transport::now_s() as f64;
+            let parts = chat::parts(&host.app, &mx.engine().conversations(now), &conversation);
+            let messages = chat::thread(mx.engine(), &parts);
+            let id_of = |m: &Value| m["object"]["id"].as_str().map(String::from);
+            // what was read: everything, or up to `through`, wherever in the chat it is
+            let end = match &through {
+                Some(id) => messages.iter().position(|(_, m)| id_of(m).as_ref() == Some(id)).map_or(0, |i| i + 1),
+                None => messages.len(),
             };
-            refresh(&host.app, mx.engine());
+            // M§10.3: only what the hub has numbered can be read through
+            let mut last: std::collections::BTreeMap<String, String> = Default::default();
+            for (group, m) in messages[..end].iter().filter(|(_, m)| m["seq"].is_i64()) {
+                last.extend(id_of(m).map(|id| (group.clone(), id)));
+            }
+            let mut r = Ok(());
+            for (group, id) in last {
+                // of an earlier conversation only what is news: nobody else may be there to be told
+                if group != conversation && mx.engine().unread(&group) == 0 {
+                    continue;
+                }
+                let out = mx.engine_mut().read_through(&group, &id, now);
+                r = r.and(mx.handle(host, out).await.and_then(|()| mx.save(host)).map_err(|e| e.to_string()));
+            }
+            refresh(host, mx.engine());
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::FetchFile { conversation, id, reply } => {
-            let place = AppHost::place(&conversation, &id);
+            let parts = chat::parts(&host.app, &mx.engine().conversations(dsip_transport::now_s() as f64), &conversation);
+            let place = parts.iter().map(|g| AppHost::place(g, &id)).find(|p| host.waits.contains_key(p) || host.asked.contains_key(p))
+                .unwrap_or_else(|| AppHost::place(&conversation, &id));
             let r = match host.waits.remove(&place) {
                 Some(w) => {
                     mx.fetch_blob(&w.group, &w.sender, &w.object, &w.blobs);
@@ -968,41 +1029,55 @@ async fn request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, req: Re
                 Ok(out) => mx.handle(host, out).await.map_err(|e| e.to_string()),
                 Err(e) => Err(e.0),
             };
-            refresh(&host.app, mx.engine());
+            refresh(host, mx.engine());
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::Forget { conversation, id: Some(id), reply } => {
             // with its attachment's file: a message deleted is not to be found in the media folder
-            let r = match mx.forget_message(host, &conversation, &id) {
-                Ok(true) => Response::Ok,
-                Ok(false) => Response::error(format!("no message {id} in {conversation}")),
-                Err(e) => Response::error(e.to_string()),
-            };
+            let mut r = Response::error(format!("no message {id} in {conversation}"));
+            for group in chat::parts(&host.app, &mx.engine().conversations(dsip_transport::now_s() as f64), &conversation) {
+                match mx.forget_message(host, &group, &id) {
+                    Ok(true) => r = Response::Ok,
+                    Ok(false) => continue,
+                    Err(e) => r = Response::error(e.to_string()),
+                }
+                break;
+            }
+            refresh(host, mx.engine());
             let _ = reply.send(r);
         }
         Req::Forget { conversation, id: None, reply } => {
             let now = dsip_transport::now_s() as f64;
-            let kind = mx.engine().conversations(now).into_iter().find(|c| c.group == conversation).map(|c| c.kind);
+            let convs = mx.engine().conversations(now);
+            let kind = convs.iter().find(|c| c.group == conversation).map(|c| c.kind.clone());
+            let kept = host.app.kept_blocked(&conversation);
+            // the whole chat; of someone blocked, the one conversation asked for
+            let parts = if kept { [conversation.clone()].into() } else { chat::parts(&host.app, &convs, &conversation) };
             let mut r = match kind.as_deref() {
                 // left on blocking someone, its messages kept until now
-                None if host.app.kept_blocked(&conversation) => Ok(()),
+                None if kept || parts.iter().any(|g| host.app.former().contains_key(g)) => Ok(()),
                 None => Err(format!("no conversation {conversation}")),
                 Some("group") => match mx.engine_mut().leave(&conversation, now) {
                     Ok(out) => mx.handle(host, out).await.map_err(|e| e.to_string()),
                     Err(e) => Err(e.0),
                 },
-                Some(_) => {
-                    host.app.hide(&conversation, true);
-                    Ok(())
-                }
+                Some(_) => Ok(()),
             };
-            if r.is_ok() {
-                r = mx.forget_thread(host, &conversation).map(|_| ()).map_err(|e| e.to_string());
+            for group in &parts {
+                if r.is_ok() {
+                    r = mx.forget_thread(host, group).map(|_| ()).map_err(|e| e.to_string());
+                }
+                if r.is_ok() {
+                    if convs.iter().any(|c| c.group == *group && c.kind == "direct") {
+                        host.app.hide(group, true);
+                    }
+                    host.app.set_former(group, None);
+                }
             }
-            if r.is_ok() && host.app.kept_blocked(&conversation) {
+            if r.is_ok() && kept {
                 host.app.forgot_blocked(&conversation);
             }
-            refresh(&host.app, mx.engine());
+            refresh(host, mx.engine());
             let _ = reply.send(r.map(|()| Response::Ok).unwrap_or_else(Response::error));
         }
         Req::Deliver { to, grant } => {
@@ -1189,7 +1264,7 @@ async fn accept_request(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, 
         host.app.keep_card(&requester, card, None);
     }
     mx.engine_mut().forget_request(id);
-    refresh(&host.app, mx.engine());
+    refresh(host, mx.engine());
     follow_back(mx.engine(), host, &requester).await;
     let asked_already = host.app.state().messaging.introduced.iter().any(|i| i.to == requester);
     if back && mx.engine().grant_held(&requester).is_none() && !asked_already {
@@ -1260,18 +1335,22 @@ async fn uphold_blocks(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
             host.blocks_due = true;
         } else {
             for (group, who) in theirs {
+                host.closing.insert(group.clone());
                 let left = match mx.engine_mut().leave(&group, now) {
                     Ok(out) => mx.handle(host, out).await.map_err(|e| e.to_string()),
                     Err(e) => Err(e.0),
                 };
                 match left {
                     Ok(()) => host.app.left_blocked(&who, &group),
-                    Err(e) => tracing::warn!("leaving the conversation with {who}, who is blocked: {e}"),
+                    Err(e) => {
+                        host.closing.remove(&group);
+                        tracing::warn!("leaving the conversation with {who}, who is blocked: {e}");
+                    }
                 }
             }
         }
     }
-    refresh(&host.app, mx.engine());
+    refresh(host, mx.engine());
 }
 
 /// `identity`'s KeyPackages from its mailbox (M§5.5), fetched with the grant we hold from it (M§14.2), its devices
@@ -1307,7 +1386,7 @@ async fn create_group(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, me
     mx.save(host).map_err(|e| e.to_string())?;
     mx.send_frames(host, &frames).await.map_err(|e| e.to_string())?;
     mx.settle(host).await;
-    refresh(&host.app, mx.engine());
+    refresh(host, mx.engine());
     Ok(Response::Conversation { conversation: gid })
 }
 
@@ -1325,7 +1404,7 @@ pub(crate) async fn commit(mx: &mut Messenger<SqliteProvider>, host: &mut AppHos
     mx.save(host).map_err(|e| e.to_string())?;
     mx.send_frame(host, frame).await.map_err(|e| e.to_string())?;
     mx.settle(host).await;
-    refresh(&host.app, mx.engine());
+    refresh(host, mx.engine());
     Ok(())
 }
 
@@ -1532,7 +1611,8 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
 
 /// Send `text` to `to`: a conversation's group id, or an identity — its direct conversation, created when there is
 /// none (M§7.2, presenting the grant it sent, M§14.2).
-/// The conversation `to` names (its group id, its conversation id, or the peer of a direct one), made as a direct
+/// The conversation `to` names (its group id, its conversation id, or the peer of a direct one; a direct one is its
+/// peer's, [`chat`]), made as a direct
 /// conversation with that identity when there is none yet (M§7.2); refused when a recorder in it is not accepted
 /// (C§5).
 ///
@@ -1542,13 +1622,13 @@ async fn send_cards(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost) {
 async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &str, now: f64)
                           -> Result<dsip_messaging_device::Conversation, String> {
     let convs = mx.engine().conversations(now);
-    let direct_with = |who: &str| direct_with(&convs, who);
-    let group = match convs.iter().find(|c| c.group == to || c.conversation == to).or_else(|| direct_with(to)) {
+    let named = convs.iter().find(|c| c.group == to || c.conversation == to);
+    // any conversation of a chat names the person: it goes to the one they are in
+    let who = chat::peer_of(&host.app, &convs, named.map_or(to, |c| c.group.as_str()));
+    let to = who.as_deref().unwrap_or(to);
+    let group = match named.filter(|_| who.is_none()).or_else(|| direct_with(&convs, to)) {
         Some(c) if gone_from(c).is_some() => {
             let (group, peer) = (c.group.clone(), gone_from(c).expect("checked"));
-            if direct_with(&peer).is_some_and(|other| gone_from(other).is_none()) {
-                return Err("they left this conversation: write to them in the newer one".into());
-            }
             if left_for_good(mx.engine(), host, &convs, &peer) {
                 return Err("they left this conversation: introduce yourself to write to them again".into());
             }
@@ -1559,10 +1639,19 @@ async fn conversation_for(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost
         }
         Some(c) => c.group.clone(),
         None => {
+            // before their KeyPackages are asked for: each one asked for is used up
+            if host.app.former().iter().any(|(group, p)| p == to && host.closing.contains(group)) {
+                return Err(NOT_CLOSED.into());
+            }
             let answer = mx.fetch_key_packages(host, to, None).await.map_err(|e| e.to_string())?;
             mx.engine_mut().key_package_devices(to, &answer, now).map_err(|e| e.0)?;
             let own = own_packages(mx, host).await;
-            let frames = mx.engine_mut().create_direct(to, &answer, own.as_ref(), now).map_err(|e| e.0)?;
+            // M§7.3 "Leaving": one being left is there until the other one's device commits it, and is no longer listed
+            let leaving = host.app.former().values().any(|p| p == to);
+            let frames = mx.engine_mut().create_direct(to, &answer, own.as_ref(), now).map_err(|e| match leaving && e.0.contains(" exists: ") {
+                true => NOT_CLOSED.into(),
+                false => e.0,
+            })?;
             let gid = frames
                 .first()
                 .and_then(|f| dsip_core::envelope::Envelope::from_frame(f).ok())
@@ -1601,7 +1690,7 @@ async fn message(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, to: &st
     let message = MessageView::of(&group, &obj, &host.me, &host.media);
     host.app.hide(&group, false);
     host.app.publish(Change::Message { message });
-    refresh(&host.app, mx.engine());
+    refresh(host, mx.engine());
     Ok(Response::Conversation { conversation: group })
 }
 
@@ -1746,6 +1835,6 @@ async fn send_content(mx: &mut Messenger<SqliteProvider>, host: &mut AppHost, c:
     }
     host.app.hide(&c.group, false);
     host.app.publish(Change::Message { message: MessageView::of(&c.group, &obj, &host.me, &host.media) });
-    refresh(&host.app, mx.engine());
+    refresh(host, mx.engine());
     Ok(Response::Conversation { conversation: c.group.clone() })
 }
